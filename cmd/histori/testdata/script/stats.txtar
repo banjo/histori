@@ -1,0 +1,21 @@
+mkhermes hermes
+exec histori ingest --only hermes
+
+exec histori stats
+stdout '^index: .*sessions, .*messages\)$'
+stdout '^tables \((dbstat|length)\):$'
+stdout '^  +messages '
+stdout '^tools \(calls, input, output, total\):$'
+stdout 'terminal'
+
+exec histori stats --json
+stdout '"messages": [1-9]'
+stdout '"fts_bytes": [1-9]'
+stdout '"name": "terminal"'
+
+-- home/.config/histori/config.toml --
+host_name = "testbox"
+[adapters.hermes]
+home = "$WORK/hermes"
+[adapters.opencode]
+enabled = false

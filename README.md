@@ -160,8 +160,11 @@ index_output = true                   # make bash output searchable
 **Tool policy.** Each adapter ships built-in per-tool defaults (Hermes:
 `skill_view` output dropped, `web_search`/`web_extract` output clipped to
 8 KiB, `terminal`/`read_file`/`execute_code` to 16 KiB, `write_file`
-arguments summarized; opencode: `webfetch` 8 KiB, `bash`/`read` 16 KiB,
-`write` summarized). Your `[adapters.<name>.tools.<glob>]` entries come
+arguments summarized; opencode, both v1 and v2 names: `shell`/`bash`,
+`read`, `task`/`subagent`, `execute` 16 KiB, `webfetch`/`websearch`/`grep`/`glob`
+8 KiB, `edit`/`patch` input 16 KiB and output 2 KiB, `write` summarized,
+`skill` output dropped, `question`/`todowrite` kept in full; MCP tools fall
+back to `[tools.default]`). Your `[adapters.<name>.tools.<glob>]` entries come
 first and merge field by field over a built-in entry of the same name;
 unset fields fall back to `[tools.default]`. Tools are keyed per adapter
 because harnesses name them differently (Hermes `terminal`, opencode

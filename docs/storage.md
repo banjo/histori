@@ -73,11 +73,34 @@ store where tool output was 53% of all message bytes:
 | `terminal`, `read_file`, `execute_code` | `output = "clip:16384"` | head and tail of long output carry the command's result and errors |
 | `write_file` | `input = "summary"` | the arguments are the whole file (up to 66 KB per call); path, size, hash and the first 200 bytes are kept |
 
-opencode (`opencode.DefaultToolPolicy()`): `webfetch` output `clip:8192`,
-`bash` and `read` output `clip:16384`, `write` input `summary`.
+opencode (`opencode.DefaultToolPolicy()`) covers both generations of
+tool names (v1 `bash`, `task`, `apply_patch`, …; v2 `shell`, `subagent`,
+`patch`, `execute`, `question`, …; list and sources in
+[opencode-tools.md](opencode-tools.md)). Sizes are from a real v2.3.0
+install (441 calls) plus the shapes in opencode's source; "default" means
+`[tools.default]` (`clip:65536`):
+
+| harness | tool | input | output | why |
+|---|---|---|---|---|
+| opencode | `shell`, `bash` | default | `clip:16384` | 388 of 441 real calls; output median 294 B, max 17 KB: the clip only touches the rare long build/test log, head and tail keep the command's result and errors (same as Hermes `terminal`) |
+| opencode | `read` | default | `clip:16384` | the file is on disk and in git; the inline page is up to 50 KB (opencode pages at 2000 lines). Same as Hermes `read_file` |
+| opencode | `write` | `summary` | default | the input is the whole file (max 3.9 KB real, unbounded in general); path, size, sha256 and the first 200 bytes are kept. The output is a one-line confirmation (max 74 B) |
+| opencode | `edit`, `multiedit`, `patch`, `apply_patch` | `clip:16384` | `clip:2048` | the input is the change itself (old/new strings or a patch, max 1.8 KB real): diff-like, worth keeping, so a generous clip. The output is a confirmation (max 55 B) or a diagnostics dump: 2 KiB is plenty |
+| opencode | `webfetch` | default | `clip:8192` | whole pages: 33-51 KB per real call (up to 50 KB inline). The URL (input) is what you search for. Same as Hermes `web_extract` |
+| opencode | `websearch`, `codesearch` | default | `clip:8192` | result pages, ~21 KB per real call; the query (input) is kept |
+| opencode | `grep`, `glob`, `list` | default | `clip:8192` | match lists and trees: cheap to recompute, long when a pattern is broad (1.4 KB real) |
+| opencode | `question`, `todowrite`, `todoread` | `full` | `full` | the user's own answers and the plan: small (max 920 B in, 332 B out) and worth keeping whole |
+| opencode | `task`, `subagent` | default | `clip:16384` | the subagent's final answer; its full transcript is a separate (child) session that is indexed anyway |
+| opencode | `skill` | default | `drop` | the output is the skill file re-read on every use (Hermes `skill_view` was 18 MB of 94 MB tool output); the input names the skill, the stub's sha256 says whether it changed |
+| opencode | `execute` | `clip:16384` | `clip:16384` | v2 Code Mode: the input is a script that calls other tools (77 B real) and the output its result (31 B real, but it can carry whole tool results): treated like `shell` both ways |
+| opencode | MCP tools (`<server>_<tool>`), `lsp*`, `batch`, `invalid`, v2 extras (`cd`, `wait`, …) | default | default | no common name pattern (MCP), or rare and small; `histori tools` lists them as unmatched so you can add `[adapters.opencode.tools."<server>_*"]` entries |
+
+Run `histori tools` on each machine to see which names your opencode
+version actually produces, their sizes as stored, and the rule each one
+gets.
 
 Tools are keyed per adapter because harnesses name them differently
-(Hermes `terminal`, opencode `bash`). Unknown tools use
+(Hermes `terminal`, opencode `bash`/`shell`). Unknown tools use
 `[tools.default]`.
 
 ### Overriding

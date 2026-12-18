@@ -55,9 +55,9 @@ func (c *Config) Describe() []string {
 	return []string{
 		fmt.Sprintf("enabled = %v", c.Enabled),
 		fmt.Sprintf("home = %q", c.home()),
-		fmt.Sprintf("sources = %q", c.Sources),
+		"sources = " + config.TOMLStrings(c.Sources),
 		fmt.Sprintf("include_cron = %v", c.IncludeCron),
-		fmt.Sprintf("profiles = %q", c.Profiles),
+		"profiles = " + config.TOMLStrings(c.Profiles),
 	}
 }
 

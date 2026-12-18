@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/BurntSushi/toml"
@@ -157,7 +158,7 @@ func (c *Config) Describe(adapters []adapter.Adapter) string {
 	fmt.Fprintf(&b, "data_dir = %q\n", c.DataPath())
 	fmt.Fprintf(&b, "host_name = %q\n", c.HostName)
 	fmt.Fprintf(&b, "clip_bytes = %d\n", c.ClipBytes)
-	fmt.Fprintf(&b, "redact_patterns = %q\n", c.RedactPatterns)
+	fmt.Fprintf(&b, "redact_patterns = %s\n", TOMLStrings(c.RedactPatterns))
 	fmt.Fprintf(&b, "\n[server]\nurl = %q\n", c.ServerURL())
 	sorted := append([]adapter.Adapter(nil), adapters...)
 	sort.Slice(sorted, func(i, j int) bool { return sorted[i].Name() < sorted[j].Name() })
@@ -179,4 +180,13 @@ func ExpandHome(p string) string {
 		return filepath.Join(home, strings.TrimPrefix(p, "~"))
 	}
 	return p
+}
+
+// TOMLStrings renders a string list as a TOML array.
+func TOMLStrings(s []string) string {
+	q := make([]string, len(s))
+	for i, v := range s {
+		q[i] = strconv.Quote(v)
+	}
+	return "[" + strings.Join(q, ", ") + "]"
 }

@@ -37,11 +37,11 @@ func (c *Config) Validate() error { return nil }
 
 // Describe implements adapter.Config.
 func (c *Config) Describe() []string {
-	db := c.DB
-	if db == "" {
-		db = "auto: " + strings.Join(candidates(""), ", ")
+	if c.DB == "" {
+		return []string{fmt.Sprintf("enabled = %v", c.Enabled),
+			`db = "" # auto: ` + strings.Join(candidates(""), ", ")}
 	}
-	return []string{fmt.Sprintf("enabled = %v", c.Enabled), fmt.Sprintf("db = %q", db)}
+	return []string{fmt.Sprintf("enabled = %v", c.Enabled), fmt.Sprintf("db = %q", c.DB)}
 }
 
 // candidates resolves the db paths: an explicit path, else $OPENCODE_DB,

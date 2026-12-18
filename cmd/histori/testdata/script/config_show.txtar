@@ -2,13 +2,20 @@
 exec histori config show
 stdout '^\[adapters.hermes\]$'
 stdout '^include_cron = false$'
-stdout '^sources = \["discord" "telegram" "slack" "cli" "oneshot" "subagent"\]$'
+stdout '^sources = \["discord", "telegram", "slack", "cli", "oneshot", "subagent"\]$'
 stdout '^profiles = \[\]$'
 stdout '^\[adapters.opencode\]$'
-stdout '^db = "auto: '
+stdout '^db = "" # auto: '
+
+# The output is valid TOML: feed it back as the config file.
+mkdir home/.config/histori
+exec histori config show
+cp stdout home/.config/histori/config.toml
+exec histori config show
+stdout '^sources = \["discord", "telegram"'
+rm home/.config/histori/config.toml
 
 # Overrides from the file; unknown keys fail.
-mkdir home/.config/histori
 cp custom.toml home/.config/histori/config.toml
 exec histori config show
 stdout '^include_cron = true$'

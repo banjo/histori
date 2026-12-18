@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"syscall"
@@ -18,29 +19,36 @@ import (
 var version = "dev"
 
 func main() {
-	os.Exit(run(os.Args[1:]))
+	os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 }
 
 // run executes the CLI with args and returns the process exit code.
-func run(args []string) int {
+func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	root := newRoot()
+	a := &app{stdin: stdin, out: stdout, errOut: stderr}
+	defer a.close()
+	root := newRoot(a)
 	root.SetArgs(args)
+	root.SetIn(stdin)
+	root.SetOut(stdout)
+	root.SetErr(stderr)
 	if err := root.ExecuteContext(ctx); err != nil {
-		fmt.Fprintln(os.Stderr, "error:", err)
+		fmt.Fprintln(stderr, "error:", err)
 		return 1
 	}
 	return 0
 }
 
-func newRoot() *cobra.Command {
+func newRoot(a *app) *cobra.Command {
 	root := &cobra.Command{
 		Use:           brand.Name,
 		Short:         "Search and sync your AI agent session history",
+		Long:          brand.Name + " indexes opencode and Hermes Agent sessions (including Discord, Telegram and Slack\ngateway chats) into a local full-text index, serves it over MCP, and syncs it between\nyour machines end-to-end encrypted.",
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
+	root.PersistentFlags().StringVar(&a.cfgPath, "config", "", "config file (default "+"$"+brand.Env("CONFIG")+" or ~/.config/"+brand.Name+"/config.toml)")
 	root.AddCommand(&cobra.Command{
 		Use:   "version",
 		Short: "Print the version",
@@ -49,5 +57,6 @@ func newRoot() *cobra.Command {
 			fmt.Fprintln(cmd.OutOrStdout(), brand.Name, version)
 		},
 	})
+	root.AddCommand(ingestCmd(a), configCmd(a))
 	return root
 }

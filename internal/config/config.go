@@ -170,8 +170,10 @@ func (c *Config) Describe(adapters []adapter.Adapter) string {
 	return b.String()
 }
 
-// ExpandHome replaces a leading ~/ with the user's home directory.
+// ExpandHome expands $VARS and replaces a leading ~/ with the user's home
+// directory.
 func ExpandHome(p string) string {
+	p = os.ExpandEnv(p)
 	if p == "~" || strings.HasPrefix(p, "~/") {
 		home, _ := os.UserHomeDir()
 		return filepath.Join(home, strings.TrimPrefix(p, "~"))

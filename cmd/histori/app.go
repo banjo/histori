@@ -1,0 +1,142 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"path/filepath"
+
+	"github.com/banjo/histori/internal/adapter"
+	"github.com/banjo/histori/internal/adapter/hermes"
+	"github.com/banjo/histori/internal/adapter/opencode"
+	"github.com/banjo/histori/internal/config"
+	"github.com/banjo/histori/internal/index"
+	"github.com/banjo/histori/internal/ingest"
+	"github.com/banjo/histori/internal/redact"
+)
+
+// app holds lazily loaded shared state for one CLI invocation.
+type app struct {
+	cfgPath string
+	stdin   io.Reader
+	out     io.Writer
+	errOut  io.Writer
+
+	cfg      *config.Config
+	adapters []adapter.Adapter
+	host     *adapter.Host
+	idx      *index.Index
+}
+
+func (a *app) close() {
+	if a.idx != nil {
+		a.idx.Close()
+	}
+}
+
+// config loads the config file and applies adapter sections.
+func (a *app) config() (*config.Config, error) {
+	if a.cfg != nil {
+		return a.cfg, nil
+	}
+	path := a.cfgPath
+	if path == "" {
+		path = config.DefaultPath()
+	}
+	cfg, err := config.Load(path)
+	if err != nil {
+		return nil, err
+	}
+	adapters := []adapter.Adapter{hermes.New(), opencode.New()}
+	if err := cfg.Configure(adapters); err != nil {
+		return nil, err
+	}
+	a.cfg, a.adapters = cfg, adapters
+	return cfg, nil
+}
+
+func (a *app) dataDir() (string, error) {
+	cfg, err := a.config()
+	if err != nil {
+		return "", err
+	}
+	return cfg.DataPath(), nil
+}
+
+func (a *app) hostInfo() (adapter.Host, error) {
+	if a.host != nil {
+		return *a.host, nil
+	}
+	cfg, err := a.config()
+	if err != nil {
+		return adapter.Host{}, err
+	}
+	h, err := config.LoadHost(cfg.DataPath(), cfg.HostName)
+	if err != nil {
+		return adapter.Host{}, err
+	}
+	a.host = &h
+	return h, nil
+}
+
+// index opens the local index and sets the record ID key.
+func (a *app) index(ctx context.Context) (*index.Index, error) {
+	if a.idx != nil {
+		return a.idx, nil
+	}
+	dir, err := a.dataDir()
+	if err != nil {
+		return nil, err
+	}
+	idx, err := index.Open(ctx, filepath.Join(dir, "index.db"))
+	if err != nil {
+		return nil, err
+	}
+	key, err := a.idKey(ctx)
+	if err != nil {
+		idx.Close()
+		return nil, err
+	}
+	idx.SetIDKey(key)
+	a.idx = idx
+	return idx, nil
+}
+
+// idKey is the record ID HMAC key: derived from the account key once set
+// up, else a per-host dev key.
+func (a *app) idKey(ctx context.Context) ([]byte, error) {
+	if k, ok, err := a.accountIDKey(ctx); err != nil || ok {
+		return k, err
+	}
+	dir, err := a.dataDir()
+	if err != nil {
+		return nil, err
+	}
+	return config.DevIDKey(dir)
+}
+
+func (a *app) engine(ctx context.Context) (*ingest.Engine, error) {
+	cfg, err := a.config()
+	if err != nil {
+		return nil, err
+	}
+	idx, err := a.index(ctx)
+	if err != nil {
+		return nil, err
+	}
+	host, err := a.hostInfo()
+	if err != nil {
+		return nil, err
+	}
+	r, err := redact.New(cfg.RedactPatterns, cfg.ClipBytes)
+	if err != nil {
+		return nil, err
+	}
+	return &ingest.Engine{Index: idx, Adapters: a.adapters, Redactor: r, Host: host}, nil
+}
+
+func writeJSON(w io.Writer, v any) error {
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	return enc.Encode(v)
+}

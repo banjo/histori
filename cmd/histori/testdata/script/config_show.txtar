@@ -1,0 +1,31 @@
+# Defaults per adapter section.
+exec histori config show
+stdout '^\[adapters.hermes\]$'
+stdout '^include_cron = false$'
+stdout '^sources = \["discord" "telegram" "slack" "cli" "oneshot" "subagent"\]$'
+stdout '^profiles = \[\]$'
+stdout '^\[adapters.opencode\]$'
+stdout '^db = "auto: '
+
+# Overrides from the file; unknown keys fail.
+mkdir home/.config/histori
+cp custom.toml home/.config/histori/config.toml
+exec histori config show
+stdout '^include_cron = true$'
+stdout '^profiles = \["madde"\]$'
+stdout '^enabled = false$'
+
+cp bad.toml home/.config/histori/config.toml
+! exec histori config show
+stderr 'unknown key "adapters.hermes.include_crons"'
+
+-- custom.toml --
+[adapters.hermes]
+include_cron = true
+profiles = ["madde"]
+
+[adapters.opencode]
+enabled = false
+-- bad.toml --
+[adapters.hermes]
+include_crons = true

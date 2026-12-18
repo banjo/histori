@@ -1,0 +1,19 @@
+# Ingest twice: the second run changes nothing.
+mkhermes hermes
+mkopencode oc/opencode.db v2_inline
+exec histori ingest
+stdout '^14 sessions changed, \d+ messages$'
+exec histori ingest
+stdout '^0 sessions changed, 0 messages$'
+
+# A new gateway message is picked up as one changed session.
+hermesmsg hermes 20261218_100000_disc0001 d-new 'a brand new discord message' 1797590000
+exec histori ingest
+stdout '^1 sessions changed, 1 messages$'
+
+-- home/.config/histori/config.toml --
+[adapters.hermes]
+home = "$WORK/hermes"
+
+[adapters.opencode]
+db = "$WORK/oc/opencode.db"

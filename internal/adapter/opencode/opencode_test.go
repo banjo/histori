@@ -9,31 +9,22 @@ import (
 	"testing"
 
 	"github.com/banjo/histori/internal/adapter"
+	"github.com/banjo/histori/internal/adapter/opencode/opencodetest"
 	"github.com/banjo/histori/internal/adapter/sqlitero"
 	"github.com/banjo/histori/internal/model"
 )
 
 var host = adapter.Host{ID: "host1", Name: "laptop"}
 
-// fixture builds an opencode.db from testdata SQL files.
+// fixture builds an opencode.db from fixture SQL files.
 func fixture(t *testing.T, files ...string) (string, *sql.DB) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "opencode.db")
-	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=journal_mode(WAL)")
+	db, err := opencodetest.Create(path, files...)
 	if err != nil {
 		t.Fatal(err)
 	}
-	db.SetMaxOpenConns(1)
 	t.Cleanup(func() { db.Close() })
-	for _, f := range files {
-		b, err := os.ReadFile(filepath.Join("testdata", f))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := db.Exec(string(b)); err != nil {
-			t.Fatalf("%s: %v", f, err)
-		}
-	}
 	return path, db
 }
 

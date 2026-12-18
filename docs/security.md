@@ -89,6 +89,11 @@ and part under `K_id`), `group` (HMAC of the session UID under `K_grp`),
 `host_id` (a random UUID per machine), `host_seq`, `key_version`, `op`
 (`append|replace|forget`), sizes and times.
 
+Payloads are built from the local index when they are pushed (the local
+outbox holds only record IDs and message ordinals, not a second
+plaintext copy), so they carry exactly what the index stores: redacted,
+then reduced by the tool policy.
+
 On pull, a client recomputes the ID and group from the decrypted payload
 and **rejects records whose ID or group does not match**, so the server
 cannot relabel or move records between sessions. Unreadable records are
@@ -114,10 +119,25 @@ redactor (`internal/redact`):
 - Tool calls that read sensitive files (`.env*`, `id_rsa*`, `*.pem`,
   `*.key`, `credentials*`, `.netrc`, `.pgpass`; not `.env.example`) have
   their output replaced by a placeholder.
-- Tool input/output above `clip_bytes` (64 KiB) keep their head and tail
-  only.
+- Then the per-tool storage policy (see [storage.md](storage.md)) runs
+  on the already-redacted text: tool inputs and outputs are kept in
+  full, clipped (head and tail of `clip:N` bytes; 64 KiB by default,
+  8–16 KiB for web, terminal and file-reading tools), dropped (a stub
+  with size and sha256: Hermes `skill_view` output) or summarized (JSON
+  shape kept, long strings reduced to size + sha256 + 200 bytes: Hermes
+  `write_file` and opencode `write` arguments). Reasoning can be kept,
+  reduced to a marker or dropped. Because redaction runs first, a
+  secret is masked before a clip boundary or summary cut can split it.
+  Dropped and summarized values keep a sha256 of their (redacted)
+  content. For short, guessable content a hash can confirm a guess; it
+  is computed after redaction, so masked secrets are not in it.
+- Tool output is not full-text indexed by default (`index_output =
+  false`), so search snippets do not surface it; it is still stored
+  (as the policy left it) and shown by `show`.
 
 Redaction is best effort: it catches known formats, not every secret.
+The policy is about size, not secrecy: a clipped output still contains
+its first and last bytes.
 `histori forget <session>` deletes a session from the index, from the
 server (all its records, leaving only a tombstone) and from every other
 machine on its next sync; re-ingesting the source does not bring it back.

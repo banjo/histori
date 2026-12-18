@@ -21,8 +21,10 @@ $ histori show 20261218_164033
   `state.db` is opened `mode=ro` with short-lived connections.
 - **Incremental.** Each source keeps a checkpoint; re-running `ingest`
   on unchanged data does nothing. `watch` follows changes with fsnotify.
-- **Redacted.** Known secret formats are masked before indexing; huge
-  tool outputs are clipped. See [docs/security.md](docs/security.md).
+- **Redacted, then trimmed.** Known secret formats are masked before
+  indexing; then a per-tool policy clips, summarizes or drops bulky tool
+  output (re-read skill files, web pages, whole-file writes). See
+  [docs/security.md](docs/security.md) and [docs/storage.md](docs/storage.md).
 - **End-to-end encrypted sync.** A 24-word recovery key, one-time
   pairing codes for new machines, passkeys for the account. The server
   stores sealed records and cannot read or alter them.
@@ -47,6 +49,7 @@ histori list --platform discord --since 7d
 histori search "migration rollback" --harness opencode
 histori show <uid-or-prefix> # transcript with tool calls and lineage
 histori watch                # keep the index current (Ctrl-C to stop)
+histori stats                # where the bytes of the index go (tables, roles, tools)
 ```
 
 `list`, `search` and `show` take `--json`. Filters: `--harness`
@@ -56,6 +59,10 @@ histori watch                # keep the index current (Ctrl-C to stop)
 
 `histori forget <session>` deletes a session from the index (and, with
 sync, everywhere) and keeps it out on re-ingest.
+
+Search covers user and assistant text, reasoning, tool names, tool-call
+inputs and titles. Tool output is stored and shown but not searched by
+default; turn it on per tool with `index_output = true` (below).
 
 ### MCP
 
@@ -81,11 +88,17 @@ configuration as valid TOML.
 ```toml
 data_dir = "~/.local/share/histori"   # $HISTORI_DATA overrides
 host_name = "laptop"                  # default: the OS host name
-clip_bytes = 65536                    # tool input/output above this keep head + tail
+clip_bytes = 65536                    # default clip for tool input/output and reasoning
 redact_patterns = ['internal-[0-9a-f]{32}']   # extra regexps to mask
 
 [server]
 url = "https://histori.example.com"  # $HISTORI_SERVER_URL overrides
+
+[tools.default]                       # tool policy fallback for every adapter
+input  = "clip:65536"                 # full | clip:N | drop | summary
+output = "clip:65536"
+index_input  = true                   # tool-call inputs are searchable
+index_output = false                  # tool output is not (Atuin parity)
 
 [adapters.hermes]
 enabled = true
@@ -93,11 +106,34 @@ home = "~/.hermes"                    # $HERMES_HOME; reads state.db
 sources = ["discord", "telegram", "slack", "cli", "oneshot", "subagent"]
 include_cron = false                  # cron sessions are skipped unless true
 profiles = []                         # also read ~/.hermes/profiles/<name>/state.db
+reasoning = "full"                    # full | marker | drop
+
+[adapters.hermes.tools.skill_view]    # built-in default: keep the call, drop the output
+output = "drop"
+[adapters.hermes.tools."mcp__*"]      # globs work; first match in file order wins
+output = "clip:8192"
 
 [adapters.opencode]
 enabled = true
 db = ""                               # "" = auto-detect ($OPENCODE_DB, ~/.local/share/opencode/opencode*.db)
+reasoning = "full"
+[adapters.opencode.tools.bash]
+index_output = true                   # make bash output searchable
 ```
+
+**Tool policy.** Each adapter ships built-in per-tool defaults (Hermes:
+`skill_view` output dropped, `web_search`/`web_extract` output clipped to
+8 KiB, `terminal`/`read_file`/`execute_code` to 16 KiB, `write_file`
+arguments summarized; opencode: `webfetch` 8 KiB, `bash`/`read` 16 KiB,
+`write` summarized). Your `[adapters.<name>.tools.<glob>]` entries come
+first and merge field by field over a built-in entry of the same name;
+unset fields fall back to `[tools.default]`. Tools are keyed per adapter
+because harnesses name them differently (Hermes `terminal`, opencode
+`bash`). `histori config show` prints the effective table. Redaction
+always runs before the policy. Changes apply to sessions as they are
+next read; `histori ingest --rebuild` re-reads everything, rewrites what
+changed (and syncs it) and compacts the index. Details and measurements:
+[docs/storage.md](docs/storage.md).
 
 Narrowing `sources` or turning off `include_cron` removes the affected
 sessions from the local index on the next ingest. How each harness maps
@@ -148,24 +184,27 @@ Coolify/Cloudflare checklist: [docs/deploy.md](docs/deploy.md).
 ## Architecture
 
 ```
- opencode.db ─┐                      ┌─ histori list/search/show
- state.db  ───┼─ adapters ─ redact ─ index.db (SQLite FTS5) ─┼─ histori mcp
- (read-only)  │   (checkpoints)       │   outbox             └─ histori watch
-              │                       ▼
-              │              seal (XChaCha20-Poly1305)
+ opencode.db ─┐                               ┌─ histori list/search/show
+ state.db  ───┼─ adapters ─ redact ─ policy ─ index.db (SQLite FTS5) ─┼─ histori mcp
+ (read-only)  │   (checkpoints)                │   outbox (record ids) └─ histori watch
+              │                                ▼
+              │          payload from index, zstd, seal (XChaCha20-Poly1305)
               │                       ▼
               └──────────── sync server (records, ciphertext only) ◀── other machines
 ```
 
 - `internal/adapter/{hermes,opencode}`: read-only readers that report
   changed sessions and deltas (append vs replace) from a checkpoint.
-- `internal/redact`: secret masking and clipping.
-- `internal/index`: the local SQLite index (FTS5 over messages, tool
-  calls and titles), ingest state, the outbox of records to push, and
-  forgotten sessions.
+- `internal/redact`: secret masking and the clip helper.
+- `internal/policy`: per-adapter, per-tool storage policy (full, clip,
+  drop, summary; reasoning; what is indexed).
+- `internal/index`: the local SQLite index (FTS5 over text, reasoning,
+  tool names, tool-call inputs and titles, derived through a view),
+  ingest state, the outbox of records to push (payloads built at push
+  time), forgotten sessions, and `stats`.
 - `internal/ingest`: runs adapters into the index; `watch` with
   fsnotify, debounce and a fallback poll.
-- `internal/record`, `internal/crypto`: record payloads and IDs; key
+- `internal/record`, `internal/crypto`: record payloads (zstd) and IDs; key
   derivation, sealing, recovery key and pairing codes.
 - `internal/syncclient`: HTTP client, credentials, push/pull engine.
 - `internal/server`: the sync server: passkey accounts, device-code

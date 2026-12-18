@@ -25,7 +25,19 @@ missing required ones (`sessions.id/source/started_at`,
 | `Message.Role` | `user`, `assistant`, `tool`; `system`/`session_meta` (with content) → `system` |
 | `Message.Text` / `Reasoning` | `content` / `COALESCE(reasoning_content, reasoning)` |
 | `Message.ToolCalls` | `tool_calls` JSON (`[{id, function:{name, arguments}}]`) |
-| `Message.ToolCallID`, `ToolName` | `tool_call_id`, `tool_name` (tool rows; the output stays in the tool message and `show` pairs it with the call) |
+| `Message.ToolCallID`, `ToolName` | `tool_call_id`, `tool_name` (tool rows; the output stays in the tool message and `show` pairs it with the call). A tool row without `tool_name` takes the name of its call (`tool_call_id`) for the tool policy |
+
+**Stored values.** After redaction, each tool call's arguments
+(`ToolCall.Input`) and each tool row's `content` (`Message.Text`, the
+output) pass through the Hermes tool policy, and `Reasoning` through
+`reasoning = full|marker|drop` (see [storage.md](storage.md)). With the
+defaults, `skill_view` output is a `[output dropped by policy: … sha256:…]`
+stub, `web_search`/`web_extract` output is clipped to 8 KiB,
+`terminal`/`read_file`/`execute_code` output to 16 KiB, and `write_file`
+arguments are summarized (path kept, file content as size + sha256 +
+first 200 bytes). The model fields are unchanged; only their content is
+shorter. Tool output (tool rows) is not full-text indexed unless the tool
+has `index_output = true`.
 
 **Visibility.** A row is shown when `active=1 OR compacted=1`, and not when
 `_compressed_summary=1`, `display_kind='hidden'`, `observed=1`, or
@@ -58,7 +70,9 @@ Path: `[adapters.opencode] db`, else `$OPENCODE_DB`, else `opencode.db` and
 A session present in both v1 and v2 tables is taken from v2. Items: `text`
 → Text, `reasoning` → Reasoning, `tool` → ToolCall (`state.input`, output
 from `state.output`, else `state.content[].text`, else `state.error.message`,
-`state.status`), `compaction` → role `summary`; `step-*`, `patch`, `idle`
+`state.status`; the opencode tool policy applies to the input and the
+inline output, e.g. `bash`/`read` output clipped to 16 KiB, `webfetch` to
+8 KiB, `write` input summarized), `compaction` → role `summary`; `step-*`, `patch`, `idle`
 and `model-switched` are skipped. `parent_id` → `subagent`,
 `fork_session_id` → `fork`. Platform is always `cli`. Times are epoch ms.
 

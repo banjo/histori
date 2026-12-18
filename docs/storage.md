@@ -1,0 +1,201 @@
+# Storage: what histori keeps, and how to tune it
+
+histori's local index (`index.db`) is a cache: the harness stores and the
+sync server are authoritative, and everything in it can be rebuilt with
+`rm index.db && histori ingest` (plus a pull, with sync). This page says
+what is stored, what the per-tool policy drops or clips by default and
+why, how to change it, and what that buys on a Hermes-sized store.
+
+`histori stats` (or `stats --json`) shows where the bytes of your own
+index go: table sizes, FTS size, outbox, bytes per role and field, and
+the top tools by input + output bytes.
+
+## What is stored
+
+From each source session, after redaction and the tool policy:
+
+| table | contents |
+|---|---|
+| `sessions` | metadata: harness, host, platform, title, cwd, repo, model, times, lineage |
+| `messages` | `text`, `reasoning`, `tool_calls` (JSON: name, call id, input, inline output, status), tool name / call id, time, content hash, and `fts` (a few flag bytes, see below) |
+| `messages_fts` | FTS5 index over user/assistant text, reasoning, tool names and tool-call inputs. External content: the indexed text is derived from `messages` through the view `messages_fts_src`; nothing is stored twice |
+| `sessions_fts` | FTS5 over titles |
+| `outbox` | one small row per record waiting to be pushed: record id, kind, session, content hash, part, message ordinals. The payload is built from `messages` at push time and compressed with zstd |
+| `ingest_state`, `sync_state`, `forgotten`, `hosts` | checkpoints, cursors, tombstones |
+
+The order on ingest is fixed: **redaction first** (credential patterns,
+sensitive files, see [security.md](security.md)), **then the tool
+policy** (drop, summary, clip). A secret is masked before any clip or
+summary cuts the text, so it cannot survive half on each side of a clip
+marker.
+
+`messages.fts` records what each message contributes to the full-text
+index: one byte for its text (`0` for the output in a tool message unless
+the tool has `index_output = true`) and two per tool call (input,
+output). The decision is made when the message is written, so changing
+`index_input`/`index_output` affects new writes; `histori ingest
+--rebuild` applies it to everything.
+
+## The tool policy
+
+Every tool input and output goes through one of four modes:
+
+| mode | stored |
+|---|---|
+| `full` | as is |
+| `clip:N` | values over N bytes keep their first and last N/2 bytes around `…[clipped K bytes]…` |
+| `drop` | a stub with size and sha256: `[output dropped by policy: 18.2 KB sha256:…]`. The call itself (tool name, call id, the other side) stays |
+| `summary` | JSON stays JSON: short fields (a path) are kept, every string over 200 bytes becomes `[summary: 10.2 KB (10400 bytes) sha256:…] <first 200 bytes>…`. Non-JSON values are summarized as a whole |
+
+and two indexing switches: `index_input` (default `true`) and
+`index_output` (default `false`, as in Atuin: search covers what you and
+the agent wrote and what tools were called with, not what they printed).
+Dropped and clipped values are not recoverable from histori; the source
+store still has them as long as the harness keeps them.
+
+`reasoning` is set per adapter: `full` (kept, clipped at `clip_bytes`),
+`marker` (`[reasoning omitted by policy: 1.2 KB]`) or `drop`. Default
+`full` for Hermes and opencode. Kept reasoning is searchable.
+
+### Built-in defaults
+
+Fallback for every tool of every adapter (`[tools.default]`):
+`input = "clip:65536"`, `output = "clip:65536"`, `index_input = true`,
+`index_output = false`. The clip size follows `clip_bytes`.
+
+Hermes (`hermes.DefaultToolPolicy()`), sized from a real 832-session
+store where tool output was 53% of all message bytes:
+
+| tool | setting | why |
+|---|---|---|
+| `skill_view` | `output = "drop"` | re-reads the same skill files over and over (18 MB of 94 MB tool output); the skill name in the input says which, the sha256 says whether it changed |
+| `web_search`, `web_extract` | `output = "clip:8192"` | whole result pages; the query (input) is what you search for |
+| `terminal`, `read_file`, `execute_code` | `output = "clip:16384"` | head and tail of long output carry the command's result and errors |
+| `write_file` | `input = "summary"` | the arguments are the whole file (up to 66 KB per call); path, size, hash and the first 200 bytes are kept |
+
+opencode (`opencode.DefaultToolPolicy()`): `webfetch` output `clip:8192`,
+`bash` and `read` output `clip:16384`, `write` input `summary`.
+
+Tools are keyed per adapter because harnesses name them differently
+(Hermes `terminal`, opencode `bash`). Unknown tools use
+`[tools.default]`.
+
+### Overriding
+
+In `~/.config/histori/config.toml`:
+
+```toml
+[tools.default]                       # every adapter, every unlisted tool
+output = "clip:32768"
+
+[adapters.hermes]
+reasoning = "marker"
+
+[adapters.hermes.tools."mcp__*"]      # globs; first match in file order wins
+output = "drop"
+[adapters.hermes.tools.skill_view]    # merged field by field over the built-in entry
+output = "clip:4096"
+[adapters.hermes.tools.terminal]
+index_output = true                   # make terminal output searchable
+
+[adapters.opencode.tools.bash]
+output = "full"
+```
+
+Resolution for a tool: your `[adapters.<name>.tools.<glob>]` entries in
+file order, then the remaining built-in entries; the first matching
+glob wins, and any field it leaves unset comes from `[tools.default]`
+(yours over the built-in). Only `[tools.default]` is allowed globally.
+`histori config show` prints the effective table, as valid TOML.
+
+Policy changes apply to sessions as they are next read. To apply them to
+everything already indexed:
+
+```sh
+histori ingest --rebuild   # re-read every session, rewrite what changed, re-index, vacuum
+```
+
+Sessions whose stored content changes are re-synced as replace records,
+so other machines get the new (usually smaller) version too.
+
+## Measurements (synthetic, no real data)
+
+`hermestest.Generate` builds a Hermes `state.db` with the shape of a real
+832-session store: 49 918 messages, tool output about half of all bytes,
+led by terminal, web_search, skill_view (25 skill files re-read 1 269
+times), read_file, web_extract and execute_code, plus write_file calls
+carrying whole files. Run it with
+
+```sh
+HISTORI_SYNTH_REPORT=/tmp/synth go test ./cmd/histori -run TestSyntheticStorageReport -v
+```
+
+which ingests it with "no policy" (every tool `clip:65536`, outputs
+indexed) and with the defaults; the "before" column is the previous
+release (schema v1, same data, measured with its own `histori stats`).
+
+| MB | before (v1 schema, gzip outbox) | this version, no policy | this version, defaults |
+|---|---:|---:|---:|
+| **index.db** | **301.0** | 231.0 | **141.7** (−53%) |
+| messages table | 199.7 | 179.0 | 125.9 |
+| FTS (`messages_fts*`, `sessions_fts*`) | 46.2 | 50.8 | 14.5 |
+| outbox (832 pending records) | 54.2 | 0.3 | 0.3 |
+| tool output (role=tool text) | 102.5 | 102.5 | 60.9 |
+| `tool_calls` JSON | 21.2 | 21.2 | 11.8 |
+| `tool_io` (decoded copy of inputs) | 19.2 | – | – |
+| reasoning | 8.7 | 8.7 | 8.7 |
+| user + assistant text | 7.0 | 7.0 | 7.0 |
+
+Per tool (output / input MB, no policy → defaults): skill_view 20.6 → 0.1;
+web_search 23.3 → 7.9; terminal 27.4 → 24.5; read_file 8.1 → 7.4;
+web_extract 3.6 → 2.0; execute_code 4.5 → 3.9; write_file input 9.6 → 0.4.
+Terminal output is mostly below the 16 KiB clip, so its clip saves
+little; `[adapters.hermes.tools.terminal] output = "clip:4096"` is the
+next lever if you want more.
+
+Other numbers on the same data (16-core x86-64):
+
+- Sync payloads (what is sealed and uploaded for all 832 sessions):
+  54.2 MB gzip before → 32.2 MB zstd with the defaults; on identical
+  content zstd is 10% smaller than the previous gzip (48.0 vs 53.4 MB)
+  and builds all payloads in ~1.1 s. Level `default` (BenchmarkCodecs:
+  7% smaller than `fastest`, 12% smaller and faster than gzip
+  BestSpeed).
+- Ingest from scratch: 62 s wall, 63 s CPU, 35 MB RSS (before: 64 s,
+  65 s, 37 MB); a no-op re-ingest takes 0.01 s.
+- Opening a v1 `index.db` with this version migrates it in place in
+  7 s: `tool_io` and the outbox payloads are dropped, tool output leaves
+  the FTS, the file is vacuumed (301 → 198 MB). No `--rebuild` is
+  needed for that; already-stored content keeps the old full-size tool
+  output until `histori ingest --rebuild` (75 s here), after which the
+  file is 140 MB, the same as a fresh ingest.
+
+## How Atuin differs
+
+histori borrows from Atuin's design but is not the same:
+
+| | Atuin | histori |
+|---|---|---|
+| source of truth | encrypted record store; search index derived | harness stores (read-only) and the sync server; `index.db` is derived and rebuildable |
+| reasoning | marker only | kept by default (`reasoning = "full"`), searchable; `marker`/`drop` available per adapter |
+| tool output in search | no | no by default; `index_output = true` per tool |
+| tool inputs in search | yes | yes (`index_input`) |
+| edits | stored as diffs | Hermes/opencode `write_file`/`write` arguments summarized; patches kept as the harness sent them |
+| clipping | 64 KiB | 64 KiB default, smaller per tool (8–16 KiB), or drop/summary |
+| sync payload | encrypted records written at capture time | zstd JSON records built from the index at push time, sealed with XChaCha20-Poly1305 |
+
+## Re-running on real data
+
+On the machine with the Hermes store (read-only, nothing is written to
+`state.db`):
+
+```sh
+mv ~/.local/share/histori/index.db /tmp/index.db.old   # or rm; it is a cache
+histori ingest
+histori stats
+```
+
+A fresh ingest needs no migration. An existing `index.db` from the
+previous release is migrated automatically on first open; run `histori
+ingest --rebuild` once if you also want the new policy applied to what
+it already holds.

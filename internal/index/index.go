@@ -664,6 +664,19 @@ func msgFlags(ctx context.Context, tx *sql.Tx, uid string) (map[string]string, e
 	return out, rows.Err()
 }
 
+// Compact merges the full-text index segments and vacuums the file, so
+// space freed by a rebuild (smaller stored content, re-indexed rows) is
+// returned to the file system.
+func (x *Index) Compact(ctx context.Context) error {
+	for _, fts := range []string{"messages_fts", "sessions_fts"} {
+		if _, err := x.db.ExecContext(ctx, `INSERT INTO `+fts+`(`+fts+`) VALUES ('optimize')`); err != nil {
+			return err
+		}
+	}
+	_, err := x.db.ExecContext(ctx, `VACUUM`)
+	return err
+}
+
 // ResetIngestState forgets every source revision and checkpoint, so the
 // next ingest reads every session in full and re-applies the storage
 // policy (sessions whose stored content changes are rewritten and synced).

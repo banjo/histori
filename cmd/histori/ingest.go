@@ -39,7 +39,10 @@ apply to sessions as they are next read.`,
 			if n > 0 {
 				fmt.Fprintf(a.out, "%d messages re-indexed\n", n)
 			}
-			return err
+			if err != nil {
+				return err
+			}
+			return eng.Index.Compact(cmd.Context())
 		},
 	}
 	cmd.Flags().StringSliceVar(&only, "only", nil, "only these adapters (hermes, opencode)")

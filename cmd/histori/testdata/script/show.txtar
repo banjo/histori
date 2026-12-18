@@ -1,0 +1,39 @@
+mkhermes hermes
+exec histori ingest --only hermes
+
+# Transcript with lineage header and paired tool output (AC9).
+! exec histori show hermes/
+stderr 'ambiguous'
+! exec histori show nosuchsession
+stderr 'no such session'
+
+exec histori show 20261218_100000_disc0001
+stdout '^# Installera atuin på Hermès med threads$'
+stdout '^source:   hermes / discord on testbox'
+stdout '^child:    subagent .*20261218_102500_subag001'
+stdout '⚙ terminal \[completed\] \{"command":"ls /usr/local/bin"\}'
+stdout '↳ atuin'
+! stdout 'UNDONE'
+! stdout 'HIDDEN'
+! stdout 'COMPRESSED'
+! stdout 'OBSERVED'
+
+exec histori show subag001
+stdout '^lineage:  subagent of hermes/.*/default/20261218_100000_disc0001 \(Installera'
+stdout 'discord'
+exec histori show comp0002
+stdout '^lineage:  continuation of'
+exec histori show fork0001
+stdout '^lineage:  fork of'
+
+# --json emits the normalized model.
+exec histori show disc0001 --json
+stdout '"tool_call_id": "call_ls"'
+stdout '"kind": "subagent"'
+
+-- home/.config/histori/config.toml --
+host_name = "testbox"
+[adapters.hermes]
+home = "$WORK/hermes"
+[adapters.opencode]
+enabled = false

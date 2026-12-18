@@ -1,0 +1,40 @@
+# list --platform discord returns exactly the discord sessions (AC1).
+mkhermes hermes
+exec histori ingest --only hermes
+stdout '^11 sessions changed'
+
+exec histori list --platform discord --json
+stdout '"title": "Installera atuin på Hermès med threads"'
+stdout '"harness": "hermes"'
+stdout '"platform": "discord"'
+! stdout '"platform": "telegram"'
+# Discord-rooted: 2 threads + 2 compression parts + 2 subagents (inherit discord).
+exec histori list --platform discord
+stdout -count=6 'discord'
+stdout 'Research subtask'
+
+# message_count equals displayable rows (4 of 9 in the discord thread).
+exec histori list --platform discord --json --limit 50
+stdout '"native_id": "20261218_100000_disc0001"'
+exec histori show 20261218_100000_disc0001 --json
+stdout '"message_count": 4'
+
+# Cron is not ingested by default (include_cron = false).
+exec histori list --platform cron
+! stdout .
+exec histori list --all
+! stdout 'Nightly digest'
+! stdout 'auth'
+
+# --host filters by host name.
+exec histori list --host testbox
+stdout 'Installera'
+exec histori list --host elsewhere
+! stdout .
+
+-- home/.config/histori/config.toml --
+host_name = "testbox"
+[adapters.hermes]
+home = "$WORK/hermes"
+[adapters.opencode]
+enabled = false

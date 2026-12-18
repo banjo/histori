@@ -121,8 +121,8 @@ func (x *Index) List(ctx context.Context, f Filter) ([]SessionInfo, error) {
 // ErrAmbiguous is returned when a UID prefix matches several sessions.
 var ErrAmbiguous = errors.New("ambiguous session prefix")
 
-// Resolve finds the session UID for a full UID, a UID prefix, or a
-// native-ID prefix.
+// Resolve finds the session UID for a full UID, a UID prefix, a native-ID
+// prefix, or (failing those) a unique native-ID substring.
 func (x *Index) Resolve(ctx context.Context, ref string) (string, error) {
 	ref = strings.TrimSpace(ref)
 	if ref == "" {
@@ -141,6 +141,12 @@ func (x *Index) Resolve(ctx context.Context, ref string) (string, error) {
 		esc+"%", esc+"%")
 	if err != nil {
 		return "", err
+	}
+	if len(uids) == 0 {
+		uids, err = x.sessionUIDs(ctx, `SELECT uid FROM sessions WHERE native_id LIKE ? ESCAPE '\' LIMIT 6`, "%"+esc+"%")
+		if err != nil {
+			return "", err
+		}
 	}
 	switch len(uids) {
 	case 0:

@@ -1,0 +1,35 @@
+mkhermes hermes
+mkopencode oc/opencode.db v2_inline
+exec histori ingest
+
+# BM25 search with filters (AC8).
+exec histori search advanced-delegation --platform discord
+stdout '20261218_164033_fb55f6c9'
+stdout 'hermes/discord'
+stdout '(?i)\[advanced'
+
+exec histori search flaky --json
+stdout '"harness": "opencode"'
+stdout '"snippet":'
+exec histori search flaky --harness hermes
+! stdout .
+stderr 'no matches'
+exec histori search flaky --since 2030-01-01
+! stdout .
+exec histori search budget --platform telegram --limit 1 --json
+stdout -count=1 '"session_uid"'
+
+# Tool names and tool I/O are searchable.
+exec histori search terminal
+stdout 'Installera'
+
+# Redacted tokens are gone, the surrounding text stays searchable.
+exec histori show tele0001 --full
+stdout 'my token is \*\*\*\* please'
+! stdout 'aB3dE5fG7hJ9'
+
+-- home/.config/histori/config.toml --
+[adapters.hermes]
+home = "$WORK/hermes"
+[adapters.opencode]
+db = "$WORK/oc/opencode.db"

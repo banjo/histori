@@ -119,7 +119,18 @@ func (t Tool) validate() error {
 type Entry struct {
 	Pattern string
 	Tool    Tool
+	// Origin says where the entry comes from: OriginBuiltin, OriginUser or
+	// OriginMerged (a user entry over a built-in one of the same name).
+	Origin string
 }
+
+// Entry origins.
+const (
+	OriginBuiltin = "built-in"
+	OriginUser    = "user"
+	OriginMerged  = "user+built-in"
+	OriginDefault = "default"
+)
 
 // Adapter is an adapter's policy table: a reasoning mode and ordered
 // tool entries.
@@ -188,17 +199,18 @@ func Resolve(builtin Adapter, reasoning string, user []Entry, global Tool, clip 
 		if err := u.Tool.validate(); err != nil {
 			return nil, fmt.Errorf("tools.%q: %w", u.Pattern, err)
 		}
-		t := u.Tool
+		t, origin := u.Tool, OriginUser
 		for _, b := range builtin.Tools {
 			if b.Pattern == u.Pattern {
-				t = b.Tool.merge(u.Tool)
+				t, origin = b.Tool.merge(u.Tool), OriginMerged
 			}
 		}
 		seen[u.Pattern] = true
-		p.Tools = append(p.Tools, Entry{Pattern: u.Pattern, Tool: t})
+		p.Tools = append(p.Tools, Entry{Pattern: u.Pattern, Tool: t, Origin: origin})
 	}
 	for _, b := range builtin.Tools {
 		if !seen[b.Pattern] {
+			b.Origin = OriginBuiltin
 			p.Tools = append(p.Tools, b)
 		}
 	}
@@ -213,6 +225,17 @@ func (p *Policy) Match(tool string) (Entry, bool) {
 		}
 	}
 	return Entry{}, false
+}
+
+// Explain returns the effective rule for a tool name and the entry that
+// decided it (Origin OriginDefault and empty Pattern when no entry
+// matched and [tools.default] applies).
+func (p *Policy) Explain(tool string) (Rule, Entry) {
+	e, ok := p.Match(tool)
+	if !ok {
+		return p.For(tool), Entry{Origin: OriginDefault}
+	}
+	return p.For(tool), e
 }
 
 // For returns the effective rule for a tool name.

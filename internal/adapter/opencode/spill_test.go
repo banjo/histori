@@ -32,7 +32,7 @@ func spillFixture(t *testing.T, calls map[string]string) string {
 	for id, recorded := range calls {
 		content = append(content, map[string]any{"type": "tool", "id": id, "name": "webfetch", "executed": true,
 			"state": map[string]any{"status": "completed", "input": map[string]any{"url": "https://example.com/" + id},
-				"content": []map[string]any{{"type": "text", "text": "first lines…\n[showing lines 1-2 of 9; full output saved to " + recorded + "]"}},
+				"content":  []map[string]any{{"type": "text", "text": "first lines…\n[showing lines 1-2 of 9; full output saved to " + recorded + "]"}},
 				"metadata": map[string]any{"truncated": true, "outputPath": recorded}}})
 	}
 	data, _ := json.Marshal(map[string]any{"time": map[string]any{"created": 1797580002000}, "content": content})

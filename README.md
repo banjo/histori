@@ -50,6 +50,7 @@ histori search "migration rollback" --harness opencode
 histori show <uid-or-prefix> # transcript with tool calls and lineage
 histori watch                # keep the index current (Ctrl-C to stop)
 histori stats                # where the bytes of the index go (tables, roles, tools)
+histori tools                # tool names seen, their sizes and the storage rule each gets
 ```
 
 `list`, `search` and `show` take `--json`. Filters: `--harness`
@@ -168,7 +169,10 @@ back to `[tools.default]`). Your `[adapters.<name>.tools.<glob>]` entries come
 first and merge field by field over a built-in entry of the same name;
 unset fields fall back to `[tools.default]`. Tools are keyed per adapter
 because harnesses name them differently (Hermes `terminal`, opencode
-`bash`). `histori config show` prints the effective table. Redaction
+`bash`). `histori config show` prints the effective table; `histori tools
+[--harness opencode] [--json]` lists every tool name actually in your
+index with call counts, stored bytes and the rule it gets (built-in,
+user, or "unmatched: falls back to default"). Redaction
 always runs before the policy. Changes apply to sessions as they are
 next read; `histori ingest --rebuild` re-reads everything, rewrites what
 changed (and syncs it) and compacts the index. Details and measurements:

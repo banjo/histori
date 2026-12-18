@@ -1,0 +1,355 @@
+package index
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/banjo/histori/internal/model"
+)
+
+type querier interface {
+	QueryContext(ctx context.Context, q string, args ...any) (*sql.Rows, error)
+	QueryRowContext(ctx context.Context, q string, args ...any) *sql.Row
+}
+
+// SessionInfo is a session plus derived listing fields.
+type SessionInfo struct {
+	model.Session
+	MessageCount int       `json:"message_count"`
+	LastAt       time.Time `json:"last_at"`
+}
+
+const sessionCols = `uid, harness, host_id, host_name, profile, native_id, platform, title, cwd, git_repo, model,
+	started_at, ended_at, parent_uid, parent_kind, meta, source_deleted, msg_count, last_at`
+
+func scanSession(sc interface{ Scan(...any) error }) (SessionInfo, error) {
+	var s SessionInfo
+	var started, last int64
+	var ended sql.NullInt64
+	var puid, pkind sql.NullString
+	var meta string
+	err := sc.Scan(&s.UID, &s.Harness, &s.HostID, &s.HostName, &s.Profile, &s.NativeID, &s.Platform, &s.Title,
+		&s.Cwd, &s.GitRepo, &s.Model, &started, &ended, &puid, &pkind, &meta, &s.SourceDeleted, &s.MessageCount, &last)
+	if err != nil {
+		return s, err
+	}
+	s.StartedAt, s.LastAt = fromUS(started), fromUS(last)
+	if ended.Valid {
+		t := fromUS(ended.Int64)
+		s.EndedAt = &t
+	}
+	if puid.Valid {
+		s.Parent = &model.Relation{UID: puid.String, Kind: model.RelationKind(pkind.String)}
+	}
+	if meta != "" && meta != "{}" {
+		_ = json.Unmarshal([]byte(meta), &s.Meta)
+	}
+	return s, nil
+}
+
+// Filter narrows list and search results.
+type Filter struct {
+	Harness  string
+	Platform string
+	Host     string // host name or host ID
+	Since    time.Time
+	Limit    int
+	// All includes platform=cron sessions in listings.
+	All bool
+}
+
+func (f Filter) where(alias string) (string, []any) {
+	var conds []string
+	var args []any
+	if f.Harness != "" {
+		conds = append(conds, alias+".harness = ?")
+		args = append(args, f.Harness)
+	}
+	if f.Platform != "" {
+		conds = append(conds, alias+".platform = ?")
+		args = append(args, f.Platform)
+	} else if !f.All {
+		conds = append(conds, alias+".platform != 'cron'")
+	}
+	if f.Host != "" {
+		conds = append(conds, "("+alias+".host_name = ? OR "+alias+".host_id = ?)")
+		args = append(args, f.Host, f.Host)
+	}
+	if !f.Since.IsZero() {
+		conds = append(conds, alias+".last_at >= ?")
+		args = append(args, us(f.Since))
+	}
+	if len(conds) == 0 {
+		return "1", nil
+	}
+	return strings.Join(conds, " AND "), args
+}
+
+func (f Filter) limit(def int) int {
+	if f.Limit <= 0 {
+		return def
+	}
+	return f.Limit
+}
+
+// List returns sessions, most recently active first.
+func (x *Index) List(ctx context.Context, f Filter) ([]SessionInfo, error) {
+	where, args := f.where("s")
+	args = append(args, f.limit(50))
+	rows, err := x.db.QueryContext(ctx, `SELECT `+sessionCols+` FROM sessions s WHERE `+where+
+		` ORDER BY last_at DESC, uid LIMIT ?`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []SessionInfo
+	for rows.Next() {
+		s, err := scanSession(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, s)
+	}
+	return out, rows.Err()
+}
+
+// ErrAmbiguous is returned when a UID prefix matches several sessions.
+var ErrAmbiguous = errors.New("ambiguous session prefix")
+
+// Resolve finds the session UID for a full UID, a UID prefix, or a
+// native-ID prefix.
+func (x *Index) Resolve(ctx context.Context, ref string) (string, error) {
+	ref = strings.TrimSpace(ref)
+	if ref == "" {
+		return "", model.ErrNoSession
+	}
+	var uid string
+	err := x.db.QueryRowContext(ctx, `SELECT uid FROM sessions WHERE uid = ?`, ref).Scan(&uid)
+	if err == nil {
+		return uid, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return "", err
+	}
+	esc := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(ref)
+	uids, err := x.sessionUIDs(ctx, `SELECT uid FROM sessions WHERE uid LIKE ? ESCAPE '\' OR native_id LIKE ? ESCAPE '\' LIMIT 6`,
+		esc+"%", esc+"%")
+	if err != nil {
+		return "", err
+	}
+	switch len(uids) {
+	case 0:
+		return "", fmt.Errorf("%w: %s", model.ErrNoSession, ref)
+	case 1:
+		return uids[0], nil
+	default:
+		return "", fmt.Errorf("%w %q: %s", ErrAmbiguous, ref, strings.Join(uids, ", "))
+	}
+}
+
+// Session returns one session by exact UID.
+func (x *Index) Session(ctx context.Context, uid string) (SessionInfo, error) {
+	s, err := scanSession(x.db.QueryRowContext(ctx, `SELECT `+sessionCols+` FROM sessions WHERE uid = ?`, uid))
+	if errors.Is(err, sql.ErrNoRows) {
+		return s, fmt.Errorf("%w: %s", model.ErrNoSession, uid)
+	}
+	return s, err
+}
+
+// Children returns sessions whose parent is uid.
+func (x *Index) Children(ctx context.Context, uid string) ([]SessionInfo, error) {
+	rows, err := x.db.QueryContext(ctx, `SELECT `+sessionCols+` FROM sessions WHERE parent_uid = ? ORDER BY started_at`, uid)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []SessionInfo
+	for rows.Next() {
+		s, err := scanSession(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, s)
+	}
+	return out, rows.Err()
+}
+
+// Messages returns messages of a session ordered by ord, paged.
+func (x *Index) Messages(ctx context.Context, uid string, offset, limit int) ([]model.Message, error) {
+	if limit <= 0 {
+		limit = -1
+	}
+	return queryMessages(ctx, x.db, `WHERE session_uid = ? ORDER BY ord LIMIT ? OFFSET ?`, uid, limit, offset)
+}
+
+func queryMessages(ctx context.Context, q querier, where string, args ...any) ([]model.Message, error) {
+	rows, err := q.QueryContext(ctx, `SELECT session_uid, uid, ord, role, text, reasoning, tool_calls, tool_call_id,
+		tool_name, time, model FROM messages `+where, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []model.Message
+	for rows.Next() {
+		var m model.Message
+		var calls string
+		var t int64
+		if err := rows.Scan(&m.SessionUID, &m.UID, &m.Ord, &m.Role, &m.Text, &m.Reasoning, &calls, &m.ToolCallID,
+			&m.ToolName, &t, &m.Model); err != nil {
+			return nil, err
+		}
+		m.Time = fromUS(t)
+		if calls != "" {
+			_ = json.Unmarshal([]byte(calls), &m.ToolCalls)
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
+// load reads a session and all its messages.
+func (x *Index) load(ctx context.Context, q querier, uid string) (model.Session, []model.Message, error) {
+	si, err := scanSession(q.QueryRowContext(ctx, `SELECT `+sessionCols+` FROM sessions WHERE uid = ?`, uid))
+	if err != nil {
+		return model.Session{}, nil, err
+	}
+	msgs, err := queryMessages(ctx, q, `WHERE session_uid = ? ORDER BY ord`, uid)
+	return si.Session, msgs, err
+}
+
+// Load returns a session and all of its messages.
+func (x *Index) Load(ctx context.Context, uid string) (model.Session, []model.Message, error) {
+	return x.load(ctx, x.db, uid)
+}
+
+// Hit is one search result (the best-matching message of a session).
+type Hit struct {
+	SessionUID string     `json:"session_uid"`
+	Title      string     `json:"title"`
+	Platform   string     `json:"platform"`
+	Harness    string     `json:"harness"`
+	Host       string     `json:"host"`
+	Time       time.Time  `json:"time"`
+	MessageUID string     `json:"message_uid,omitempty"`
+	Ord        int        `json:"ord"`
+	Role       model.Role `json:"role,omitempty"`
+	Snippet    string     `json:"snippet"`
+	Rank       float64    `json:"rank"`
+}
+
+// MatchQuery turns free text into a safe FTS5 query: each whitespace
+// separated term is quoted (so '-' and ':' are literal) and all terms must
+// match. A trailing '*' on a term keeps prefix matching.
+func MatchQuery(q string) string {
+	var terms []string
+	for _, t := range strings.Fields(q) {
+		prefix := strings.HasSuffix(t, "*")
+		t = strings.TrimRight(t, "*")
+		if t == "" {
+			continue
+		}
+		term := `"` + strings.ReplaceAll(t, `"`, `""`) + `"`
+		if prefix {
+			term += "*"
+		}
+		terms = append(terms, term)
+	}
+	return strings.Join(terms, " ")
+}
+
+// Search runs a BM25-ranked full-text search and returns the best hit per
+// session.
+func (x *Index) Search(ctx context.Context, q string, f Filter) ([]Hit, error) {
+	match := MatchQuery(q)
+	if match == "" {
+		return nil, errors.New("empty search query")
+	}
+	limit := f.limit(20)
+	where, args := f.where("s")
+	all := append([]any{match}, args...)
+	all = append(all, limit*8)
+	rows, err := x.db.QueryContext(ctx, `SELECT m.session_uid, s.title, s.platform, s.harness, s.host_name, m.time,
+		m.uid, m.ord, m.role, snippet(messages_fts, -1, '[', ']', '…', 16), bm25(messages_fts) AS rank
+		FROM messages_fts JOIN messages m ON m.id = messages_fts.rowid JOIN sessions s ON s.uid = m.session_uid
+		WHERE messages_fts MATCH ? AND `+where+` ORDER BY rank LIMIT ?`, all...)
+	if err != nil {
+		return nil, fmt.Errorf("search: %w", err)
+	}
+	hits, err := scanHits(rows, true)
+	if err != nil {
+		return nil, err
+	}
+	targs := append([]any{match}, args...)
+	targs = append(targs, limit)
+	rows, err = x.db.QueryContext(ctx, `SELECT s.uid, s.title, s.platform, s.harness, s.host_name, s.last_at,
+		snippet(sessions_fts, 0, '[', ']', '…', 16), bm25(sessions_fts) AS rank
+		FROM sessions_fts JOIN sessions s ON s.id = sessions_fts.rowid
+		WHERE sessions_fts MATCH ? AND `+where+` ORDER BY rank LIMIT ?`, targs...)
+	if err != nil {
+		return nil, fmt.Errorf("search titles: %w", err)
+	}
+	titleHits, err := scanHits(rows, false)
+	if err != nil {
+		return nil, err
+	}
+	// A title match outranks body matches of the same session.
+	best := map[string]int{}
+	var out []Hit
+	add := func(h Hit) {
+		if i, ok := best[h.SessionUID]; ok {
+			if h.Rank < out[i].Rank {
+				out[i] = h
+			}
+			return
+		}
+		best[h.SessionUID] = len(out)
+		out = append(out, h)
+	}
+	for _, h := range titleHits {
+		h.Rank *= 2 // bm25 is negative: doubling ranks titles higher
+		add(h)
+	}
+	for _, h := range hits {
+		add(h)
+	}
+	sortHits(out)
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
+}
+
+func scanHits(rows *sql.Rows, withMsg bool) ([]Hit, error) {
+	defer rows.Close()
+	var out []Hit
+	for rows.Next() {
+		var h Hit
+		var t int64
+		var err error
+		if withMsg {
+			err = rows.Scan(&h.SessionUID, &h.Title, &h.Platform, &h.Harness, &h.Host, &t, &h.MessageUID, &h.Ord, &h.Role, &h.Snippet, &h.Rank)
+		} else {
+			err = rows.Scan(&h.SessionUID, &h.Title, &h.Platform, &h.Harness, &h.Host, &t, &h.Snippet, &h.Rank)
+		}
+		if err != nil {
+			return nil, err
+		}
+		h.Time = fromUS(t)
+		out = append(out, h)
+	}
+	return out, rows.Err()
+}
+
+func sortHits(h []Hit) {
+	// insertion sort keeps equal ranks stable; result sets are small
+	for i := 1; i < len(h); i++ {
+		for j := i; j > 0 && h[j].Rank < h[j-1].Rank; j-- {
+			h[j], h[j-1] = h[j-1], h[j]
+		}
+	}
+}

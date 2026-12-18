@@ -131,13 +131,39 @@ var ErrNoSession = errors.New("no such session")
 // Fields that do not describe content (SourceDeleted) are excluded, so
 // re-reading identical content always gives the same hash.
 func Hash(s Session, msgs []Message) string {
-	h := sha256.New()
+	hs := make([]string, len(msgs))
+	for i, m := range msgs {
+		hs[i] = MessageHash(m)
+	}
+	return ContentHash(MetaHash(s), hs)
+}
+
+// MetaHash hashes the session metadata alone.
+func MetaHash(s Session) string {
 	s.SourceDeleted = false
-	enc := json.NewEncoder(h)
-	_ = enc.Encode(normSession(s))
-	for _, m := range msgs {
-		m.Time = m.Time.UTC()
-		_ = enc.Encode(m)
+	b, _ := json.Marshal(normSession(s))
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}
+
+// MessageHash hashes one message, including its ordinal.
+func MessageHash(m Message) string {
+	m.Time = m.Time.UTC()
+	if len(m.ToolCalls) == 0 {
+		m.ToolCalls = nil
+	}
+	b, _ := json.Marshal(m)
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}
+
+// ContentHash combines a meta hash and message hashes in order.
+func ContentHash(meta string, msgHashes []string) string {
+	h := sha256.New()
+	h.Write([]byte(meta))
+	for _, m := range msgHashes {
+		h.Write([]byte{'\n'})
+		h.Write([]byte(m))
 	}
 	return hex.EncodeToString(h.Sum(nil))
 }

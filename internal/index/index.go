@@ -1,0 +1,502 @@
+// Package index is the local SQLite + FTS5 store of normalized sessions.
+// It is a rebuildable cache: source stores and the sync server are
+// authoritative. Every change to a session happens in one transaction that
+// also updates the ingest checkpoint and enqueues the outbox record(s).
+package index
+
+import (
+	"context"
+	"database/sql"
+	"embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/pressly/goose/v3"
+	_ "modernc.org/sqlite" // database/sql driver "sqlite"
+
+	"github.com/banjo/histori/internal/model"
+	"github.com/banjo/histori/internal/record"
+)
+
+//go:embed migrations/*.sql
+var migrations embed.FS
+
+// Index is the local session index.
+type Index struct {
+	db  *sql.DB
+	now func() time.Time
+	kid []byte
+}
+
+// Open opens (creating if needed) the index at path and migrates it.
+func Open(ctx context.Context, path string) (*Index, error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return nil, err
+	}
+	dsn := "file:" + path + "?_pragma=busy_timeout(10000)&_pragma=journal_mode(WAL)" +
+		"&_pragma=foreign_keys(1)&_pragma=synchronous(NORMAL)&_txlock=immediate"
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, fmt.Errorf("index: open: %w", err)
+	}
+	db.SetMaxOpenConns(4)
+	sub, err := fs.Sub(migrations, "migrations")
+	if err != nil {
+		db.Close()
+		return nil, err
+	}
+	p, err := goose.NewProvider(goose.DialectSQLite3, db, sub)
+	if err != nil {
+		db.Close()
+		return nil, fmt.Errorf("index: migrations: %w", err)
+	}
+	if _, err := p.Up(ctx); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("index: migrate %s: %w", path, err)
+	}
+	return &Index{db: db, now: time.Now, kid: []byte("histori-dev-id-key")}, nil
+}
+
+// Close closes the database.
+func (x *Index) Close() error { return x.db.Close() }
+
+// DB exposes the handle for tests and maintenance.
+func (x *Index) DB() *sql.DB { return x.db }
+
+// SetIDKey sets the HMAC key used for outbox record IDs.
+func (x *Index) SetIDKey(k []byte) { x.kid = append([]byte(nil), k...) }
+
+func us(t time.Time) int64 { return t.UnixMicro() }
+
+func fromUS(v int64) time.Time { return time.UnixMicro(v).UTC() }
+
+// State is the stored ingest state of one source session.
+type State struct {
+	SessionUID string
+	Revision   string
+	Checkpoint string
+	OutOfScope bool
+}
+
+// States returns the ingest state for every session of a source.
+func (x *Index) States(ctx context.Context, sourceID string) (map[string]State, error) {
+	rows, err := x.db.QueryContext(ctx, `SELECT native_id, session_uid, revision, checkpoint, out_of_scope
+		FROM ingest_state WHERE source_id = ?`, sourceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]State{}
+	for rows.Next() {
+		var id string
+		var s State
+		if err := rows.Scan(&id, &s.SessionUID, &s.Revision, &s.Checkpoint, &s.OutOfScope); err != nil {
+			return nil, err
+		}
+		out[id] = s
+	}
+	return out, rows.Err()
+}
+
+// Change is one adapter delta to apply.
+type Change struct {
+	Session  model.Session
+	Replace  bool
+	Messages []model.Message
+}
+
+// Origin says where a change came from.
+type Origin struct {
+	// SourceID, Revision and Checkpoint record local ingest state; empty for
+	// changes applied from sync.
+	SourceID   string
+	Revision   string
+	Checkpoint string
+	// Emit enqueues outbox records for the change.
+	Emit bool
+}
+
+// Result describes what Apply did.
+type Result struct {
+	Changed  bool
+	Kind     record.Kind
+	Messages int
+}
+
+// ErrForgotten is returned when applying a change to a forgotten session.
+var ErrForgotten = errors.New("session is forgotten")
+
+// Apply applies a local change: it compares content hashes, rewrites the
+// session if anything changed, stores the checkpoint, and enqueues the
+// outbox record(s), all in one transaction.
+func (x *Index) Apply(ctx context.Context, c Change, o Origin) (Result, error) {
+	tx, err := x.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Result{}, err
+	}
+	defer tx.Rollback()
+	res, err := x.apply(ctx, tx, c, o)
+	if err != nil {
+		return Result{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Result{}, err
+	}
+	return res, nil
+}
+
+func (x *Index) apply(ctx context.Context, tx *sql.Tx, c Change, o Origin) (Result, error) {
+	s := c.Session
+	if o.SourceID != "" {
+		if err := setState(ctx, tx, o.SourceID, s.NativeID, s.UID, o.Revision, o.Checkpoint, false); err != nil {
+			return Result{}, err
+		}
+	}
+	if forgotten, err := isForgotten(ctx, tx, s.UID); err != nil || forgotten {
+		return Result{}, err
+	}
+	cur, err := loadHashes(ctx, tx, s.UID)
+	if err != nil {
+		return Result{}, err
+	}
+	metaHash := model.MetaHash(s)
+
+	if c.Replace {
+		msgs := dedupe(c.Messages)
+		hashes := make([]string, len(msgs))
+		for i := range msgs {
+			msgs[i].SessionUID, msgs[i].Ord = s.UID, i
+			hashes[i] = model.MessageHash(msgs[i])
+		}
+		full := model.ContentHash(metaHash, hashes)
+		if cur.exists && cur.content == full {
+			return Result{}, nil
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM messages WHERE session_uid = ?`, s.UID); err != nil {
+			return Result{}, err
+		}
+		if err := upsertSession(ctx, tx, s, metaHash); err != nil {
+			return Result{}, err
+		}
+		for i, m := range msgs {
+			if err := insertMessage(ctx, tx, m, hashes[i]); err != nil {
+				return Result{}, err
+			}
+		}
+		if err := x.finish(ctx, tx, s.UID, full); err != nil {
+			return Result{}, err
+		}
+		if o.Emit {
+			parts := record.Chunk(msgs, record.ChunkBytes)
+			for i, p := range parts {
+				pl := record.Payload{Kind: record.KindReplace, SessionUID: s.UID, Session: &s, Messages: p,
+					Part: i + 1, Parts: len(parts), ContentHash: full}
+				if err := x.enqueue(ctx, tx, pl); err != nil {
+					return Result{}, err
+				}
+			}
+		}
+		return Result{Changed: true, Kind: record.KindReplace, Messages: len(msgs)}, nil
+	}
+
+	// Append (or metadata-only) change.
+	if !cur.exists {
+		return Result{}, fmt.Errorf("index: append to unknown session %s", s.UID)
+	}
+	next := len(cur.hashes)
+	var added []model.Message
+	for _, m := range dedupe(c.Messages) {
+		m.SessionUID = s.UID
+		if ord, ok := cur.ordOf[m.UID]; ok {
+			m.Ord = ord
+			h := model.MessageHash(m)
+			if cur.hashes[ord] == h {
+				continue
+			}
+			if _, err := tx.ExecContext(ctx, `DELETE FROM messages WHERE session_uid = ? AND uid = ?`, s.UID, m.UID); err != nil {
+				return Result{}, err
+			}
+			cur.hashes[ord] = h
+			if err := insertMessage(ctx, tx, m, h); err != nil {
+				return Result{}, err
+			}
+			added = append(added, m)
+			continue
+		}
+		m.Ord = next
+		next++
+		h := model.MessageHash(m)
+		cur.hashes = append(cur.hashes, h)
+		cur.ordOf[m.UID] = m.Ord
+		if err := insertMessage(ctx, tx, m, h); err != nil {
+			return Result{}, err
+		}
+		added = append(added, m)
+	}
+	if len(added) == 0 && cur.meta == metaHash {
+		return Result{}, nil
+	}
+	if err := upsertSession(ctx, tx, s, metaHash); err != nil {
+		return Result{}, err
+	}
+	full := model.ContentHash(metaHash, cur.hashes)
+	if err := x.finish(ctx, tx, s.UID, full); err != nil {
+		return Result{}, err
+	}
+	kind := record.KindAppend
+	if len(added) == 0 {
+		kind = record.KindMeta
+	}
+	if o.Emit {
+		pl := record.Payload{Kind: kind, SessionUID: s.UID, Session: &s, Messages: added, ContentHash: full}
+		if err := x.enqueue(ctx, tx, pl); err != nil {
+			return Result{}, err
+		}
+	}
+	return Result{Changed: true, Kind: kind, Messages: len(added)}, nil
+}
+
+// dedupe keeps the last copy of each message UID, at the position of its
+// first occurrence.
+func dedupe(msgs []model.Message) []model.Message {
+	pos := map[string]int{}
+	var out []model.Message
+	for _, m := range msgs {
+		if i, ok := pos[m.UID]; ok {
+			out[i] = m
+			continue
+		}
+		pos[m.UID] = len(out)
+		out = append(out, m)
+	}
+	return out
+}
+
+type hashes struct {
+	exists  bool
+	meta    string
+	content string
+	hashes  []string
+	ordOf   map[string]int
+}
+
+func loadHashes(ctx context.Context, tx *sql.Tx, uid string) (hashes, error) {
+	h := hashes{ordOf: map[string]int{}}
+	err := tx.QueryRowContext(ctx, `SELECT meta_hash, content_hash FROM sessions WHERE uid = ?`, uid).Scan(&h.meta, &h.content)
+	if errors.Is(err, sql.ErrNoRows) {
+		return h, nil
+	}
+	if err != nil {
+		return h, err
+	}
+	h.exists = true
+	rows, err := tx.QueryContext(ctx, `SELECT uid, ord, hash FROM messages WHERE session_uid = ? ORDER BY ord`, uid)
+	if err != nil {
+		return h, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var mu, mh string
+		var ord int
+		if err := rows.Scan(&mu, &ord, &mh); err != nil {
+			return h, err
+		}
+		for len(h.hashes) <= ord {
+			h.hashes = append(h.hashes, "")
+		}
+		h.hashes[ord] = mh
+		h.ordOf[mu] = ord
+	}
+	return h, rows.Err()
+}
+
+func upsertSession(ctx context.Context, tx *sql.Tx, s model.Session, metaHash string) error {
+	meta, _ := json.Marshal(s.Meta)
+	if len(s.Meta) == 0 {
+		meta = []byte("{}")
+	}
+	var ended any
+	if s.EndedAt != nil {
+		ended = us(*s.EndedAt)
+	}
+	var puid, pkind any
+	if s.Parent != nil {
+		puid, pkind = s.Parent.UID, string(s.Parent.Kind)
+	}
+	_, err := tx.ExecContext(ctx, `INSERT INTO sessions (uid, harness, host_id, host_name, profile, native_id,
+		platform, title, cwd, git_repo, model, started_at, ended_at, parent_uid, parent_kind, meta,
+		source_deleted, last_at, meta_hash)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT (uid) DO UPDATE SET harness=excluded.harness, host_id=excluded.host_id,
+		host_name=excluded.host_name, profile=excluded.profile, native_id=excluded.native_id,
+		platform=excluded.platform, title=excluded.title, cwd=excluded.cwd, git_repo=excluded.git_repo,
+		model=excluded.model, started_at=excluded.started_at, ended_at=excluded.ended_at,
+		parent_uid=excluded.parent_uid, parent_kind=excluded.parent_kind, meta=excluded.meta,
+		source_deleted=excluded.source_deleted, meta_hash=excluded.meta_hash`,
+		s.UID, string(s.Harness), s.HostID, s.HostName, s.Profile, s.NativeID, s.Platform, s.Title, s.Cwd,
+		s.GitRepo, s.Model, us(s.StartedAt), ended, puid, pkind, string(meta), s.SourceDeleted,
+		us(s.StartedAt), metaHash)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO hosts (host_id, name, updated_at) VALUES (?, ?, ?)
+		ON CONFLICT (host_id) DO UPDATE SET name = CASE WHEN excluded.name != '' THEN excluded.name ELSE hosts.name END,
+		updated_at = excluded.updated_at`, s.HostID, s.HostName, us(time.Now()))
+	return err
+}
+
+func insertMessage(ctx context.Context, tx *sql.Tx, m model.Message, hash string) error {
+	var calls string
+	if len(m.ToolCalls) > 0 {
+		b, _ := json.Marshal(m.ToolCalls)
+		calls = string(b)
+	}
+	text, names, io := ftsFields(m)
+	_, err := tx.ExecContext(ctx, `INSERT INTO messages (session_uid, uid, ord, role, text, reasoning, tool_calls,
+		tool_call_id, tool_name, tool_names, tool_io, time, model, hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		m.SessionUID, m.UID, m.Ord, string(m.Role), text, m.Reasoning, calls, m.ToolCallID, m.ToolName, names, io,
+		us(m.Time), m.Model, hash)
+	return err
+}
+
+// ftsFields derives the searchable columns: all tool names, and the
+// inputs and outputs of the message's tool calls.
+func ftsFields(m model.Message) (text, names, io string) {
+	var n, b []string
+	if m.ToolName != "" {
+		n = append(n, m.ToolName)
+	}
+	text = m.Text
+	for _, c := range m.ToolCalls {
+		n = append(n, c.Name)
+		if c.Input != "" {
+			b = append(b, c.Input)
+		}
+		if c.Output != "" {
+			b = append(b, c.Output)
+		}
+	}
+	return text, strings.Join(n, " "), strings.Join(b, "\n")
+}
+
+// finish refreshes the derived session columns.
+func (x *Index) finish(ctx context.Context, tx *sql.Tx, uid, contentHash string) error {
+	_, err := tx.ExecContext(ctx, `UPDATE sessions SET content_hash = ?,
+		msg_count = (SELECT count(*) FROM messages WHERE session_uid = sessions.uid),
+		last_at = MAX(started_at, COALESCE((SELECT max(time) FROM messages WHERE session_uid = sessions.uid), 0))
+		WHERE uid = ?`, contentHash, uid)
+	return err
+}
+
+func setState(ctx context.Context, tx *sql.Tx, sourceID, nativeID, uid, rev, cp string, oos bool) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO ingest_state (source_id, native_id, session_uid, revision, checkpoint, out_of_scope)
+		VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (source_id, native_id) DO UPDATE SET session_uid = excluded.session_uid,
+		revision = excluded.revision, checkpoint = excluded.checkpoint, out_of_scope = excluded.out_of_scope`,
+		sourceID, nativeID, uid, rev, cp, oos)
+	return err
+}
+
+// SetState stores ingest state without touching the session (e.g. a
+// revision moved but nothing displayable changed).
+func (x *Index) SetState(ctx context.Context, sourceID, nativeID, uid, rev, cp string) error {
+	tx, err := x.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := setState(ctx, tx, sourceID, nativeID, uid, rev, cp, false); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// OutOfScope removes a session that the adapter config no longer includes.
+// It is removed locally only (no sync record) and its revision is cleared
+// so it is re-read if it comes back into scope.
+func (x *Index) OutOfScope(ctx context.Context, sourceID, nativeID string) error {
+	tx, err := x.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var uid string
+	err = tx.QueryRowContext(ctx, `SELECT session_uid FROM ingest_state WHERE source_id = ? AND native_id = ?`,
+		sourceID, nativeID).Scan(&uid)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	if uid != "" {
+		if err := deleteSession(ctx, tx, uid); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM outbox WHERE session_uid = ?`, uid); err != nil {
+			return err
+		}
+	}
+	if err := setState(ctx, tx, sourceID, nativeID, uid, "", "", true); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// SourceGone marks a session whose source row disappeared. The indexed
+// copy is kept (history outlives the harness) and flagged.
+func (x *Index) SourceGone(ctx context.Context, sourceID, nativeID string) error {
+	tx, err := x.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var uid string
+	err = tx.QueryRowContext(ctx, `SELECT session_uid FROM ingest_state WHERE source_id = ? AND native_id = ?`,
+		sourceID, nativeID).Scan(&uid)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE sessions SET source_deleted = 1 WHERE uid = ?`, uid); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM ingest_state WHERE source_id = ? AND native_id = ?`, sourceID, nativeID); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func deleteSession(ctx context.Context, tx *sql.Tx, uid string) error {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM messages WHERE session_uid = ?`, uid); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE uid = ?`, uid)
+	return err
+}
+
+// SensitiveCall reports whether an earlier message of the session has a
+// tool call with this ID whose input was withheld as sensitive.
+func (x *Index) SensitiveCall(ctx context.Context, sessionUID, callID string) bool {
+	rows, err := x.db.QueryContext(ctx, `SELECT tool_calls FROM messages WHERE session_uid = ? AND tool_calls != ''
+		AND instr(tool_calls, ?) > 0`, sessionUID, callID)
+	if err != nil {
+		return false
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var raw string
+		if rows.Scan(&raw) != nil {
+			return false
+		}
+		var calls []model.ToolCall
+		_ = json.Unmarshal([]byte(raw), &calls)
+		for _, c := range calls {
+			if c.ID == callID && strings.HasPrefix(c.Input, "****") {
+				return true
+			}
+		}
+	}
+	return false
+}

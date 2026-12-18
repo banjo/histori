@@ -26,7 +26,7 @@ func TestStats(t *testing.T) {
 	if _, err := x.Apply(ctx, c, Origin{Emit: true}); err != nil {
 		t.Fatal(err)
 	}
-	st, err := x.Stats(ctx, 0)
+	st, err := x.Stats(ctx, nil, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +65,7 @@ func TestStats(t *testing.T) {
 	if st.Tools[2].Name != "bash" || st.Tools[2].Input != 3 || st.Tools[2].Output != 5 {
 		t.Fatalf("bash: %+v", st.Tools[2])
 	}
-	top, _ := x.Stats(ctx, 1)
+	top, _ := x.Stats(ctx, nil, 1)
 	if len(top.Tools) != 1 || top.ToolsOmitted != 2 {
 		t.Fatalf("top: %+v", top.Tools)
 	}

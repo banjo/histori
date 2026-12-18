@@ -79,6 +79,22 @@ type Filter struct {
 	Limit    int
 	// All includes platform=cron sessions in listings.
 	All bool
+	// Tags must all be on a session; AnyTags at least one; NotTags none.
+	Tags, AnyTags, NotTags []string
+}
+
+// NormalizeTags normalizes the tag filters (lowercase, validated).
+func (f *Filter) NormalizeTags() error {
+	for _, l := range []*[]string{&f.Tags, &f.AnyTags, &f.NotTags} {
+		for i, t := range *l {
+			n, err := model.NormalizeTag(t)
+			if err != nil {
+				return err
+			}
+			(*l)[i] = n
+		}
+	}
+	return nil
 }
 
 func (f Filter) where(alias string) (string, []any) {
@@ -101,6 +117,23 @@ func (f Filter) where(alias string) (string, []any) {
 	if !f.Since.IsZero() {
 		conds = append(conds, alias+".last_at >= ?")
 		args = append(args, us(f.Since))
+	}
+	// Tag filters probe session_tags by its (tag, session_uid) index.
+	for _, t := range f.Tags {
+		conds = append(conds, alias+".uid IN (SELECT session_uid FROM session_tags WHERE tag = ?)")
+		args = append(args, t)
+	}
+	if len(f.AnyTags) > 0 {
+		conds = append(conds, alias+".uid IN (SELECT session_uid FROM session_tags WHERE tag IN ("+marks(len(f.AnyTags))+"))")
+		for _, t := range f.AnyTags {
+			args = append(args, t)
+		}
+	}
+	if len(f.NotTags) > 0 {
+		conds = append(conds, alias+".uid NOT IN (SELECT session_uid FROM session_tags WHERE tag IN ("+marks(len(f.NotTags))+"))")
+		for _, t := range f.NotTags {
+			args = append(args, t)
+		}
 	}
 	if len(conds) == 0 {
 		return "1", nil

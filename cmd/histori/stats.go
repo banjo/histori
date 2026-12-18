@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"text/tabwriter"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -13,6 +14,7 @@ import (
 func statsCmd(a *app) *cobra.Command {
 	var asJSON bool
 	var top int
+	var ff filterFlags
 	cmd := &cobra.Command{
 		Use:   "stats",
 		Short: "Show where the bytes of the local index go (tables, roles, fields, tools)",
@@ -22,7 +24,16 @@ func statsCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			st, err := idx.Stats(cmd.Context(), top)
+			var f *index.Filter
+			if ff.harness != "" || ff.platform != "" || ff.host != "" || len(ff.tags)+len(ff.anyTags)+len(ff.notTags) > 0 {
+				ff.all = true // stats count cron sessions unless --platform says otherwise
+				v, err := ff.filter(time.Now())
+				if err != nil {
+					return err
+				}
+				f = &v
+			}
+			st, err := idx.Stats(cmd.Context(), f, top)
 			if err != nil {
 				return err
 			}
@@ -35,6 +46,10 @@ func statsCmd(a *app) *cobra.Command {
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print as JSON")
 	cmd.Flags().IntVar(&top, "top", 15, "number of tools to list (0 = all)")
+	cmd.Flags().StringVar(&ff.harness, "harness", "", "only sessions of this harness")
+	cmd.Flags().StringVar(&ff.platform, "platform", "", "only sessions of this platform")
+	cmd.Flags().StringVar(&ff.host, "host", "", "only sessions of this host (name or ID)")
+	ff.registerTags(cmd)
 	return cmd
 }
 
@@ -60,7 +75,11 @@ func pct(n, total int64) string {
 }
 
 func renderStats(w io.Writer, st index.StorageStats) {
-	fmt.Fprintf(w, "index:     %s (%d sessions, %d messages)\n", humanBytes(st.FileBytes), st.Sessions, st.Messages)
+	scope := ""
+	if st.Filtered {
+		scope = " matching the filter"
+	}
+	fmt.Fprintf(w, "index:     %s (%d sessions, %d messages%s)\n", humanBytes(st.FileBytes), st.Sessions, st.Messages, scope)
 	fmt.Fprintf(w, "fts:       %s\n", humanBytes(st.FTSBytes))
 	fmt.Fprintf(w, "outbox:    %s (%d pending records)\n", humanBytes(st.OutboxBytes), st.OutboxCount)
 

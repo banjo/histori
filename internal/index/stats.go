@@ -46,11 +46,21 @@ type StorageStats struct {
 	Fields       []FieldBytes `json:"fields"`
 	Tools        []ToolBytes  `json:"tools"`
 	ToolsOmitted int          `json:"tools_omitted,omitempty"`
+	// Filtered is set when the numbers cover a filtered set of sessions.
+	Filtered bool `json:"filtered,omitempty"`
 }
 
 // Stats measures the index. topTools limits the tool list (<= 0: all).
-func (x *Index) Stats(ctx context.Context, topTools int) (StorageStats, error) {
+// With a filter, session, message, field and tool numbers cover only the
+// matching sessions (file, table and outbox sizes stay index-wide).
+func (x *Index) Stats(ctx context.Context, f *Filter, topTools int) (StorageStats, error) {
 	var st StorageStats
+	scope, sargs := "1", []any(nil)
+	if f != nil {
+		w, a := f.where("s")
+		scope, sargs = "session_uid IN (SELECT s.uid FROM sessions s WHERE "+w+")", a
+		st.Filtered = true
+	}
 	if err := x.db.QueryRowContext(ctx, `SELECT page_count * page_size FROM pragma_page_count(), pragma_page_size()`).Scan(&st.FileBytes); err != nil {
 		return st, err
 	}
@@ -75,24 +85,27 @@ func (x *Index) Stats(ctx context.Context, topTools int) (StorageStats, error) {
 		}
 	}
 	for _, q := range []struct {
-		dst *int64
-		sql string
+		dst  *int64
+		sql  string
+		args []any
 	}{
-		{&st.Sessions, `SELECT count(*) FROM sessions`},
-		{&st.Messages, `SELECT count(*) FROM messages`},
-		{&st.OutboxCount, `SELECT count(*) FROM outbox`},
+		{&st.Sessions, `SELECT count(*) FROM sessions WHERE ` + strings.Replace(scope, "session_uid", "uid", 1), sargs},
+		{&st.Messages, `SELECT count(*) FROM messages WHERE ` + scope, sargs},
+		{&st.OutboxCount, `SELECT count(*) FROM outbox`, nil},
 	} {
-		if err := x.db.QueryRowContext(ctx, q.sql).Scan(q.dst); err != nil {
+		if err := x.db.QueryRowContext(ctx, q.sql, q.args...).Scan(q.dst); err != nil {
 			return st, err
 		}
 	}
 	st.OutboxBytes = tableBytes(tables, "outbox")
-	if st.Fields, err = x.fieldBytes(ctx); err != nil {
+	if st.Fields, err = x.fieldBytes(ctx, scope, sargs); err != nil {
 		return st, err
 	}
-	if st.Tools, err = x.toolBytes(ctx); err != nil {
+	tools, err := x.ToolUsage(ctx, scope, sargs)
+	if err != nil {
 		return st, err
 	}
+	st.Tools = mergeHarness(tools)
 	if topTools > 0 && len(st.Tools) > topTools {
 		st.ToolsOmitted = len(st.Tools) - topTools
 		st.Tools = st.Tools[:topTools]
@@ -167,7 +180,7 @@ func scanSizes(rows *sql.Rows) ([]TableSize, error) {
 // messageFields are the stored message columns measured per role.
 var messageFields = []string{"text", "reasoning", "tool_calls", "tool_io"}
 
-func (x *Index) fieldBytes(ctx context.Context) ([]FieldBytes, error) {
+func (x *Index) fieldBytes(ctx context.Context, scope string, args []any) ([]FieldBytes, error) {
 	have, err := x.sessionUIDs(ctx, `SELECT name FROM pragma_table_info('messages')`)
 	if err != nil {
 		return nil, err
@@ -182,7 +195,7 @@ func (x *Index) fieldBytes(ctx context.Context) ([]FieldBytes, error) {
 			}
 		}
 	}
-	rows, err := x.db.QueryContext(ctx, `SELECT role, `+strings.Join(sums, ", ")+` FROM messages GROUP BY role ORDER BY role`)
+	rows, err := x.db.QueryContext(ctx, `SELECT role, `+strings.Join(sums, ", ")+` FROM messages WHERE `+scope+` GROUP BY role ORDER BY role`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -205,34 +218,45 @@ func (x *Index) fieldBytes(ctx context.Context) ([]FieldBytes, error) {
 	return out, rows.Err()
 }
 
-// toolBytes sums tool-call inputs and outputs per tool name: inputs and
-// inline outputs from tool_calls JSON, plus role=tool message text.
-func (x *Index) toolBytes(ctx context.Context) ([]ToolBytes, error) {
-	by := map[string]*ToolBytes{}
-	get := func(n string) *ToolBytes {
+// ToolBytes per harness: ToolUsage rows.
+type ToolUsage struct {
+	Harness string `json:"harness"`
+	ToolBytes
+}
+
+// ToolUsage sums tool-call inputs and outputs per harness and tool name:
+// inputs and inline outputs from tool_calls JSON, plus role=tool message
+// text. scope is a condition on messages.session_uid ("1": everything).
+func (x *Index) ToolUsage(ctx context.Context, scope string, args []any) ([]ToolUsage, error) {
+	type key struct{ h, n string }
+	by := map[key]*ToolUsage{}
+	get := func(h, n string) *ToolUsage {
 		if n == "" {
 			n = "(unknown)"
 		}
-		if by[n] == nil {
-			by[n] = &ToolBytes{Name: n}
+		k := key{h, n}
+		if by[k] == nil {
+			by[k] = &ToolUsage{Harness: h, ToolBytes: ToolBytes{Name: n}}
 		}
-		return by[n]
+		return by[k]
 	}
-	rows, err := x.db.QueryContext(ctx, `SELECT COALESCE(json_extract(j.value, '$.name'), ''), count(*),
+	scoped := strings.ReplaceAll(scope, "session_uid", "m.session_uid")
+	rows, err := x.db.QueryContext(ctx, `SELECT s.harness, COALESCE(json_extract(j.value, '$.name'), ''), count(*),
 		SUM(COALESCE(length(CAST(json_extract(j.value, '$.input') AS BLOB)), 0)),
 		SUM(COALESCE(length(CAST(json_extract(j.value, '$.output') AS BLOB)), 0))
-		FROM messages m, json_each(m.tool_calls) j WHERE m.tool_calls != '' GROUP BY 1`)
+		FROM messages m JOIN sessions s ON s.uid = m.session_uid, json_each(m.tool_calls) j
+		WHERE m.tool_calls != '' AND `+scoped+` GROUP BY 1, 2`, args...)
 	if err != nil {
 		return nil, err
 	}
 	for rows.Next() {
-		var n string
+		var h, n string
 		var c, in, out int64
-		if err := rows.Scan(&n, &c, &in, &out); err != nil {
+		if err := rows.Scan(&h, &n, &c, &in, &out); err != nil {
 			rows.Close()
 			return nil, err
 		}
-		t := get(n)
+		t := get(h, n)
 		t.Calls += c
 		t.Input += in
 		t.Output += out
@@ -242,26 +266,26 @@ func (x *Index) toolBytes(ctx context.Context) ([]ToolBytes, error) {
 		return nil, err
 	}
 	// Tool messages without a tool_name take it from the paired call.
-	rows, err = x.db.QueryContext(ctx, `SELECT COALESCE(NULLIF(m.tool_name, ''), (SELECT json_extract(j.value, '$.name')
+	rows, err = x.db.QueryContext(ctx, `SELECT s.harness, COALESCE(NULLIF(m.tool_name, ''), (SELECT json_extract(j.value, '$.name')
 		FROM messages a, json_each(a.tool_calls) j WHERE a.session_uid = m.session_uid AND a.tool_calls != ''
 		AND json_extract(j.value, '$.id') = m.tool_call_id LIMIT 1), ''), SUM(length(CAST(m.text AS BLOB)))
-		FROM messages m WHERE m.role = 'tool' GROUP BY 1`)
+		FROM messages m JOIN sessions s ON s.uid = m.session_uid WHERE m.role = 'tool' AND `+scoped+` GROUP BY 1, 2`, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var n string
+		var h, n string
 		var b int64
-		if err := rows.Scan(&n, &b); err != nil {
+		if err := rows.Scan(&h, &n, &b); err != nil {
 			return nil, err
 		}
-		get(n).Output += b
+		get(h, n).Output += b
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	out := make([]ToolBytes, 0, len(by))
+	out := make([]ToolUsage, 0, len(by))
 	for _, t := range by {
 		out = append(out, *t)
 	}
@@ -269,7 +293,38 @@ func (x *Index) toolBytes(ctx context.Context) ([]ToolBytes, error) {
 		if out[i].Total() != out[j].Total() {
 			return out[i].Total() > out[j].Total()
 		}
-		return out[i].Name < out[j].Name
+		if out[i].Name != out[j].Name {
+			return out[i].Name < out[j].Name
+		}
+		return out[i].Harness < out[j].Harness
 	})
 	return out, nil
+}
+
+// mergeHarness sums ToolUsage rows of the same tool name.
+func mergeHarness(rows []ToolUsage) []ToolBytes {
+	by := map[string]*ToolBytes{}
+	var order []string
+	for _, r := range rows {
+		t := by[r.Name]
+		if t == nil {
+			t = &ToolBytes{Name: r.Name}
+			by[r.Name] = t
+			order = append(order, r.Name)
+		}
+		t.Calls += r.Calls
+		t.Input += r.Input
+		t.Output += r.Output
+	}
+	out := make([]ToolBytes, 0, len(order))
+	for _, n := range order {
+		out = append(out, *by[n])
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].Total() != out[j].Total() {
+			return out[i].Total() > out[j].Total()
+		}
+		return out[i].Name < out[j].Name
+	})
+	return out
 }

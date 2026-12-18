@@ -166,3 +166,78 @@ func TestHostTags(t *testing.T) {
 		t.Fatal("invalid tag accepted")
 	}
 }
+
+// TestSessionTagsCLI: tag add|rm on one session, show prints tags, and
+// list/search/stats filter by them.
+func TestSessionTagsCLI(t *testing.T) {
+	m := newMachine(t, "laptop")
+	m.withHermes()
+	m.must("ingest")
+	all := m.list()
+	a, b := all[0].UID, all[1].UID
+	if out := m.must("tag", "add", a, "K8s", "jobb"); !strings.Contains(out, a+": jobb, k8s") {
+		t.Fatalf("tag add: %q", out)
+	}
+	m.must("tag", "add", b, "jobb")
+	if _, _, code := m.run("", "tag", "add", a, "no way"); code == 0 {
+		t.Fatal("invalid tag accepted")
+	}
+	if _, _, code := m.run("", "tag", "add", "no-such-session", "x"); code == 0 {
+		t.Fatal("unknown session accepted")
+	}
+	show := m.must("show", a)
+	if !strings.Contains(show, "\ntags:     jobb, k8s\n") {
+		t.Fatalf("show: %s", show)
+	}
+	if !strings.Contains(m.must("show", a, "--json"), `"tags": [`) {
+		t.Fatal("show --json without tags")
+	}
+	ids := func(ls []listed) string {
+		var u []string
+		for _, s := range ls {
+			u = append(u, s.UID)
+		}
+		slices.Sort(u)
+		return strings.Join(u, " ")
+	}
+	sorted := func(u ...string) string { slices.Sort(u); return strings.Join(u, " ") }
+	if got := ids(m.list("--tag", "jobb")); got != sorted(a, b) {
+		t.Fatalf("--tag jobb: %s", got)
+	}
+	if got := ids(m.list("--tag", "jobb", "--tag", "k8s")); got != a {
+		t.Fatalf("--tag jobb --tag k8s: %s", got)
+	}
+	if got := ids(m.list("--any-tag", "k8s", "--any-tag", "zzz")); got != a {
+		t.Fatalf("--any-tag: %s", got)
+	}
+	if got := m.list("--not-tag", "jobb"); len(got) != len(all)-2 {
+		t.Fatalf("--not-tag: %d", len(got))
+	}
+	if !strings.Contains(m.must("list", "--tag", "k8s"), "#jobb #k8s") {
+		t.Fatal("list does not print tags")
+	}
+	m.must("tag", "rm", a, "k8s")
+	if got := m.list("--tag", "k8s"); len(got) != 0 {
+		t.Fatal("tag rm did not remove")
+	}
+	st := m.must("stats", "--tag", "jobb", "--json")
+	if !strings.Contains(st, `"sessions": 2,`) || !strings.Contains(st, `"filtered": true`) {
+		t.Fatalf("stats --tag: %s", st)
+	}
+	// search --tag: same hits as the unfiltered search restricted by tag.
+	var hits []struct {
+		SessionUID string `json:"session_uid"`
+	}
+	json.Unmarshal([]byte(m.must("search", "--json", "--all", "--not-tag", "jobb", "the")), &hits)
+	if len(hits) == 0 {
+		t.Fatal("search --not-tag found nothing")
+	}
+	for _, h := range hits {
+		if h.SessionUID == a || h.SessionUID == b {
+			t.Fatalf("search --not-tag returned %s", h.SessionUID)
+		}
+	}
+	if out, errOut, _ := m.run("", "search", "--tag", "nosuchtag", "the"); out != "" || !strings.Contains(errOut, "no matches") {
+		t.Fatalf("search --tag nosuchtag: %q %q", out, errOut)
+	}
+}

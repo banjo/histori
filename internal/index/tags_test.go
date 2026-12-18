@@ -4,6 +4,7 @@ import (
 	"context"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -192,5 +193,76 @@ func TestEditTagsMetaOnly(t *testing.T) {
 	}
 	if res, _ := x.EditTags(ctx, uids[:1], many, nil, true); res.Full != 1 || res.Changed != 0 {
 		t.Fatalf("over the limit: %+v", res)
+	}
+}
+
+// TestTagFilters: --tag is AND, --any-tag OR, --not-tag excludes; list,
+// search and stats all honour them.
+func TestTagFilters(t *testing.T) {
+	ctx := context.Background()
+	x := open(t)
+	tagsOf := map[string][]string{"f1": {"jobb", "k8s"}, "f2": {"jobb"}, "f3": {"hemma"}, "f4": nil}
+	for _, n := range []string{"f1", "f2", "f3", "f4"} {
+		s := sess(n, "cli", "filter "+n)
+		ms := []model.Message{msg(n+"m", model.RoleUser, "kubernetes question "+n, 0)}
+		if _, err := x.Apply(ctx, Change{Session: s, Replace: true, Messages: ms}, Origin{}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := x.EditTags(ctx, []string{s.UID}, tagsOf[n], nil, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	names := func(f Filter) string {
+		if err := f.NormalizeTags(); err != nil {
+			t.Fatal(err)
+		}
+		list, err := x.List(ctx, f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		hits, err := x.Search(ctx, "kubernetes", f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var l, h []string
+		for _, s := range list {
+			l = append(l, s.NativeID)
+		}
+		for _, s := range hits {
+			h = append(h, strings.Split(s.SessionUID, "/")[3])
+		}
+		slices.Sort(l)
+		slices.Sort(h)
+		if !slices.Equal(l, h) {
+			t.Fatalf("list %v != search %v for %+v", l, h, f)
+		}
+		st, err := x.Stats(ctx, &f, 0)
+		if err != nil || int(st.Sessions) != len(l) || int(st.Messages) != len(l) {
+			t.Fatalf("stats %d/%d for %v: %v", st.Sessions, st.Messages, l, err)
+		}
+		return strings.Join(l, ",")
+	}
+	for _, c := range []struct {
+		f    Filter
+		want string
+	}{
+		{Filter{Tags: []string{"JOBB"}}, "f1,f2"},
+		{Filter{Tags: []string{"jobb", "k8s"}}, "f1"},
+		{Filter{AnyTags: []string{"k8s", "hemma"}}, "f1,f3"},
+		{Filter{NotTags: []string{"jobb"}}, "f3,f4"},
+		{Filter{Tags: []string{"jobb"}, NotTags: []string{"k8s"}}, "f2"},
+		{Filter{AnyTags: []string{"jobb", "hemma"}, NotTags: []string{"hemma"}}, "f1,f2"},
+		{Filter{Tags: []string{"nope"}}, ""},
+	} {
+		if got := names(c.f); got != c.want {
+			t.Errorf("%+v: got %q, want %q", c.f, got, c.want)
+		}
+	}
+	if err := (&Filter{Tags: []string{"bad tag"}}).NormalizeTags(); err == nil {
+		t.Fatal("invalid filter tag accepted")
+	}
+	plan := queryPlan(t, x, `SELECT uid FROM sessions s WHERE s.uid IN (SELECT session_uid FROM session_tags WHERE tag = ?)`, "jobb")
+	if !strings.Contains(plan, "session_tags_tag") {
+		t.Fatalf("tag filter does not use the tag index: %s", plan)
 	}
 }

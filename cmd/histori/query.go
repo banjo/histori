@@ -18,9 +18,18 @@ type filterFlags struct {
 	harness, platform, host, since string
 	limit                          int
 	all                            bool
+	tags, anyTags, notTags         []string
+}
+
+// registerTags adds the tag and host filters (shared with stats).
+func (f *filterFlags) registerTags(cmd *cobra.Command) {
+	cmd.Flags().StringArrayVar(&f.tags, "tag", nil, "only sessions with this tag (repeat: all of them)")
+	cmd.Flags().StringArrayVar(&f.anyTags, "any-tag", nil, "only sessions with at least one of these tags (repeatable)")
+	cmd.Flags().StringArrayVar(&f.notTags, "not-tag", nil, "skip sessions with this tag (repeatable)")
 }
 
 func (f *filterFlags) register(cmd *cobra.Command, defLimit int) {
+	f.registerTags(cmd)
 	cmd.Flags().StringVar(&f.harness, "harness", "", "only this harness (hermes, opencode)")
 	cmd.Flags().StringVar(&f.platform, "platform", "", "only this platform (discord, telegram, slack, cli, cron, ...)")
 	cmd.Flags().StringVar(&f.host, "host", "", "only this host (name or ID)")
@@ -30,7 +39,11 @@ func (f *filterFlags) register(cmd *cobra.Command, defLimit int) {
 }
 
 func (f *filterFlags) filter(now time.Time) (index.Filter, error) {
-	out := index.Filter{Harness: f.harness, Platform: f.platform, Host: f.host, Limit: f.limit, All: f.all}
+	out := index.Filter{Harness: f.harness, Platform: f.platform, Host: f.host, Limit: f.limit, All: f.all,
+		Tags: f.tags, AnyTags: f.anyTags, NotTags: f.notTags}
+	if err := out.NormalizeTags(); err != nil {
+		return out, err
+	}
 	if f.since != "" {
 		t, err := index.ParseSince(f.since, now)
 		if err != nil {
@@ -71,8 +84,12 @@ func listCmd(a *app) *cobra.Command {
 			}
 			tw := tabwriter.NewWriter(a.out, 0, 2, 2, ' ', 0)
 			for _, s := range list {
-				fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%d\t%s\t%s\n", fmtTime(s.LastAt), s.Platform, s.Harness, s.HostName,
-					s.MessageCount, oneLine(s.Title, 60), s.UID)
+				tags := ""
+				if len(s.Tags) > 0 {
+					tags = "#" + strings.Join(s.Tags, " #")
+				}
+				fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%d\t%s\t%s\t%s\n", fmtTime(s.LastAt), s.Platform, s.Harness, s.HostName,
+					s.MessageCount, oneLine(s.Title, 60), tags, s.UID)
 			}
 			return tw.Flush()
 		},
@@ -209,6 +226,9 @@ func renderTranscript(w io.Writer, t Transcript, full bool) {
 	fmt.Fprintf(w, "  messages: %d\n", s.MessageCount)
 	if s.Cwd != "" {
 		fmt.Fprintf(w, "cwd:      %s\n", s.Cwd)
+	}
+	if len(s.Tags) > 0 {
+		fmt.Fprintf(w, "tags:     %s\n", strings.Join(s.Tags, ", "))
 	}
 	if p := s.Parent; p != nil {
 		label := p.UID

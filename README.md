@@ -55,7 +55,39 @@ histori stats                # where the bytes of the index go (tables, roles, t
 `list`, `search` and `show` take `--json`. Filters: `--harness`
 (`hermes`, `opencode`), `--platform` (`discord`, `telegram`, `slack`,
 `cli`, `cron`, …), `--host`, `--since` (`12h`, `7d`, `2026-12-01`),
-`--limit`, `--all` (include cron runs, hidden by default).
+`--limit`, `--all` (include cron runs, hidden by default), and tags:
+`--tag T` (repeat: all of them), `--any-tag T` (repeat: at least one),
+`--not-tag T` (repeat: none). `stats` takes `--harness`, `--platform`,
+`--host` and the tag filters too.
+
+### Tags
+
+Sessions carry tags (lowercase letters, digits, `-` and `_`, 1-32
+characters, at most 16 per session). Tag a machine to label everything
+that comes from it, e.g. `jobb` on the work computer:
+
+```sh
+histori host tag add jobb                   # new sessions from this machine get "jobb"
+#   asks "Apply to N existing sessions from this machine? [y/N]" on a terminal;
+#   --apply-existing / --no-apply decide without asking (without a terminal and
+#   without a flag, existing sessions are left alone and a hint is printed)
+histori host tag rm jobb [--remove-existing | --keep-existing]
+histori host tag ls                         # host tags and how many sessions carry each tag
+histori tag add <session> viktig k8s        # any session, from any machine
+histori tag rm <session> k8s
+histori list --tag jobb --not-tag privat
+histori search "rollback" --any-tag jobb --any-tag k8s
+```
+
+Host tags live in the config file (`[host] tags`); `host tag add|rm`
+edits only that line and keeps the rest of the file as it is. They are
+stamped on sessions the first time this machine ingests them; removing
+a host tag does not strip it from older sessions unless you ask
+(`--remove-existing`). Tags are part of a session's encrypted metadata:
+they sync to every machine, can be edited anywhere, and a tag edit is a
+small metadata-only record (no messages are re-sent). When two machines
+edit the same session's tags before syncing, the later edit wins for
+the whole tag set (last writer wins on the session's tag timestamp).
 
 `histori forget <session>` deletes a session from the index (and, with
 sync, everywhere) and keeps it out on re-ingest.
@@ -77,7 +109,8 @@ For opencode, in `opencode.json`:
 ```
 
 `threads_read` pages through long transcripts (`offset`/`limit`, at most
-200 KB per call).
+200 KB per call). `threads_list` and `threads_search` filter by `tags`
+(all of), `any_tags` and `not_tags`, and return each session's `tags`.
 
 ## Configuration
 
@@ -93,6 +126,9 @@ redact_patterns = ['internal-[0-9a-f]{32}']   # extra regexps to mask
 
 [server]
 url = "https://histori.example.com"  # $HISTORI_SERVER_URL overrides
+
+[host]
+tags = ["jobb"]                       # stamped on new sessions from this machine (histori host tag)
 
 [tools.default]                       # tool policy fallback for every adapter
 input  = "clip:65536"                 # full | clip:N | drop | summary
@@ -201,7 +237,8 @@ Coolify/Cloudflare checklist: [docs/deploy.md](docs/deploy.md).
 - `internal/index`: the local SQLite index (FTS5 over text, reasoning,
   tool names, tool-call inputs and titles, derived through a view),
   ingest state, the outbox of records to push (payloads built at push
-  time), forgotten sessions, and `stats`.
+  time), forgotten sessions, tags (`session_tags`, last-writer-wins on
+  pull), and `stats`.
 - `internal/ingest`: runs adapters into the index; `watch` with
   fsnotify, debounce and a fallback poll.
 - `internal/record`, `internal/crypto`: record payloads (zstd) and IDs; key
@@ -214,7 +251,10 @@ Coolify/Cloudflare checklist: [docs/deploy.md](docs/deploy.md).
 The server's API is versioned with the `Histori-Protocol: 1` header.
 Records are append-only per account with a monotonic cursor; a `replace`
 record supersedes earlier records of its session group and a `forget`
-tombstone deletes the group and stays.
+tombstone deletes the group and stays. Record kinds inside the payload:
+`session.replace` (full session, in parts), `messages.append` (new or
+edited messages plus metadata), `session.meta` (metadata only: tag
+edits) and `session.forget`.
 
 ## Security
 

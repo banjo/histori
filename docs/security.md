@@ -81,8 +81,13 @@ older versions are `gzip(JSON payload)` and still decode; both are capped
 at 64 MiB decompressed) sealed with XChaCha20-Poly1305
 under `K_enc`, random 24-byte nonce, associated data
 `id\0host_id\0key_version`. The payload holds the session metadata
-(harness, host, platform, title, cwd, repo, model, timestamps, lineage)
-and messages (text, reasoning, tool calls with inputs and outputs).
+(harness, host, platform, title, cwd, repo, model, timestamps, lineage,
+tags and their edit time) and messages (text, reasoning, tool calls with
+inputs and outputs). Tags are metadata like the title: a tag edit is a
+`session.meta` record sealed like any other, so the server cannot see
+which tags exist, which sessions carry one, or that an edit was a tag
+edit (it sees one more `append` record in the session's group). Host
+default tags are in the local config file only.
 
 In clear on the server: record `id` (HMAC of kind, session, content hash
 and part under `K_id`), `group` (HMAC of the session UID under `K_grp`),
@@ -102,7 +107,7 @@ skipped and reported, never applied.
 A test (`TestServerHasNoPlaintext`, in both `internal/syncclient` and
 `cmd/histori`) writes a canary into a session, syncs it across machines
 and greps every server file for the canary, the session title, the
-session ID and the key: none may appear.
+session ID, tag strings and the key: none may appear.
 
 ## Redaction
 

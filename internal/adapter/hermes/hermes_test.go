@@ -258,8 +258,10 @@ func TestReadOnlyAndUnmodified(t *testing.T) {
 			writes.Add(1)
 		}
 	}()
-	deadline := time.Now().Add(1500 * time.Millisecond)
-	for time.Now().Before(deadline) {
+	// Read for at least 1.5s and until the writer got 10 writes in (slow
+	// CI runners under -race), at most 30s.
+	start := time.Now()
+	for time.Since(start) < 1500*time.Millisecond || (writes.Load() < 10 && time.Since(start) < 30*time.Second) {
 		refs, err := a.Changed(ctx, src, nil)
 		if err != nil {
 			t.Fatal(err)

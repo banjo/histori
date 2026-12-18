@@ -1,0 +1,145 @@
+# Security model
+
+histori copies agent transcripts (opencode, Hermes Agent and its Discord,
+Telegram and Slack chats) into a local index and, optionally, between
+your machines through a sync server. Transcripts are sensitive: they hold
+code, file contents, command output and sometimes secrets. This document
+says what is protected, how, and what is not.
+
+## Threat model
+
+**Protected against**
+
+- **The sync server and its operator** (including a compromised host or
+  a stolen database or backup). The server stores only ciphertext. It
+  cannot read sessions, titles, messages, tool output, file paths or
+  session IDs, cannot forge records that clients accept, and cannot move
+  a record into another session unnoticed.
+- **A network attacker.** TLS to the server, and records are sealed
+  end-to-end regardless.
+- **Someone who gets one device token** (e.g. from a backup of
+  `~/.config/histori`). A token alone lets them push and pull
+  ciphertext, not read it; revoke it with `histori devices` (list) and
+  the web page at `/devices`.
+- **Secrets in transcripts leaking further than the machine they were
+  on.** Known secret formats are redacted before anything is indexed or
+  synced (below).
+
+**Not protected against**
+
+- **Malware or another user with access to your machine's account.** The
+  local index (`~/.local/share/histori/index.db`) is plaintext, like the
+  harness databases it is built from, and the account key is in the OS
+  keyring (or a 0600 file). Anything that can read those can read
+  everything.
+- **Losing every machine and the 24-word recovery key.** There is no
+  server-side reset: the server never has the key.
+- **Metadata visible to the server**: your email, which machines are
+  signed in (device names you choose), when they sync, how many records
+  and bytes each host pushes, record sizes, which records belong to the
+  same (opaque) session, and whether a record appends to, replaces or
+  forgets its session (the GC hint). It does not learn harness, platform,
+  host name, titles or timestamps inside sessions.
+- **A malicious server withholding or rolling back data.** It can delete
+  records or refuse service; it cannot make clients accept altered ones.
+
+## Keys
+
+| Key | Where | Purpose |
+| --- | --- | --- |
+| Account master key (AMK), 32 random bytes | OS keyring service `histori` (`amk:<server url>`), else `~/.config/histori/credentials` (0600) | root of all record keys |
+| `K_enc` = HKDF-SHA256(AMK, `histori/v1/record-encryption`) | derived | XChaCha20-Poly1305 key for records |
+| `K_id` = HKDF(AMK, `histori/v1/record-id`) | derived | HMAC key: deterministic record IDs |
+| `K_grp` = HKDF(AMK, `histori/v1/record-group`) | derived | HMAC key: opaque per-session group IDs |
+| Device token (`histori_…`) | OS keyring (`token:<server url>`) or the credentials file | bearer token for the API; stored hashed (SHA-256) on the server |
+| Passkeys | your authenticator | sign in to the web page (approve CLI sign-ins, manage devices) |
+
+- `histori setup` on the first machine creates the AMK, shows it once as
+  a **24-word BIP39 recovery key** (256 bits + checksum) and asks for two
+  of the words back before anything is stored. It uploads only a
+  **key check**: a fixed string sealed under `K_enc` with associated
+  data `key_check\0<version>`, so other machines can verify a key before
+  using it.
+- `histori setup --recovery` takes the 24 words; `histori setup --code`
+  takes a pairing code. Both verify against the key check and fail with
+  `key does not match account` otherwise; nothing is written with a wrong
+  key.
+- **Pairing** (`histori device add`): a fresh 128-bit secret, shown as 26
+  base32 characters (and a QR code). The server gets
+  `id = HKDF(secret, histori/v1/pairing-id)` and the AMK‖version sealed
+  under `HKDF(secret, histori/v1/pairing-wrap)`. Claiming needs a device
+  token of the same account, deletes the offer (single use), and is rate
+  limited per account; offers expire after 10 minutes. The code never
+  reaches the server.
+- Key rotation is not part of this release (the protocol carries a key
+  version, and the server can drop old versions).
+
+## What is encrypted
+
+Every record is `gzip(JSON payload)` sealed with XChaCha20-Poly1305
+under `K_enc`, random 24-byte nonce, associated data
+`id\0host_id\0key_version`. The payload holds the session metadata
+(harness, host, platform, title, cwd, repo, model, timestamps, lineage)
+and messages (text, reasoning, tool calls with inputs and outputs).
+
+In clear on the server: record `id` (HMAC of kind, session, content hash
+and part under `K_id`), `group` (HMAC of the session UID under `K_grp`),
+`host_id` (a random UUID per machine), `host_seq`, `key_version`, `op`
+(`append|replace|forget`), sizes and times.
+
+On pull, a client recomputes the ID and group from the decrypted payload
+and **rejects records whose ID or group does not match**, so the server
+cannot relabel or move records between sessions. Unreadable records are
+skipped and reported, never applied.
+
+A test (`TestServerHasNoPlaintext`, in both `internal/syncclient` and
+`cmd/histori`) writes a canary into a session, syncs it across machines
+and greps every server file for the canary, the session title, the
+session ID and the key: none may appear.
+
+## Redaction
+
+Before anything is indexed (and so before it can be synced), each
+message's text, reasoning and tool input/output pass through the
+redactor (`internal/redact`):
+
+- Built-in patterns: PEM private keys, `Authorization: Bearer`/Basic
+  headers, passwords in URLs, `password=`/`secret=`/`token=`-style
+  assignments, GitHub, AWS, Slack, Discord, Telegram and OpenAI-style
+  keys, JWTs, and vendor token formats ported from Atuin's secret
+  filter. Matches become `****`.
+- Extra patterns from `redact_patterns` in the config.
+- Tool calls that read sensitive files (`.env*`, `id_rsa*`, `*.pem`,
+  `*.key`, `credentials*`, `.netrc`, `.pgpass`; not `.env.example`) have
+  their output replaced by a placeholder.
+- Tool input/output above `clip_bytes` (64 KiB) keep their head and tail
+  only.
+
+Redaction is best effort: it catches known formats, not every secret.
+`histori forget <session>` deletes a session from the index, from the
+server (all its records, leaving only a tombstone) and from every other
+machine on its next sync; re-ingesting the source does not bring it back.
+
+## Source databases
+
+histori never writes to harness databases. The Hermes adapter opens
+`state.db` with `mode=ro` (falling back to `query_only`), one short-lived
+connection per batch of at most 500 rows under a 2 s deadline, and never
+holds it open between batches; a test proves the file's hash is unchanged
+and a concurrent writer is never blocked. opencode's database is read the
+same way.
+
+## Server hardening
+
+- Passkeys only (resident keys, user verification required); no
+  passwords. Recovery codes (hashed) sign in to the web page only to add
+  a new passkey.
+- Invite-only sign-up by default.
+- Sign-in endpoints are rate limited per client IP; pairing claims per
+  account.
+- Cookie sessions are `HttpOnly`, `Secure`, `SameSite=Lax`; unsafe
+  requests need the `Histori-Client` header and an allowed `Origin`
+  (CSRF). The web page has a strict Content-Security-Policy and
+  `frame-ancestors 'none'`.
+- Device tokens and session secrets are stored as hashes.
+- The container runs as an unprivileged user with one writable volume.

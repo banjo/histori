@@ -1,6 +1,8 @@
 package record
 
 import (
+	"bytes"
+	"compress/gzip"
 	"strings"
 	"testing"
 
@@ -48,5 +50,52 @@ func TestChunk(t *testing.T) {
 	}
 	if len(Chunk(nil, 0)) != 1 {
 		t.Fatal("empty should give one part")
+	}
+}
+
+func TestCodecs(t *testing.T) {
+	s := model.Session{UID: "a/b/c/d", Title: "t"}
+	p := Payload{Kind: KindAppend, SessionUID: s.UID, Session: &s, Messages: []model.Message{{UID: "m", Text: strings.Repeat("hello ", 1000)}}}
+	z, _ := Encode(p)
+	g, _ := EncodeV1(p)
+	if z[0] != CodecZstd || g[0] != 0x1f || g[1] != 0x8b {
+		t.Fatalf("markers: %x %x", z[:4], g[:2])
+	}
+	if len(z) >= len(g) {
+		t.Errorf("zstd %d bytes, gzip %d", len(z), len(g))
+	}
+	for name, b := range map[string][]byte{"zstd": z, "gzip": g} {
+		got, err := Decode(b)
+		if err != nil || got.Messages[0].Text != p.Messages[0].Text || got.Op() != OpAppend {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	for name, b := range map[string][]byte{"empty": nil, "unknown": []byte("{}"), "truncated zstd": z[:len(z)/2],
+		"truncated gzip": g[:len(g)/2], "zstd marker only": {CodecZstd}} {
+		if _, err := Decode(b); err == nil {
+			t.Errorf("%s decoded", name)
+		}
+	}
+}
+
+// TestDecodeBombGuard: neither codec inflates past MaxDecoded.
+func TestDecodeBombGuard(t *testing.T) {
+	big := make([]byte, MaxDecoded+1024)
+	copy(big, `{"kind":"messages.append","session_uid":"`)
+	for i := 40; i < len(big); i++ {
+		big[i] = 'a'
+	}
+	z := zenc.EncodeAll(big, []byte{CodecZstd})
+	var gz bytes.Buffer
+	w := gzip.NewWriter(&gz)
+	w.Write(big)
+	w.Close()
+	for name, b := range map[string][]byte{"zstd": z, "gzip": gz.Bytes()} {
+		if len(b) > 1<<20 {
+			t.Fatalf("%s bomb not small: %d", name, len(b))
+		}
+		if _, err := Decode(b); err == nil {
+			t.Errorf("%s: %d bytes decoded", name, len(big))
+		}
 	}
 }

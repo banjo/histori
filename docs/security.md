@@ -76,7 +76,9 @@ says what is protected, how, and what is not.
 
 ## What is encrypted
 
-Every record is `gzip(JSON payload)` sealed with XChaCha20-Poly1305
+Every record is `0x02 || zstd(JSON payload)` (format v2; v1 records from
+older versions are `gzip(JSON payload)` and still decode; both are capped
+at 64 MiB decompressed) sealed with XChaCha20-Poly1305
 under `K_enc`, random 24-byte nonce, associated data
 `id\0host_id\0key_version`. The payload holds the session metadata
 (harness, host, platform, title, cwd, repo, model, timestamps, lineage)

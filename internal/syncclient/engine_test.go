@@ -13,6 +13,7 @@ import (
 	"github.com/banjo/histori/internal/index"
 	"github.com/banjo/histori/internal/model"
 	"github.com/banjo/histori/internal/protocol"
+	"github.com/banjo/histori/internal/record"
 	"github.com/banjo/histori/internal/server"
 )
 
@@ -273,5 +274,46 @@ func TestEngineSkipsTamperedRecords(t *testing.T) {
 	}
 	if st, err := b.Sync(ctx); err != nil || st.Applied != 0 || st.Failed != 2 {
 		t.Fatalf("wrong key: %+v %v", st, err)
+	}
+}
+
+// TestMixedCodecPull: records pushed by an older version (gzip payloads)
+// and by this one (zstd) are both applied on pull.
+func TestMixedCodecPull(t *testing.T) {
+	_, a, b := engines(t)
+	ctx := context.Background()
+	if _, err := a.Index.Apply(ctx, session("host-a", "new1", "zstd session", "pushed as zstd"), index.Origin{Emit: true}); err != nil {
+		t.Fatal(err)
+	}
+	if st, err := a.Sync(ctx); err != nil || st.Pushed != 1 {
+		t.Fatalf("push: %+v %v", st, err)
+	}
+	// An old client's record: same identity scheme, v1 (gzip) payload.
+	c := session("host-a", "old1", "gzip session", "pushed as gzip")
+	c.Messages[0].SessionUID = c.Session.UID
+	hash := model.Hash(c.Session, c.Messages)
+	p := record.Payload{Kind: record.KindReplace, SessionUID: c.Session.UID, Session: &c.Session, Messages: c.Messages,
+		Part: 1, Parts: 1, ContentHash: hash}
+	pt, err := record.EncodeV1(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec, err := a.seal(index.OutboxRecord{ID: record.ID(a.Keys.ID, p.Kind, p.SessionUID, hash, 1, 1), SessionUID: p.SessionUID,
+		Kind: p.Kind, Op: p.Op(), Payload: pt}, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Client.Push(ctx, []protocol.Record{rec}); err != nil {
+		t.Fatal(err)
+	}
+	st, err := b.Sync(ctx)
+	if err != nil || st.Applied != 2 || st.Failed != 0 {
+		t.Fatalf("pull: %+v %v", st, err)
+	}
+	for q, title := range map[string]string{"zstd": "zstd session", "gzip": "gzip session"} {
+		hits, err := b.Index.Search(ctx, q, index.Filter{})
+		if err != nil || len(hits) != 1 || hits[0].Title != title {
+			t.Fatalf("%s: %+v %v", q, hits, err)
+		}
 	}
 }

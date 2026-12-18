@@ -31,7 +31,26 @@ $ histori show 20261218_164033
 
 ## Install
 
-Requires Go 1.27 (pinned in `.go-version`). No cgo.
+Prebuilt binaries for Linux and macOS (amd64, arm64) and Windows (amd64)
+are on the [releases page](https://github.com/banjo/histori/releases). The
+repository is private, so download with an authenticated `gh`:
+
+```sh
+cd "$(mktemp -d)"
+gh release download -R banjo/histori -p 'histori_*_darwin_arm64.tar.gz' -p checksums.txt   # latest release
+grep darwin_arm64 checksums.txt | shasum -a 256 -c -    # Linux: sha256sum -c -
+mkdir -p ~/.local/bin && tar -xzf histori_*_darwin_arm64.tar.gz -C ~/.local/bin histori
+histori version     # histori v0.1.0 (commit …, …, go1.27.3 darwin/arm64)
+```
+
+Pick your platform in the pattern (`linux_amd64`, `linux_arm64`,
+`darwin_amd64`, `darwin_arm64`, `windows_amd64.zip`); add a tag
+(`gh release download v0.1.0 …`) for a specific version. There is no
+`histori upgrade` yet: download the new archive the same way and, if the
+background service runs, `histori service restart` (or `service install`
+if the binary moved). How releases are made: [docs/release.md](docs/release.md).
+
+From source (Go 1.27, pinned in `.go-version`; no cgo):
 
 ```sh
 go install github.com/banjo/histori/cmd/histori@latest

@@ -1,0 +1,154 @@
+# Release builds for five targets (CGO off, pure Go): archives with the
+# binary and README, plus checksums.txt. A pushed v* tag publishes a GitHub
+# release with them; a manual run (workflow_dispatch) only uploads them as
+# workflow artifacts and never publishes anything. See docs/release.md.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: build ${{ matrix.goos }}/${{ matrix.goarch }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { goos: linux, goarch: amd64 }
+          - { goos: linux, goarch: arm64 }
+          - { goos: darwin, goarch: amd64 }
+          - { goos: darwin, goarch: arm64 }
+          - { goos: windows, goarch: amd64 }
+    env:
+      GOOS: ${{ matrix.goos }}
+      GOARCH: ${{ matrix.goarch }}
+      CGO_ENABLED: '0'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: .go-version
+          cache-dependency-path: go.sum
+      - name: version
+        id: v
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            version="$GITHUB_REF_NAME"
+          else
+            version="dev-$(git rev-parse --short=7 HEAD)"
+          fi
+          # The archive name drops the tag's leading v: histori_0.1.0_linux_amd64.
+          {
+            echo "version=$version"
+            echo "name=histori_${version#v}_${GOOS}_${GOARCH}"
+            echo "date=$(TZ=UTC git log -1 --format=%cd --date=format-local:%Y-%m-%dT%H:%M:%SZ)"
+            echo "epoch=$(git log -1 --format=%ct)"
+          } >> "$GITHUB_OUTPUT"
+      - name: build
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+          DATE: ${{ steps.v.outputs.date }}
+          NAME: ${{ steps.v.outputs.name }}
+        run: |
+          bin=histori
+          if [ "$GOOS" = windows ]; then bin=histori.exe; fi
+          mkdir -p "stage/$NAME" dist
+          go build -trimpath \
+            -ldflags "-s -w -X main.version=$VERSION -X main.commit=$GITHUB_SHA -X main.date=$DATE" \
+            -o "stage/$NAME/$bin" ./cmd/histori
+          cp README.md "stage/$NAME/"
+          if [ -f LICENSE ]; then cp LICENSE "stage/$NAME/"; fi
+      - name: smoke test
+        if: matrix.goos == 'linux' && matrix.goarch == 'amd64'
+        env:
+          NAME: ${{ steps.v.outputs.name }}
+          VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          out="$("stage/$NAME/histori" version)"
+          echo "$out"
+          case "$out" in "histori $VERSION (commit ${GITHUB_SHA:0:7}, "*) ;; *) echo "::error::unexpected version line"; exit 1 ;; esac
+          "stage/$NAME/histori" --help > /dev/null
+      - name: archive
+        env:
+          NAME: ${{ steps.v.outputs.name }}
+          EPOCH: ${{ steps.v.outputs.epoch }}
+        run: |
+          # Files at the archive root (extract straight into ~/.local/bin),
+          # fixed owner and times so a rebuild gives the same bytes.
+          out="$PWD/dist"
+          cd "stage/$NAME"
+          touch -d "@$EPOCH" ./*
+          set -- *
+          if [ "$GOOS" = windows ]; then
+            zip -X -q "$out/$NAME.zip" "$@"
+          else
+            tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$EPOCH" -cf - "$@" \
+              | gzip -n -9 > "$out/$NAME.tar.gz"
+          fi
+          ls -l "$out"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.v.outputs.name }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+  checksums:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: histori_*
+          path: dist
+          merge-multiple: true
+      - name: checksums.txt
+        run: |
+          cd dist
+          set -- histori_*
+          if [ "$#" -ne 5 ]; then echo "::error::expected 5 archives, got $#"; ls -l; exit 1; fi
+          sha256sum histori_* > checksums.txt
+          cat checksums.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: checksums
+          path: dist/checksums.txt
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    # Only a pushed tag publishes; this is the only job that may write.
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: checksums
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: verify
+        run: cd dist && sha256sum -c checksums.txt && ls -l
+      - name: gh release create
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          pre=""
+          case "$TAG" in *-*) pre="--prerelease" ;; esac
+          gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "histori $TAG" --generate-notes $pre

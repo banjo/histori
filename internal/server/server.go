@@ -230,9 +230,9 @@ func (s *Server) routes() {
 	s.authRoutes()
 	s.flowRoutes()
 	s.webRoutes()
-	s.mux.Handle("/v1/", s.v1(func(http.ResponseWriter, *http.Request, Principal) error {
-		return &apiErr{http.StatusNotFound, protocol.Error{Code: protocol.CodeNotFound, Message: "no such route"}}
-	}))
+	s.mux.HandleFunc("/v1/", func(w http.ResponseWriter, r *http.Request) {
+		s.writeErr(w, r, &apiErr{http.StatusNotFound, protocol.Error{Code: protocol.CodeNotFound, Message: "no such route"}})
+	})
 }
 
 // reqInfo collects the fields of a request's wide log event.

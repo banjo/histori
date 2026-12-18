@@ -31,16 +31,18 @@ func TestWatchPicksUpInsert(t *testing.T) {
 			}
 			done := make(chan error, 1)
 			go func() { done <- w.Run(ctx) }()
-			// Wait for the initial cycle.
-			for i := 0; ; i++ {
+			// Wait for the initial cycle (generous: CI runs -race with
+			// packages in parallel).
+			initStart := time.Now()
+			for {
 				mu.Lock()
 				r := runs
 				mu.Unlock()
 				if r > 0 {
 					break
 				}
-				if i > 200 {
-					t.Fatal("initial ingest did not run")
+				if time.Since(initStart) > 30*time.Second {
+					t.Fatal("initial ingest did not run within 30s")
 				}
 				time.Sleep(20 * time.Millisecond)
 			}

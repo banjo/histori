@@ -25,20 +25,37 @@ type SessionInfo struct {
 	LastAt       time.Time `json:"last_at"`
 }
 
+// MarshalJSON always includes "tags" (an empty list when untagged), which
+// the session model omits from records.
+func (s SessionInfo) MarshalJSON() ([]byte, error) {
+	type plain SessionInfo
+	tags := s.Tags
+	if tags == nil {
+		tags = []string{}
+	}
+	return json.Marshal(struct {
+		plain
+		Tags []string `json:"tags"`
+	}{plain(s), tags})
+}
+
 const sessionCols = `uid, harness, host_id, host_name, profile, native_id, platform, title, cwd, git_repo, model,
-	started_at, ended_at, parent_uid, parent_kind, meta, source_deleted, msg_count, last_at`
+	started_at, ended_at, parent_uid, parent_kind, meta, source_deleted, msg_count, last_at, tags, tags_updated_at`
 
 func scanSession(sc interface{ Scan(...any) error }) (SessionInfo, error) {
 	var s SessionInfo
 	var started, last int64
 	var ended sql.NullInt64
 	var puid, pkind sql.NullString
-	var meta string
+	var meta, tags string
+	var tagsAt int64
 	err := sc.Scan(&s.UID, &s.Harness, &s.HostID, &s.HostName, &s.Profile, &s.NativeID, &s.Platform, &s.Title,
-		&s.Cwd, &s.GitRepo, &s.Model, &started, &ended, &puid, &pkind, &meta, &s.SourceDeleted, &s.MessageCount, &last)
+		&s.Cwd, &s.GitRepo, &s.Model, &started, &ended, &puid, &pkind, &meta, &s.SourceDeleted, &s.MessageCount, &last,
+		&tags, &tagsAt)
 	if err != nil {
 		return s, err
 	}
+	s.Tags, s.TagsUpdatedAt = splitTags(tags), tagsTime(tagsAt)
 	s.StartedAt, s.LastAt = fromUS(started), fromUS(last)
 	if ended.Valid {
 		t := fromUS(ended.Int64)

@@ -151,6 +151,10 @@ type Change struct {
 	Session  model.Session
 	Replace  bool
 	Messages []model.Message
+	// DefaultTags are merged into the session's tags when it is new to the
+	// index (the host's default tags). Tags of an existing session are
+	// never changed by a local change; see resolveTags.
+	DefaultTags []string
 }
 
 // Origin says where a change came from.
@@ -162,6 +166,9 @@ type Origin struct {
 	Checkpoint string
 	// Emit enqueues outbox records for the change.
 	Emit bool
+	// Remote marks a record pulled from another device: its tags compete
+	// with the stored ones last-writer-wins.
+	Remote bool
 }
 
 // Result describes what Apply did.
@@ -207,6 +214,7 @@ func (x *Index) apply(ctx context.Context, tx *sql.Tx, c Change, o Origin) (Resu
 	if err != nil {
 		return Result{}, err
 	}
+	s.Tags, s.TagsUpdatedAt = x.resolveTags(c, o, cur)
 	metaHash := model.MetaHash(s)
 
 	if c.Replace {
@@ -317,17 +325,48 @@ func dedupe(msgs []model.Message) []model.Message {
 	return out
 }
 
+// resolveTags decides the tags a change stores:
+//   - a session new to the index keeps the change's tags plus the host
+//     defaults (stamped now if that adds any);
+//   - a local change to an existing session keeps the stored tags (adapters
+//     know nothing about tags);
+//   - a remote change wins if its tags are newer (last-writer-wins on
+//     TagsUpdatedAt).
+func (x *Index) resolveTags(c Change, o Origin, cur hashes) ([]string, time.Time) {
+	in := model.CleanTags(c.Session.Tags)
+	at := model.TagTime(c.Session.TagsUpdatedAt)
+	switch {
+	case !cur.exists:
+		if !o.Remote && len(c.DefaultTags) > 0 {
+			merged := model.CleanTags(model.MergeTags(in, c.DefaultTags))
+			if len(merged) != len(in) {
+				in, at = merged, model.TagTime(x.now())
+			}
+		}
+		return in, at
+	case o.Remote && model.NewerTags(in, at, cur.tags, cur.tagsAt):
+		return in, at
+	default:
+		return cur.tags, cur.tagsAt
+	}
+}
+
 type hashes struct {
 	exists  bool
 	meta    string
 	content string
+	tags    []string
+	tagsAt  time.Time
 	hashes  []string
 	ordOf   map[string]int
 }
 
 func loadHashes(ctx context.Context, tx *sql.Tx, uid string) (hashes, error) {
 	h := hashes{ordOf: map[string]int{}}
-	err := tx.QueryRowContext(ctx, `SELECT meta_hash, content_hash FROM sessions WHERE uid = ?`, uid).Scan(&h.meta, &h.content)
+	var tags string
+	var tagsAt int64
+	err := tx.QueryRowContext(ctx, `SELECT meta_hash, content_hash, tags, tags_updated_at FROM sessions WHERE uid = ?`,
+		uid).Scan(&h.meta, &h.content, &tags, &tagsAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return h, nil
 	}
@@ -335,6 +374,7 @@ func loadHashes(ctx context.Context, tx *sql.Tx, uid string) (hashes, error) {
 		return h, err
 	}
 	h.exists = true
+	h.tags, h.tagsAt = splitTags(tags), tagsTime(tagsAt)
 	rows, err := tx.QueryContext(ctx, `SELECT uid, ord, hash FROM messages WHERE session_uid = ? ORDER BY ord`, uid)
 	if err != nil {
 		return h, err
@@ -370,18 +410,22 @@ func upsertSession(ctx context.Context, tx *sql.Tx, s model.Session, metaHash st
 	}
 	_, err := tx.ExecContext(ctx, `INSERT INTO sessions (uid, harness, host_id, host_name, profile, native_id,
 		platform, title, cwd, git_repo, model, started_at, ended_at, parent_uid, parent_kind, meta,
-		source_deleted, last_at, meta_hash)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		source_deleted, last_at, meta_hash, tags, tags_updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (uid) DO UPDATE SET harness=excluded.harness, host_id=excluded.host_id,
 		host_name=excluded.host_name, profile=excluded.profile, native_id=excluded.native_id,
 		platform=excluded.platform, title=excluded.title, cwd=excluded.cwd, git_repo=excluded.git_repo,
 		model=excluded.model, started_at=excluded.started_at, ended_at=excluded.ended_at,
 		parent_uid=excluded.parent_uid, parent_kind=excluded.parent_kind, meta=excluded.meta,
-		source_deleted=excluded.source_deleted, meta_hash=excluded.meta_hash`,
+		source_deleted=excluded.source_deleted, meta_hash=excluded.meta_hash, tags=excluded.tags,
+		tags_updated_at=excluded.tags_updated_at`,
 		s.UID, string(s.Harness), s.HostID, s.HostName, s.Profile, s.NativeID, s.Platform, s.Title, s.Cwd,
 		s.GitRepo, s.Model, us(s.StartedAt), ended, puid, pkind, string(meta), s.SourceDeleted,
-		us(s.StartedAt), metaHash)
+		us(s.StartedAt), metaHash, strings.Join(s.Tags, " "), tagsUS(s.TagsUpdatedAt))
 	if err != nil {
+		return err
+	}
+	if err := writeTags(ctx, tx, s.UID, s.Tags); err != nil {
 		return err
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO hosts (host_id, name, updated_at) VALUES (?, ?, ?)

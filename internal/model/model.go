@@ -69,6 +69,11 @@ type Session struct {
 	Parent        *Relation         `json:"parent,omitempty"`
 	Meta          map[string]string `json:"meta,omitempty"`
 	SourceDeleted bool              `json:"source_deleted,omitempty"`
+	// Tags are user labels (see NormalizeTags). They are session metadata:
+	// encrypted like the rest, editable from any device, and resolved
+	// last-writer-wins on TagsUpdatedAt.
+	Tags          []string  `json:"tags,omitempty"`
+	TagsUpdatedAt time.Time `json:"tags_updated_at,omitzero"`
 }
 
 // ToolCall is one tool invocation. Output may be empty when the harness
@@ -141,6 +146,8 @@ func Hash(s Session, msgs []Message) string {
 // MetaHash hashes the session metadata alone.
 func MetaHash(s Session) string {
 	s.SourceDeleted = false
+	// Without tags a session marshals exactly as before tags existed, so
+	// stored hashes stay valid.
 	b, _ := json.Marshal(normSession(s))
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:])
@@ -177,6 +184,10 @@ func normSession(s Session) Session {
 	if len(s.Meta) == 0 {
 		s.Meta = nil
 	}
+	if len(s.Tags) == 0 {
+		s.Tags = nil
+	}
+	s.TagsUpdatedAt = TagTime(s.TagsUpdatedAt)
 	return s
 }
 

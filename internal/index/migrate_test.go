@@ -69,13 +69,7 @@ func TestMigrateV1Index(t *testing.T) {
 		t.Fatal(err)
 	}
 	s, msgs := migrationFixture()
-	tx, _ := x.db.Begin()
-	if err := upsertSession(ctx, tx, s, model.MetaHash(s)); err != nil {
-		t.Fatal(err)
-	}
-	if err := tx.Commit(); err != nil {
-		t.Fatal(err)
-	}
+	seedLegacy(t, x, Change{Session: s, Replace: true})
 	for _, m := range msgs {
 		v1Insert(t, x, m, model.MessageHash(m))
 	}
@@ -259,5 +253,52 @@ func TestReasoningSearchable(t *testing.T) {
 	}
 	if hits, _ := x.Search(ctx, "omitted", Filter{}); len(hits) != 0 {
 		t.Fatalf("marker indexed: %+v", hits)
+	}
+}
+
+// seedLegacy applies changes with the current code to a scratch index at
+// the latest schema, then copies its sessions and messages into old (an
+// index opened at an earlier schema version), keeping only the columns
+// the old schema has. Old triggers fill the old FTS tables.
+func seedLegacy(t *testing.T, old *Index, changes ...Change) {
+	t.Helper()
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "scratch.db")
+	cur, err := Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range changes {
+		if _, err := cur.Apply(ctx, c, Origin{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cur.Close()
+	conn, err := old.db.Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if _, err := conn.ExecContext(ctx, `ATTACH DATABASE ? AS scratch`, path); err != nil {
+		t.Fatal(err)
+	}
+	defer conn.ExecContext(ctx, `DETACH DATABASE scratch`)
+	for _, table := range []string{"sessions", "messages"} {
+		rows, err := conn.QueryContext(ctx, `SELECT o.name FROM pragma_table_info(?) o
+			WHERE o.name IN (SELECT name FROM pragma_table_info(?, 'scratch')) AND o.name != 'id'`, table, table)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var cols []string
+		for rows.Next() {
+			var c string
+			rows.Scan(&c)
+			cols = append(cols, c)
+		}
+		rows.Close()
+		list := strings.Join(cols, ", ")
+		if _, err := conn.ExecContext(ctx, `INSERT INTO main.`+table+` (`+list+`) SELECT `+list+` FROM scratch.`+table+` ORDER BY id`); err != nil {
+			t.Fatalf("copy %s: %v", table, err)
+		}
 	}
 }

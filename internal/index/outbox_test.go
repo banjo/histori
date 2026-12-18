@@ -175,9 +175,7 @@ func TestMigrateOutboxPayloads(t *testing.T) {
 		t.Fatal(err)
 	}
 	s, msgs := migrationFixture()
-	if _, err := x.Apply(ctx, Change{Session: s, Replace: true, Messages: msgs}, Origin{}); err != nil {
-		t.Fatal(err)
-	}
+	seedLegacy(t, x, Change{Session: s, Replace: true, Messages: msgs})
 	h := contentHash(t, x, s.UID)
 	pl := record.Payload{Kind: record.KindReplace, SessionUID: s.UID, Session: &s, Messages: msgs, Part: 1, Parts: 1, ContentHash: h}
 	enc, _ := record.Encode(pl)

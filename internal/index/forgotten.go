@@ -84,5 +84,5 @@ func (x *Index) ApplyRemote(ctx context.Context, p record.Payload) (Result, erro
 	// and metadata updates add to it. An append for a session this host never
 	// saw (its earlier records are gone) starts it.
 	replace := (p.Kind == record.KindReplace && p.Part <= 1) || !exists
-	return x.Apply(ctx, Change{Session: *p.Session, Replace: replace, Messages: p.Messages}, Origin{})
+	return x.Apply(ctx, Change{Session: *p.Session, Replace: replace, Messages: p.Messages}, Origin{Remote: true})
 }

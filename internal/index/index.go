@@ -32,10 +32,24 @@ type Index struct {
 	db  *sql.DB
 	now func() time.Time
 	kid []byte
+	fts FTSPolicy
 }
+
+// FTSPolicy decides whether a tool's input and output are full-text
+// indexed for sessions of a harness.
+type FTSPolicy func(harness model.Harness, tool string) (input, output bool)
+
+// SetFTSPolicy sets the indexing policy for messages written from now on.
+// The default indexes every tool input and output.
+func (x *Index) SetFTSPolicy(p FTSPolicy) { x.fts = p }
 
 // Open opens (creating if needed) the index at path and migrates it.
 func Open(ctx context.Context, path string) (*Index, error) {
+	return openAt(ctx, path, 0)
+}
+
+// openAt migrates to version (0: latest).
+func openAt(ctx context.Context, path string, version int64) (*Index, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, err
 	}
@@ -56,11 +70,38 @@ func Open(ctx context.Context, path string) (*Index, error) {
 		db.Close()
 		return nil, fmt.Errorf("index: migrations: %w", err)
 	}
-	if _, err := p.Up(ctx); err != nil {
+	var res []*goose.MigrationResult
+	if version > 0 {
+		res, err = p.UpTo(ctx, version)
+	} else {
+		res, err = p.Up(ctx)
+	}
+	if err != nil {
 		db.Close()
 		return nil, fmt.Errorf("index: migrate %s: %w", path, err)
 	}
+	if len(res) > 0 {
+		if err := compact(ctx, db); err != nil {
+			db.Close()
+			return nil, fmt.Errorf("index: vacuum after migration: %w", err)
+		}
+	}
 	return &Index{db: db, now: time.Now, kid: []byte("histori-dev-id-key")}, nil
+}
+
+// compact vacuums when a migration left more than a quarter of the file
+// (and at least 4 MiB) free, e.g. after dropping a column of an old index.
+func compact(ctx context.Context, db *sql.DB) error {
+	var free, pages, size int64
+	if err := db.QueryRowContext(ctx, `SELECT f.freelist_count, c.page_count, s.page_size
+		FROM pragma_freelist_count() f, pragma_page_count() c, pragma_page_size() s`).Scan(&free, &pages, &size); err != nil {
+		return err
+	}
+	if free*size < 4<<20 || free*4 < pages {
+		return nil
+	}
+	_, err := db.ExecContext(ctx, `VACUUM`)
+	return err
 }
 
 // Close closes the database.
@@ -184,8 +225,9 @@ func (x *Index) apply(ctx context.Context, tx *sql.Tx, c Change, o Origin) (Resu
 		if err := upsertSession(ctx, tx, s, metaHash); err != nil {
 			return Result{}, err
 		}
+		w := x.writer(tx, s, msgs)
 		for i, m := range msgs {
-			if err := insertMessage(ctx, tx, m, hashes[i]); err != nil {
+			if err := w.insert(ctx, m, hashes[i]); err != nil {
 				return Result{}, err
 			}
 		}
@@ -211,6 +253,7 @@ func (x *Index) apply(ctx context.Context, tx *sql.Tx, c Change, o Origin) (Resu
 	}
 	next := len(cur.hashes)
 	var added []model.Message
+	w := x.writer(tx, s, c.Messages)
 	for _, m := range dedupe(c.Messages) {
 		m.SessionUID = s.UID
 		if ord, ok := cur.ordOf[m.UID]; ok {
@@ -223,7 +266,7 @@ func (x *Index) apply(ctx context.Context, tx *sql.Tx, c Change, o Origin) (Resu
 				return Result{}, err
 			}
 			cur.hashes[ord] = h
-			if err := insertMessage(ctx, tx, m, h); err != nil {
+			if err := w.insert(ctx, m, h); err != nil {
 				return Result{}, err
 			}
 			added = append(added, m)
@@ -234,7 +277,7 @@ func (x *Index) apply(ctx context.Context, tx *sql.Tx, c Change, o Origin) (Resu
 		h := model.MessageHash(m)
 		cur.hashes = append(cur.hashes, h)
 		cur.ordOf[m.UID] = m.Ord
-		if err := insertMessage(ctx, tx, m, h); err != nil {
+		if err := w.insert(ctx, m, h); err != nil {
 			return Result{}, err
 		}
 		added = append(added, m)
@@ -351,38 +394,85 @@ func upsertSession(ctx context.Context, tx *sql.Tx, s model.Session, metaHash st
 	return err
 }
 
-func insertMessage(ctx context.Context, tx *sql.Tx, m model.Message, hash string) error {
+// writer inserts messages of one session, deciding per message what the
+// full-text index covers (see migrations/00002_fts_derived.sql).
+type writer struct {
+	x       *Index
+	tx      *sql.Tx
+	harness model.Harness
+	names   map[string]string // tool call ID -> tool name, this change
+}
+
+func (x *Index) writer(tx *sql.Tx, s model.Session, msgs []model.Message) *writer {
+	w := &writer{x: x, tx: tx, harness: s.Harness, names: map[string]string{}}
+	for _, m := range msgs {
+		for _, c := range m.ToolCalls {
+			if c.ID != "" {
+				w.names[c.ID] = c.Name
+			}
+		}
+	}
+	return w
+}
+
+func (w *writer) rule(tool string) (in, out bool) {
+	if w.x.fts == nil {
+		return true, true
+	}
+	return w.x.fts(w.harness, tool)
+}
+
+// ftsFlags encodes what of m is indexed: text, then input and output of
+// each tool call.
+func (w *writer) ftsFlags(ctx context.Context, m model.Message) string {
+	bit := func(b bool) byte {
+		if b {
+			return '1'
+		}
+		return '0'
+	}
+	f := make([]byte, 1, 1+2*len(m.ToolCalls))
+	f[0] = '1'
+	if m.Role == model.RoleTool {
+		name := m.ToolName
+		if name == "" && m.ToolCallID != "" {
+			if name = w.names[m.ToolCallID]; name == "" {
+				name = callName(ctx, w.tx, m.SessionUID, m.ToolCallID)
+			}
+		}
+		_, out := w.rule(name)
+		f[0] = bit(out)
+	}
+	for _, c := range m.ToolCalls {
+		in, out := w.rule(c.Name)
+		f = append(f, bit(in), bit(out))
+	}
+	return string(f)
+}
+
+func (w *writer) insert(ctx context.Context, m model.Message, hash string) error {
 	var calls string
 	if len(m.ToolCalls) > 0 {
 		b, _ := json.Marshal(m.ToolCalls)
 		calls = string(b)
 	}
-	text, names, io := ftsFields(m)
-	_, err := tx.ExecContext(ctx, `INSERT INTO messages (session_uid, uid, ord, role, text, reasoning, tool_calls,
-		tool_call_id, tool_name, tool_names, tool_io, time, model, hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		m.SessionUID, m.UID, m.Ord, string(m.Role), text, m.Reasoning, calls, m.ToolCallID, m.ToolName, names, io,
-		us(m.Time), m.Model, hash)
+	_, err := w.tx.ExecContext(ctx, `INSERT INTO messages (session_uid, uid, ord, role, text, reasoning, tool_calls,
+		tool_call_id, tool_name, tool_names, fts, time, model, hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		m.SessionUID, m.UID, m.Ord, string(m.Role), m.Text, m.Reasoning, calls, m.ToolCallID, m.ToolName, toolNames(m),
+		w.ftsFlags(ctx, m), us(m.Time), m.Model, hash)
 	return err
 }
 
-// ftsFields derives the searchable columns: all tool names, and the
-// inputs and outputs of the message's tool calls.
-func ftsFields(m model.Message) (text, names, io string) {
-	var n, b []string
+// toolNames is the searchable list of tool names of a message.
+func toolNames(m model.Message) string {
+	var n []string
 	if m.ToolName != "" {
 		n = append(n, m.ToolName)
 	}
-	text = m.Text
 	for _, c := range m.ToolCalls {
 		n = append(n, c.Name)
-		if c.Input != "" {
-			b = append(b, c.Input)
-		}
-		if c.Output != "" {
-			b = append(b, c.Output)
-		}
 	}
-	return text, strings.Join(n, " "), strings.Join(b, "\n")
+	return strings.Join(n, " ")
 }
 
 // finish refreshes the derived session columns.
@@ -504,8 +594,12 @@ func (x *Index) SensitiveCall(ctx context.Context, sessionUID, callID string) bo
 // CallName returns the tool name of an earlier tool call of the session
 // ("" if unknown).
 func (x *Index) CallName(ctx context.Context, sessionUID, callID string) string {
+	return callName(ctx, x.db, sessionUID, callID)
+}
+
+func callName(ctx context.Context, q querier, sessionUID, callID string) string {
 	var name string
-	_ = x.db.QueryRowContext(ctx, `SELECT json_extract(j.value, '$.name') FROM messages m, json_each(m.tool_calls) j
+	_ = q.QueryRowContext(ctx, `SELECT json_extract(j.value, '$.name') FROM messages m, json_each(m.tool_calls) j
 		WHERE m.session_uid = ? AND m.tool_calls != '' AND instr(m.tool_calls, ?) > 0
 		AND json_extract(j.value, '$.id') = ? LIMIT 1`, sessionUID, callID, callID).Scan(&name)
 	return name

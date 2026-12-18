@@ -1,0 +1,170 @@
+package index
+
+import (
+	"context"
+	"encoding/json"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/banjo/histori/internal/model"
+)
+
+// v1Insert writes a message the way schema version 1 stored it: with the
+// decoded tool inputs and outputs duplicated into tool_io.
+func v1Insert(t *testing.T, x *Index, m model.Message, hash string) {
+	t.Helper()
+	var calls string
+	if len(m.ToolCalls) > 0 {
+		b, _ := json.Marshal(m.ToolCalls)
+		calls = string(b)
+	}
+	var names, io []string
+	if m.ToolName != "" {
+		names = append(names, m.ToolName)
+	}
+	for _, c := range m.ToolCalls {
+		names = append(names, c.Name)
+		if c.Input != "" {
+			io = append(io, c.Input)
+		}
+		if c.Output != "" {
+			io = append(io, c.Output)
+		}
+	}
+	_, err := x.db.Exec(`INSERT INTO messages (session_uid, uid, ord, role, text, reasoning, tool_calls,
+		tool_call_id, tool_name, tool_names, tool_io, time, model, hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		m.SessionUID, m.UID, m.Ord, string(m.Role), m.Text, m.Reasoning, calls, m.ToolCallID, m.ToolName,
+		strings.Join(names, " "), strings.Join(io, "\n"), us(m.Time), m.Model, hash)
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func migrationFixture() (model.Session, []model.Message) {
+	s := sess("v1sess", "discord", "Old index")
+	a := msg("m2", model.RoleAssistant, "running it", 1)
+	a.ToolCalls = []model.ToolCall{
+		{ID: "c1", Name: "terminal", Input: `{"command":"kubectl get pods -n göteborg"}`},
+		{ID: "c2", Name: "bash", Input: "helm list", Output: "inline zanzibar result"},
+	}
+	out := msg("m3", model.RoleTool, "pod xylophone-1 Running", 2)
+	out.ToolCallID, out.ToolName = "c1", "terminal"
+	msgs := []model.Message{msg("m1", model.RoleUser, "check the cluster please", 0), a, out}
+	for i := range msgs {
+		msgs[i].SessionUID, msgs[i].Ord = s.UID, i
+	}
+	return s, msgs
+}
+
+// TestMigrateV1Index: an index written by schema version 1 migrates to
+// the derived FTS without tool_io, and every search (tool inputs,
+// outputs, text, tool names) returns exactly what it returned before.
+func TestMigrateV1Index(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "index.db")
+	x, err := openAt(ctx, path, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, msgs := migrationFixture()
+	tx, _ := x.db.Begin()
+	if err := upsertSession(ctx, tx, s, model.MetaHash(s)); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range msgs {
+		v1Insert(t, x, m, model.MessageHash(m))
+	}
+	queries := []string{"kubectl", "goteborg", "pods", "helm", "zanzibar", "xylophone", "cluster", "terminal", "bash"}
+	before := map[string][]Hit{}
+	for _, q := range queries {
+		hits, err := x.Search(ctx, q, Filter{})
+		if err != nil || len(hits) == 0 {
+			t.Fatalf("v1 search %q: %v %v", q, hits, err)
+		}
+		before[q] = hits
+	}
+	x.Close()
+
+	x, err = Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer x.Close()
+	var n int
+	if err := x.db.QueryRow(`SELECT count(*) FROM pragma_table_info('messages') WHERE name = 'tool_io'`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("tool_io still stored: %d %v", n, err)
+	}
+	if _, err := x.db.Exec(`INSERT INTO messages_fts(messages_fts) VALUES ('integrity-check')`); err != nil {
+		t.Fatalf("fts integrity: %v", err)
+	}
+	for _, q := range queries {
+		hits, err := x.Search(ctx, q, Filter{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(hits, before[q]) {
+			t.Errorf("%q changed:\nbefore %+v\nafter  %+v", q, before[q], hits)
+		}
+	}
+	// The migrated session loads unchanged and stays consistent with new writes.
+	_, got, err := x.Load(ctx, s.UID)
+	if err != nil || !reflect.DeepEqual(got, msgs) {
+		t.Fatalf("load after migration: %v\n%+v", err, got)
+	}
+	if _, err := x.Apply(ctx, Change{Session: s, Replace: true, Messages: msgs[:1]}, Origin{}); err != nil {
+		t.Fatal(err)
+	}
+	if hits, _ := x.Search(ctx, "kubectl", Filter{}); len(hits) != 0 {
+		t.Fatalf("deleted message still found: %+v", hits)
+	}
+	if _, err := x.db.Exec(`INSERT INTO messages_fts(messages_fts) VALUES ('integrity-check')`); err != nil {
+		t.Fatalf("fts integrity after rewrite: %v", err)
+	}
+}
+
+// TestFreshMatchesMigrated: writing the fixture into a new index gives
+// the same search results as the migrated v1 index.
+func TestFreshMatchesMigrated(t *testing.T) {
+	ctx := context.Background()
+	x := open(t)
+	s, msgs := migrationFixture()
+	if _, err := x.Apply(ctx, Change{Session: s, Replace: true, Messages: msgs}, Origin{}); err != nil {
+		t.Fatal(err)
+	}
+	for q, wantOrd := range map[string]int{"kubectl": 1, "zanzibar": 1, "xylophone": 2, "helm": 1} {
+		hits, err := x.Search(ctx, q, Filter{})
+		if err != nil || len(hits) != 1 || hits[0].Ord != wantOrd {
+			t.Errorf("%q: %+v %v", q, hits, err)
+		}
+	}
+}
+
+// TestIndexInputPolicy: index_input = false keeps a tool's input out of
+// the full-text index; the stored call is unchanged.
+func TestIndexInputPolicy(t *testing.T) {
+	ctx := context.Background()
+	x := open(t)
+	x.SetFTSPolicy(func(h model.Harness, tool string) (bool, bool) { return tool != "terminal", true })
+	s, msgs := migrationFixture()
+	if _, err := x.Apply(ctx, Change{Session: s, Replace: true, Messages: msgs}, Origin{}); err != nil {
+		t.Fatal(err)
+	}
+	if hits, _ := x.Search(ctx, "kubectl", Filter{}); len(hits) != 0 {
+		t.Fatalf("terminal input indexed: %+v", hits)
+	}
+	if hits, _ := x.Search(ctx, "helm", Filter{}); len(hits) != 1 {
+		t.Fatalf("bash input not indexed: %+v", hits)
+	}
+	if hits, _ := x.Search(ctx, "terminal", Filter{}); len(hits) != 1 {
+		t.Fatalf("tool name not indexed: %+v", hits)
+	}
+	_, got, _ := x.Load(ctx, s.UID)
+	if !strings.Contains(got[1].ToolCalls[0].Input, "kubectl") {
+		t.Fatal("stored input changed")
+	}
+}

@@ -14,6 +14,7 @@ import (
 	"github.com/banjo/histori/internal/config"
 	"github.com/banjo/histori/internal/index"
 	"github.com/banjo/histori/internal/ingest"
+	"github.com/banjo/histori/internal/model"
 	"github.com/banjo/histori/internal/redact"
 )
 
@@ -99,6 +100,11 @@ func (a *app) index(ctx context.Context) (*index.Index, error) {
 	if err != nil {
 		return nil, err
 	}
+	cfg := a.cfg // loaded by dataDir
+	idx.SetFTSPolicy(func(h model.Harness, tool string) (bool, bool) {
+		r := cfg.Policy(string(h)).For(tool)
+		return r.IndexInput, true
+	})
 	key, err := a.idKey(ctx)
 	if err != nil {
 		idx.Close()

@@ -1,0 +1,28 @@
+// Package brand holds the product name and every identifier derived from it.
+// Renaming the tool means changing this file, go.mod and cmd/<name>.
+package brand
+
+import "strings"
+
+const (
+	// Name is the binary, config dir, data dir and keyring service name.
+	Name = "histori"
+	// EnvPrefix prefixes every environment variable (HISTORI_DATA, ...).
+	EnvPrefix = "HISTORI"
+	// ProtocolHeader carries the sync protocol version on every /v1 request.
+	ProtocolHeader = "Histori-Protocol"
+	// ProtocolVersion is the only sync protocol version this build speaks.
+	ProtocolVersion = "1"
+	// ClientHeader is the CSRF marker header for cookie-authenticated calls.
+	ClientHeader = "Histori-Client"
+	// CookieName is the browser session cookie.
+	CookieName = Name + "_session"
+	// KeyringService is the OS keyring service name.
+	KeyringService = Name
+	// KeyCheckPlaintext is sealed under the account key to verify it.
+	KeyCheckPlaintext = Name + "-key-check-v1"
+)
+
+// Env returns the full environment variable name for suffix, e.g.
+// Env("DATA") == "HISTORI_DATA".
+func Env(suffix string) string { return EnvPrefix + "_" + strings.ToUpper(suffix) }

@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"strconv"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -33,33 +32,13 @@ func (f *filterFlags) register(cmd *cobra.Command, defLimit int) {
 func (f *filterFlags) filter(now time.Time) (index.Filter, error) {
 	out := index.Filter{Harness: f.harness, Platform: f.platform, Host: f.host, Limit: f.limit, All: f.all}
 	if f.since != "" {
-		t, err := ParseSince(f.since, now)
+		t, err := index.ParseSince(f.since, now)
 		if err != nil {
 			return out, err
 		}
 		out.Since = t
 	}
 	return out, nil
-}
-
-// ParseSince accepts a duration with d/h/m units ("7d", "36h") or a date
-// (2006-01-02) or RFC 3339 time.
-func ParseSince(s string, now time.Time) (time.Time, error) {
-	s = strings.TrimSpace(s)
-	if n, ok := strings.CutSuffix(s, "d"); ok {
-		if d, err := strconv.Atoi(n); err == nil {
-			return now.Add(-time.Duration(d) * 24 * time.Hour), nil
-		}
-	}
-	if d, err := time.ParseDuration(s); err == nil {
-		return now.Add(-d), nil
-	}
-	for _, layout := range []string{time.RFC3339, "2006-01-02T15:04", "2006-01-02"} {
-		if t, err := time.Parse(layout, s); err == nil {
-			return t, nil
-		}
-	}
-	return time.Time{}, fmt.Errorf("--since %q: want e.g. 7d, 12h or 2026-12-01", s)
 }
 
 func fmtTime(t time.Time) string { return t.UTC().Format("2006-01-02 15:04") }

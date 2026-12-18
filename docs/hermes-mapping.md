@@ -1,0 +1,68 @@
+# How Hermes and opencode map to the histori model
+
+## Hermes (`~/.hermes/state.db`, schema v35)
+
+Opened with `file:…?mode=ro&_pragma=busy_timeout(5000)` (falling back to
+`query_only(1)` on `SQLITE_CANTOPEN`), one connection per batch of 500 rows,
+closed after each batch, each batch under a 2 s deadline. Columns are probed
+with `pragma_table_info`; missing optional columns fall back to defaults and
+missing required ones (`sessions.id/source/started_at`,
+`messages.id/session_id/role/content/timestamp`) fail with
+`unsupported hermes schema vN`.
+
+| histori | Hermes |
+|---|---|
+| `Session.NativeID` | `sessions.id` |
+| `Session.UID` | `hermes/<host-id>/<profile>/<sessions.id>` (profile `default` for the main store, the directory name for `profiles/<name>/state.db`) |
+| `Session.Platform` | lineage root's `source`; `local` maps to `created_source`. Subagents inherit the root's platform. |
+| `Session.Title` | `title`, else `display_name` |
+| `Session.Cwd`, `GitRepo`, `Model` | `cwd`, `git_repo_root`, `model` |
+| `Session.StartedAt`, `EndedAt` | `started_at`, `ended_at` (REAL epoch seconds, UTC, µs precision) |
+| `Session.Parent` | `parent_session_id`, else `model_config._delegate_from/_branched_from/_reset_from` |
+| relation kind | `subagent` if `_delegate_from` or `source='subagent'`; `continuation` if the parent's `end_reason='compression'`; `fork` if `_branched_from`/`_reset_from`; else `child` |
+| `Session.Meta` | `source`, `created_source`, `end_reason`, `session_key`, `chat_id`, `chat_type`, `thread_id`, `profile_name`, `lineage_root`, `lineage_depth` |
+| `Message.UID` | `message_uid` (else `id:<id>`) |
+| `Message.Role` | `user`, `assistant`, `tool`; `system`/`session_meta` (with content) → `system` |
+| `Message.Text` / `Reasoning` | `content` / `COALESCE(reasoning_content, reasoning)` |
+| `Message.ToolCalls` | `tool_calls` JSON (`[{id, function:{name, arguments}}]`) |
+| `Message.ToolCallID`, `ToolName` | `tool_call_id`, `tool_name` (tool rows; the output stays in the tool message and `show` pairs it with the call) |
+
+**Visibility.** A row is shown when `active=1 OR compacted=1`, and not when
+`_compressed_summary=1`, `display_kind='hidden'`, `observed=1`, or
+`role='session_meta'` with NULL content. Undone rows (`active=0 AND
+compacted=0`) are hidden. Duplicate `message_uid` copies keep the last row.
+
+**Scope** (`[adapters.hermes]`): `sources` lists the effective source values
+ingested (default discord, telegram, slack, cli, oneshot, subagent);
+`include_cron` adds `cron` (default off); `auth-check` is always skipped;
+`profiles` opts in `~/.hermes/profiles/<name>/state.db` stores.
+
+**Change detection.** Revision = `(transcript_revision, rewind_count, live
+row count, max(id), ended_at, title)`. The checkpoint stores `(max id read,
+shown rows up to it, transcript_revision, rewind_count)`. If the revision
+and rewind count are unchanged and the number of shown rows up to the
+checkpoint id is the same, only rows after the checkpoint are read
+(append); otherwise the whole visible transcript is re-read (replace).
+
+## opencode (`~/.local/share/opencode/opencode.db`)
+
+Path: `[adapters.opencode] db`, else `$OPENCODE_DB`, else `opencode.db` and
+`opencode-<channel>.db` in `$XDG_DATA_HOME/opencode` (channel → profile).
+
+| layout | detected by | messages |
+|---|---|---|
+| v1 (1.2.x) | `session`, `message`, `part` | `message.data.role` + `part.data` items |
+| v2 inline (2.2/2.3) | `session_v2`, `session_message` | `session_message.type` + `data.content[]` |
+| v2 parts (2.6) | `session_part` rows for the message | `session_part.data` items, ordered by `ordinal` |
+
+A session present in both v1 and v2 tables is taken from v2. Items: `text`
+→ Text, `reasoning` → Reasoning, `tool` → ToolCall (`state.input`, output
+from `state.output`, else `state.content[].text`, else `state.error.message`,
+`state.status`), `compaction` → role `summary`; `step-*`, `patch`, `idle`
+and `model-switched` are skipped. `parent_id` → `subagent`,
+`fork_session_id` → `fork`. Platform is always `cli`. Times are epoch ms.
+
+Verified on 2026-12-18 against a read-only copy of a local opencode 2.3.0
+database (v2 inline, empty `session_part`): 3 sessions, 450 messages, 285
+tool calls all with output, re-ingest a no-op. The v1 and v2-parts layouts
+are covered by synthetic fixtures only.

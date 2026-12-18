@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"path/filepath"
+	"time"
 
 	"github.com/banjo/histori/internal/adapter"
 	"github.com/banjo/histori/internal/adapter/hermes"
@@ -26,6 +27,9 @@ type app struct {
 	adapters []adapter.Adapter
 	host     *adapter.Host
 	idx      *index.Index
+
+	// sleep waits between device-code polls; tests make it instant.
+	sleep func(context.Context, time.Duration) error
 }
 
 func (a *app) close() {

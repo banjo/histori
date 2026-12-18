@@ -103,7 +103,7 @@ func (a *app) index(ctx context.Context) (*index.Index, error) {
 	cfg := a.cfg // loaded by dataDir
 	idx.SetFTSPolicy(func(h model.Harness, tool string) (bool, bool) {
 		r := cfg.Policy(string(h)).For(tool)
-		return r.IndexInput, true
+		return r.IndexInput, r.IndexOutput
 	})
 	key, err := a.idKey(ctx)
 	if err != nil {

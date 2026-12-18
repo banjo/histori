@@ -39,8 +39,9 @@ type Index struct {
 // indexed for sessions of a harness.
 type FTSPolicy func(harness model.Harness, tool string) (input, output bool)
 
-// SetFTSPolicy sets the indexing policy for messages written from now on.
-// The default indexes every tool input and output.
+// SetFTSPolicy sets the indexing policy for messages written from now on
+// (RefreshFTS re-applies it to stored messages). The default indexes
+// every tool input and no tool output.
 func (x *Index) SetFTSPolicy(p FTSPolicy) { x.fts = p }
 
 // Open opens (creating if needed) the index at path and migrates it.
@@ -225,7 +226,7 @@ func (x *Index) apply(ctx context.Context, tx *sql.Tx, c Change, o Origin) (Resu
 		if err := upsertSession(ctx, tx, s, metaHash); err != nil {
 			return Result{}, err
 		}
-		w := x.writer(tx, s, msgs)
+		w := x.writer(tx, s.Harness, msgs)
 		for i, m := range msgs {
 			if err := w.insert(ctx, m, hashes[i]); err != nil {
 				return Result{}, err
@@ -253,7 +254,7 @@ func (x *Index) apply(ctx context.Context, tx *sql.Tx, c Change, o Origin) (Resu
 	}
 	next := len(cur.hashes)
 	var added []model.Message
-	w := x.writer(tx, s, c.Messages)
+	w := x.writer(tx, s.Harness, c.Messages)
 	for _, m := range dedupe(c.Messages) {
 		m.SessionUID = s.UID
 		if ord, ok := cur.ordOf[m.UID]; ok {
@@ -403,8 +404,8 @@ type writer struct {
 	names   map[string]string // tool call ID -> tool name, this change
 }
 
-func (x *Index) writer(tx *sql.Tx, s model.Session, msgs []model.Message) *writer {
-	w := &writer{x: x, tx: tx, harness: s.Harness, names: map[string]string{}}
+func (x *Index) writer(tx *sql.Tx, h model.Harness, msgs []model.Message) *writer {
+	w := &writer{x: x, tx: tx, harness: h, names: map[string]string{}}
 	for _, m := range msgs {
 		for _, c := range m.ToolCalls {
 			if c.ID != "" {
@@ -417,7 +418,7 @@ func (x *Index) writer(tx *sql.Tx, s model.Session, msgs []model.Message) *write
 
 func (w *writer) rule(tool string) (in, out bool) {
 	if w.x.fts == nil {
-		return true, true
+		return true, false
 	}
 	return w.x.fts(w.harness, tool)
 }
@@ -603,4 +604,75 @@ func callName(ctx context.Context, q querier, sessionUID, callID string) string 
 		WHERE m.session_uid = ? AND m.tool_calls != '' AND instr(m.tool_calls, ?) > 0
 		AND json_extract(j.value, '$.id') = ? LIMIT 1`, sessionUID, callID, callID).Scan(&name)
 	return name
+}
+
+// RefreshFTS re-applies the FTS policy to every stored message whose
+// flags changed (e.g. after index_output was switched on) and returns how
+// many were re-indexed.
+func (x *Index) RefreshFTS(ctx context.Context) (int, error) {
+	uids, err := x.sessionUIDs(ctx, `SELECT uid FROM sessions ORDER BY id`)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, uid := range uids {
+		tx, err := x.db.BeginTx(ctx, nil)
+		if err != nil {
+			return n, err
+		}
+		var h model.Harness
+		if err := tx.QueryRowContext(ctx, `SELECT harness FROM sessions WHERE uid = ?`, uid).Scan(&h); err != nil {
+			tx.Rollback()
+			return n, err
+		}
+		msgs, err := queryMessages(ctx, tx, `WHERE session_uid = ? ORDER BY ord`, uid)
+		if err != nil {
+			tx.Rollback()
+			return n, err
+		}
+		flags, err := msgFlags(ctx, tx, uid)
+		if err != nil {
+			tx.Rollback()
+			return n, err
+		}
+		w := x.writer(tx, h, msgs)
+		for _, m := range msgs {
+			if f := w.ftsFlags(ctx, m); f != flags[m.UID] {
+				if _, err := tx.ExecContext(ctx, `UPDATE messages SET fts = ? WHERE session_uid = ? AND uid = ?`, f, uid, m.UID); err != nil {
+					tx.Rollback()
+					return n, err
+				}
+				n++
+			}
+		}
+		if err := tx.Commit(); err != nil {
+			return n, err
+		}
+	}
+	return n, nil
+}
+
+func msgFlags(ctx context.Context, tx *sql.Tx, uid string) (map[string]string, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT uid, fts FROM messages WHERE session_uid = ?`, uid)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var u, f string
+		if err := rows.Scan(&u, &f); err != nil {
+			return nil, err
+		}
+		out[u] = f
+	}
+	return out, rows.Err()
+}
+
+// ResetIngestState forgets every source revision and checkpoint, so the
+// next ingest reads every session in full and re-applies the storage
+// policy (sessions whose stored content changes are rewritten and synced).
+func (x *Index) ResetIngestState(ctx context.Context) error {
+	_, err := x.db.ExecContext(ctx, `UPDATE ingest_state SET revision = '', checkpoint = '' WHERE out_of_scope = 0`)
+	return err
 }

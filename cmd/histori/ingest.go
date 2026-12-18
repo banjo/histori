@@ -8,21 +8,42 @@ import (
 
 func ingestCmd(a *app) *cobra.Command {
 	var only []string
+	var rebuild bool
 	cmd := &cobra.Command{
 		Use:   "ingest",
 		Short: "Read changed sessions from every enabled source into the index",
-		Args:  cobra.NoArgs,
+		Long: `Read changed sessions from every enabled source into the index.
+
+--rebuild re-reads every session in full and re-applies the current tool
+policy: stored content that changes (e.g. a tool now dropped or clipped
+smaller) is rewritten and synced, and the full-text index follows the
+current index_input / index_output settings. Without it, policy changes
+apply to sessions as they are next read.`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			eng, err := a.engine(cmd.Context())
 			if err != nil {
 				return err
 			}
+			if rebuild {
+				if err := eng.Index.ResetIngestState(cmd.Context()); err != nil {
+					return err
+				}
+			}
 			st, err := eng.Run(cmd.Context(), only)
 			fmt.Fprintln(a.out, st)
+			if err != nil || !rebuild {
+				return err
+			}
+			n, err := eng.Index.RefreshFTS(cmd.Context())
+			if n > 0 {
+				fmt.Fprintf(a.out, "%d messages re-indexed\n", n)
+			}
 			return err
 		},
 	}
 	cmd.Flags().StringSliceVar(&only, "only", nil, "only these adapters (hermes, opencode)")
+	cmd.Flags().BoolVar(&rebuild, "rebuild", false, "re-read every session and re-apply the tool policy")
 	return cmd
 }
 

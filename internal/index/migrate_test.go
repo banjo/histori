@@ -59,8 +59,8 @@ func migrationFixture() (model.Session, []model.Message) {
 }
 
 // TestMigrateV1Index: an index written by schema version 1 migrates to
-// the derived FTS without tool_io, and every search (tool inputs,
-// outputs, text, tool names) returns exactly what it returned before.
+// the derived FTS without tool_io (version 2: every search returns exactly
+// what it returned before) and then to output-free FTS (version 3).
 func TestMigrateV1Index(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "index.db")
@@ -90,11 +90,11 @@ func TestMigrateV1Index(t *testing.T) {
 	}
 	x.Close()
 
-	x, err = Open(ctx, path)
+	// Version 2 (tool_io derived, still indexing outputs): identical.
+	x, err = openAt(ctx, path, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer x.Close()
 	var n int
 	if err := x.db.QueryRow(`SELECT count(*) FROM pragma_table_info('messages') WHERE name = 'tool_io'`).Scan(&n); err != nil || n != 0 {
 		t.Fatalf("tool_io still stored: %d %v", n, err)
@@ -109,6 +109,34 @@ func TestMigrateV1Index(t *testing.T) {
 		}
 		if !reflect.DeepEqual(hits, before[q]) {
 			t.Errorf("%q changed:\nbefore %+v\nafter  %+v", q, before[q], hits)
+		}
+	}
+	x.Close()
+
+	// Latest: tool output is no longer indexed by default; inputs, text and
+	// tool names find the same messages.
+	x, err = Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer x.Close()
+	if _, err := x.db.Exec(`INSERT INTO messages_fts(messages_fts) VALUES ('integrity-check')`); err != nil {
+		t.Fatalf("fts integrity: %v", err)
+	}
+	outputOnly := map[string]bool{"zanzibar": true, "xylophone": true}
+	for _, q := range queries {
+		hits, err := x.Search(ctx, q, Filter{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if outputOnly[q] {
+			if len(hits) != 0 {
+				t.Errorf("output-only %q still found: %+v", q, hits)
+			}
+			continue
+		}
+		if len(hits) != 1 || hits[0].MessageUID != before[q][0].MessageUID {
+			t.Errorf("%q: %+v, want message %s", q, hits, before[q][0].MessageUID)
 		}
 	}
 	// The migrated session loads unchanged and stays consistent with new writes.
@@ -127,8 +155,8 @@ func TestMigrateV1Index(t *testing.T) {
 	}
 }
 
-// TestFreshMatchesMigrated: writing the fixture into a new index gives
-// the same search results as the migrated v1 index.
+// TestFreshMatchesMigrated: writing the fixture into a new index finds
+// the same messages as the migrated v1 index.
 func TestFreshMatchesMigrated(t *testing.T) {
 	ctx := context.Background()
 	x := open(t)
@@ -136,7 +164,7 @@ func TestFreshMatchesMigrated(t *testing.T) {
 	if _, err := x.Apply(ctx, Change{Session: s, Replace: true, Messages: msgs}, Origin{}); err != nil {
 		t.Fatal(err)
 	}
-	for q, wantOrd := range map[string]int{"kubectl": 1, "zanzibar": 1, "xylophone": 2, "helm": 1} {
+	for q, wantOrd := range map[string]int{"kubectl": 1, "goteborg": 1, "helm": 1, "cluster": 0} {
 		hits, err := x.Search(ctx, q, Filter{})
 		if err != nil || len(hits) != 1 || hits[0].Ord != wantOrd {
 			t.Errorf("%q: %+v %v", q, hits, err)
@@ -149,7 +177,7 @@ func TestFreshMatchesMigrated(t *testing.T) {
 func TestIndexInputPolicy(t *testing.T) {
 	ctx := context.Background()
 	x := open(t)
-	x.SetFTSPolicy(func(h model.Harness, tool string) (bool, bool) { return tool != "terminal", true })
+	x.SetFTSPolicy(func(h model.Harness, tool string) (bool, bool) { return tool != "terminal", false })
 	s, msgs := migrationFixture()
 	if _, err := x.Apply(ctx, Change{Session: s, Replace: true, Messages: msgs}, Origin{}); err != nil {
 		t.Fatal(err)
@@ -166,5 +194,70 @@ func TestIndexInputPolicy(t *testing.T) {
 	_, got, _ := x.Load(ctx, s.UID)
 	if !strings.Contains(got[1].ToolCalls[0].Input, "kubectl") {
 		t.Fatal("stored input changed")
+	}
+}
+
+// TestIndexOutputPolicy: terms that occur only in tool output are not
+// found by default, and are found once the tool has index_output = true
+// (for new writes, and for stored messages after RefreshFTS).
+func TestIndexOutputPolicy(t *testing.T) {
+	ctx := context.Background()
+	x := open(t)
+	s, msgs := migrationFixture()
+	if _, err := x.Apply(ctx, Change{Session: s, Replace: true, Messages: msgs}, Origin{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{"xylophone", "zanzibar"} {
+		if hits, _ := x.Search(ctx, q, Filter{}); len(hits) != 0 {
+			t.Fatalf("output term %q found by default: %+v", q, hits)
+		}
+	}
+	if hits, _ := x.Search(ctx, "kubectl", Filter{}); len(hits) != 1 {
+		t.Fatal("input not found")
+	}
+	x.SetFTSPolicy(func(h model.Harness, tool string) (bool, bool) { return true, tool == "terminal" || tool == "bash" })
+	n, err := x.RefreshFTS(ctx)
+	if err != nil || n != 2 {
+		t.Fatalf("refresh: %d %v", n, err)
+	}
+	for q, ord := range map[string]int{"xylophone": 2, "zanzibar": 1} {
+		if hits, _ := x.Search(ctx, q, Filter{}); len(hits) != 1 || hits[0].Ord != ord {
+			t.Fatalf("output term %q not found with index_output: %+v", q, hits)
+		}
+	}
+	if n, _ := x.RefreshFTS(ctx); n != 0 {
+		t.Fatalf("second refresh changed %d", n)
+	}
+	// A fresh write under the same policy indexes the output directly.
+	y := open(t)
+	y.SetFTSPolicy(func(h model.Harness, tool string) (bool, bool) { return true, true })
+	if _, err := y.Apply(ctx, Change{Session: s, Replace: true, Messages: msgs}, Origin{}); err != nil {
+		t.Fatal(err)
+	}
+	if hits, _ := y.Search(ctx, "xylophone", Filter{}); len(hits) != 1 {
+		t.Fatal("index_output = true not applied on write")
+	}
+	if _, err := x.db.Exec(`INSERT INTO messages_fts(messages_fts) VALUES ('integrity-check')`); err != nil {
+		t.Fatalf("fts integrity: %v", err)
+	}
+}
+
+// TestReasoningSearchable: kept reasoning is indexed, a policy marker is not.
+func TestReasoningSearchable(t *testing.T) {
+	ctx := context.Background()
+	x := open(t)
+	s := sess("r1", "cli", "")
+	a := msg("m1", model.RoleAssistant, "done", 0)
+	a.Reasoning = "the quokka approach seems best"
+	b := msg("m2", model.RoleAssistant, "ok", 1)
+	b.Reasoning = "[reasoning omitted by policy: 2.0 KB]"
+	if _, err := x.Apply(ctx, Change{Session: s, Replace: true, Messages: []model.Message{a, b}}, Origin{}); err != nil {
+		t.Fatal(err)
+	}
+	if hits, _ := x.Search(ctx, "quokka", Filter{}); len(hits) != 1 {
+		t.Fatal("reasoning not searchable")
+	}
+	if hits, _ := x.Search(ctx, "omitted", Filter{}); len(hits) != 0 {
+		t.Fatalf("marker indexed: %+v", hits)
 	}
 }

@@ -1,0 +1,31 @@
+# Tool output is not searchable by default (index_output = false) ...
+mkopencode oc/opencode.db v2_inline
+exec histori ingest
+exec histori search parser
+stdout 'opencode'
+exec histori search FAIL
+! stdout .
+stderr 'no matches'
+# ... but it is still stored and shown.
+exec histori show ses_v2a
+stdout 'FAIL parser_test.go:42'
+
+# Switching index_output on and rebuilding makes it searchable.
+cp on.toml home/.config/histori/config.toml
+exec histori ingest --rebuild
+stdout 'messages re-indexed'
+exec histori search FAIL
+stdout 'opencode'
+
+-- home/.config/histori/config.toml --
+[adapters.hermes]
+enabled = false
+[adapters.opencode]
+db = "$WORK/oc/opencode.db"
+-- on.toml --
+[adapters.hermes]
+enabled = false
+[adapters.opencode]
+db = "$WORK/oc/opencode.db"
+[adapters.opencode.tools.bash]
+index_output = true

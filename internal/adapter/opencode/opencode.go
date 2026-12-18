@@ -275,7 +275,7 @@ func (a *Adapter) Read(ctx context.Context, src adapter.Source, ref adapter.Sess
 	for start := 0; start < len(want); start += batch {
 		ids := want[start:min(start+batch, len(want))]
 		err := sqlitero.With(ctx, src.Path, func(ctx context.Context, db *sql.DB) error {
-			msgs, err := readMessages(ctx, db, l, tbl, d.Session.UID, ids)
+			msgs, err := readMessages(ctx, db, l, tbl, d.Session.UID, ids, spillReader(src.Path))
 			for id, m := range msgs {
 				byID[id] = m
 				keep[id] = true
@@ -388,7 +388,8 @@ func anyArgs(ids []string) []any {
 
 // readMessages loads and maps the given message IDs. Messages that carry
 // nothing displayable (idle, step markers) are omitted.
-func readMessages(ctx context.Context, db *sql.DB, l layout, tbl, sessionUID string, ids []string) (map[string]model.Message, error) {
+func readMessages(ctx context.Context, db *sql.DB, l layout, tbl, sessionUID string, ids []string,
+	spill func(string) (string, bool)) (map[string]model.Message, error) {
 	type raw struct {
 		kind    string
 		created int64
@@ -448,9 +449,9 @@ func readMessages(ctx context.Context, db *sql.DB, l layout, tbl, sessionUID str
 		var m model.Message
 		var ok bool
 		if tbl == "v2" {
-			m, ok = mapV2(r.kind, r.data, r.parts)
+			m, ok = mapV2(r.kind, r.data, r.parts, spill)
 		} else {
-			m, ok = mapV1(r.data, r.parts)
+			m, ok = mapV1(r.data, r.parts, spill)
 		}
 		if !ok {
 			continue

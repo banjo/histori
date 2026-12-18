@@ -28,7 +28,23 @@ type toolState struct {
 		Type string `json:"type"`
 		Text string `json:"text"`
 	} `json:"content"`
-	Error json.RawMessage `json:"error"`
+	Error    json.RawMessage `json:"error"`
+	Metadata json.RawMessage `json:"metadata"`
+}
+
+// spillPath is metadata.outputPath: where opencode saved the full output
+// of a call whose stored output it truncated ("" if none).
+func (st *toolState) spillPath() string {
+	if len(st.Metadata) == 0 {
+		return ""
+	}
+	var md struct {
+		OutputPath string `json:"outputPath"`
+	}
+	if json.Unmarshal(st.Metadata, &md) != nil {
+		return ""
+	}
+	return md.OutputPath
 }
 
 type msgData struct {
@@ -87,7 +103,8 @@ func errorText(r json.RawMessage) string {
 
 // apply folds content items into a message. It reports whether the
 // message turned out to be a compaction summary.
-func apply(m *model.Message, items []item) (summary bool) {
+// spill, when set, returns the full output saved at a metadata.outputPath.
+func apply(m *model.Message, items []item, spill func(string) (string, bool)) (summary bool) {
 	var text, reasoning []string
 	for _, it := range items {
 		switch it.Type {
@@ -123,6 +140,11 @@ func apply(m *model.Message, items []item) (summary bool) {
 				if tc.Output == "" {
 					tc.Output = errorText(st.Error)
 				}
+				if p := st.spillPath(); p != "" && spill != nil {
+					if full, ok := spill(p); ok {
+						tc.Output = full
+					}
+				}
 			}
 			m.ToolCalls = append(m.ToolCalls, tc)
 		case "compaction":
@@ -147,7 +169,7 @@ func parseItems(parts []string) []item {
 }
 
 // mapV2 maps a session_message row (with optional session_part rows).
-func mapV2(kind, data string, parts []string) (model.Message, bool) {
+func mapV2(kind, data string, parts []string, spill func(string) (string, bool)) (model.Message, bool) {
 	var d msgData
 	_ = json.Unmarshal([]byte(data), &d)
 	m := model.Message{Model: modelID(d.Model)}
@@ -158,7 +180,7 @@ func mapV2(kind, data string, parts []string) (model.Message, bool) {
 	case "user":
 		m.Role, m.Text = model.RoleUser, d.Text
 		if len(parts) > 0 {
-			apply(&m, parseItems(parts))
+			apply(&m, parseItems(parts), spill)
 			if m.Text == "" {
 				m.Text = d.Text
 			}
@@ -169,7 +191,7 @@ func mapV2(kind, data string, parts []string) (model.Message, bool) {
 		if len(parts) > 0 {
 			items = parseItems(parts)
 		}
-		apply(&m, items)
+		apply(&m, items, spill)
 		if m.Text == "" && m.Reasoning == "" && len(m.ToolCalls) == 0 {
 			return m, false
 		}
@@ -187,7 +209,7 @@ func mapV2(kind, data string, parts []string) (model.Message, bool) {
 }
 
 // mapV1 maps a v1 message row with its parts.
-func mapV1(data string, parts []string) (model.Message, bool) {
+func mapV1(data string, parts []string, spill func(string) (string, bool)) (model.Message, bool) {
 	var d msgData
 	_ = json.Unmarshal([]byte(data), &d)
 	m := model.Message{Model: d.ModelID}
@@ -202,7 +224,7 @@ func mapV1(data string, parts []string) (model.Message, bool) {
 	default:
 		m.Role = model.RoleSystem
 	}
-	if apply(&m, parseItems(parts)) || string(d.Summary) == "true" {
+	if apply(&m, parseItems(parts), spill) || string(d.Summary) == "true" {
 		m.Role = model.RoleSummary
 	}
 	if m.Text == "" && m.Reasoning == "" && len(m.ToolCalls) == 0 {

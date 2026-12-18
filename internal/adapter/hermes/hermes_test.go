@@ -15,6 +15,7 @@ import (
 
 	"github.com/banjo/histori/internal/adapter"
 	"github.com/banjo/histori/internal/adapter/hermes/hermestest"
+	"github.com/banjo/histori/internal/adapter/sqlitero"
 	"github.com/banjo/histori/internal/model"
 )
 
@@ -204,7 +205,7 @@ func TestReadOnlyAndUnmodified(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := sha(t, src.Path)
-	maxLive.Store(0)
+	sqlitero.MaxLive.Store(0)
 	refs, err := a.Changed(ctx, src, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -217,10 +218,10 @@ func TestReadOnlyAndUnmodified(t *testing.T) {
 	if after := sha(t, src.Path); after != before {
 		t.Fatal("source db changed during read")
 	}
-	if n := liveConns.Load(); n != 0 {
+	if n := sqlitero.LiveConns.Load(); n != 0 {
 		t.Fatalf("%d connections held after reads", n)
 	}
-	if m := maxLive.Load(); m != 1 {
+	if m := sqlitero.MaxLive.Load(); m != 1 {
 		t.Fatalf("max concurrent connections = %d", m)
 	}
 	// The adapter's connection cannot write.

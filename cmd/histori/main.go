@@ -57,6 +57,6 @@ func newRoot(a *app) *cobra.Command {
 			fmt.Fprintln(cmd.OutOrStdout(), brand.Name, version)
 		},
 	})
-	root.AddCommand(ingestCmd(a), watchCmd(a), listCmd(a), searchCmd(a), showCmd(a), mcpCmd(a), configCmd(a))
+	root.AddCommand(ingestCmd(a), watchCmd(a), listCmd(a), searchCmd(a), showCmd(a), mcpCmd(a), configCmd(a), serveCmd(a))
 	return root
 }

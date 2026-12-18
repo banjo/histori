@@ -47,6 +47,8 @@ type Error struct {
 	Code      string `json:"code"`
 	Message   string `json:"message"`
 	Supported []int  `json:"supported,omitempty"`
+	// Interval is the poll interval of a device-code slow_down.
+	Interval int `json:"interval,omitempty"`
 }
 
 func (e *Error) Error() string { return fmt.Sprintf("%s: %s", e.Code, e.Message) }

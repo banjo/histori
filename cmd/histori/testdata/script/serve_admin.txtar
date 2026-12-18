@@ -1,0 +1,19 @@
+# serve user add creates the account and prints a sign-up link.
+env HISTORI_SERVER_PUBLIC_URL=https://histori.example.com
+exec histori serve --data $WORK/srv user add Anton@Example.com
+stdout 'user anton@example.com \(id 1\)'
+stdout 'https://histori.example.com/signup\?invite='
+exists $WORK/srv/histori.db
+
+# Adding again reuses the account with a fresh invite.
+exec histori serve --data $WORK/srv user add anton@example.com
+stdout 'id 1'
+
+exec histori serve --data $WORK/srv user list
+stdout '1\tanton@example.com'
+
+exec histori serve --data $WORK/srv invite create --note friend
+stdout '^https://histori.example.com/signup\?invite=\S+$'
+
+! exec histori serve --data $WORK/srv user add not-an-email
+stderr 'error:'

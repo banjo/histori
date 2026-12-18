@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{NAME}}</title>
+<style>
+  :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+  body { max-width: 34rem; margin: 3rem auto; padding: 0 1rem; line-height: 1.5; }
+  h1 { font-size: 1.4rem; } input, button { font: inherit; padding: .45rem .6rem; margin: .25rem 0; }
+  input { width: 100%; box-sizing: border-box; } button { cursor: pointer; }
+  .err { color: #c0392b; } .ok { color: #27ae60; } nav a { margin-right: 1rem; }
+  code, pre { background: rgba(127,127,127,.15); padding: .1rem .3rem; border-radius: 4px; }
+  li { margin: .3rem 0; } [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<nav><strong>{{NAME}}</strong> · <a href="/devices">devices</a><a href="/login">sign in</a><a href="/signup">sign up</a></nav>
+<main id="main"></main>
+<p id="msg" role="status"></p>
+<script>
+"use strict";
+const $ = (s) => document.querySelector(s);
+const main = $("#main"), msg = $("#msg");
+const say = (t, cls) => { msg.textContent = t || ""; msg.className = cls || ""; };
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
+
+async function api(method, path, body) {
+  const r = await fetch(path, {
+    method, credentials: "same-origin",
+    headers: { "Content-Type": "application/json", "{{CLIENT_HEADER}}": "web", "Histori-Protocol": "1" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (r.status === 204) return null;
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.message || r.statusText);
+  return data;
+}
+
+// base64url <-> ArrayBuffer for WebAuthn.
+const b64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const unb64 = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0)).buffer;
+
+function creationOptions(o) {
+  const pk = o.publicKey;
+  pk.challenge = unb64(pk.challenge);
+  pk.user.id = unb64(pk.user.id);
+  (pk.excludeCredentials || []).forEach((c) => (c.id = unb64(c.id)));
+  return o;
+}
+function requestOptions(o) {
+  const pk = o.publicKey;
+  pk.challenge = unb64(pk.challenge);
+  (pk.allowCredentials || []).forEach((c) => (c.id = unb64(c.id)));
+  return o;
+}
+function credJSON(c) {
+  const r = c.response, out = { id: c.id, rawId: b64(c.rawId), type: c.type, response: { clientDataJSON: b64(r.clientDataJSON) } };
+  if (r.attestationObject) {
+    out.response.attestationObject = b64(r.attestationObject);
+    if (r.getTransports) out.response.transports = r.getTransports();
+  } else {
+    out.response.authenticatorData = b64(r.authenticatorData);
+    out.response.signature = b64(r.signature);
+    if (r.userHandle) out.response.userHandle = b64(r.userHandle);
+  }
+  out.clientExtensionResults = c.getClientExtensionResults ? c.getClientExtensionResults() : {};
+  return out;
+}
+
+const params = new URLSearchParams(location.search);
+const next = () => { const n = params.get("next"); return n && n.startsWith("/") && !n.startsWith("//") ? n : "/devices"; };
+
+const views = {
+  async "/signup"() {
+    main.innerHTML = `<h1>Create your account</h1>
+      <p>Sign-up uses a passkey; there are no passwords.</p>
+      <label>Email <input id="email" type="email" autocomplete="username webauthn"></label>
+      <label>Invite code <input id="invite" value="${esc(params.get("invite") || "")}"></label>
+      <button id="go">Create passkey</button><div id="codes"></div>`;
+    $("#go").onclick = async () => {
+      try {
+        say("Waiting for your passkey…");
+        const b = await api("POST", "/v1/auth/register/begin", { email: $("#email").value, invite: $("#invite").value });
+        const cred = await navigator.credentials.create(creationOptions(b.options));
+        const res = await api("POST", "/v1/auth/register/finish", { ceremony: b.ceremony, credential: credJSON(cred) });
+        $("#codes").innerHTML = `<h2>Recovery codes</h2><p>Store these somewhere safe; each signs you in once if you lose your passkeys.</p>
+          <pre>${res.recovery_codes.map(esc).join("\n")}</pre><p><a href="${esc(next())}">Continue</a></p>`;
+        say("Account created.", "ok");
+      } catch (e) { say(e.message, "err"); }
+    };
+  },
+  async "/login"() {
+    main.innerHTML = `<h1>Sign in</h1><button id="go">Sign in with a passkey</button>
+      <details><summary>Use a recovery code</summary>
+      <label>Email <input id="email" type="email"></label><label>Recovery code <input id="code"></label>
+      <button id="rec">Sign in</button></details>`;
+    $("#go").onclick = async () => {
+      try {
+        const b = await api("POST", "/v1/auth/login/begin", {});
+        const cred = await navigator.credentials.get(requestOptions(b.options));
+        await api("POST", "/v1/auth/login/finish", { ceremony: b.ceremony, credential: credJSON(cred) });
+        location.href = next();
+      } catch (e) { say(e.message, "err"); }
+    };
+    $("#rec").onclick = async () => {
+      try {
+        await api("POST", "/v1/auth/recovery", { email: $("#email").value, code: $("#code").value });
+        location.href = "/devices?add_passkey=1";
+      } catch (e) { say(e.message, "err"); }
+    };
+  },
+  async "/device"() {
+    const me = await api("GET", "/v1/auth/me").catch(() => null);
+    if (!me) { location.href = "/login?next=" + encodeURIComponent(location.pathname + location.search); return; }
+    main.innerHTML = `<h1>Approve a CLI sign-in</h1><p>Enter the code your terminal shows.</p>
+      <input id="code" value="${esc(params.get("code") || "")}" autocomplete="off">
+      <button id="look">Continue</button><div id="ask"></div>`;
+    $("#look").onclick = async () => {
+      try {
+        const code = $("#code").value;
+        const d = await api("POST", "/v1/auth/device/lookup", { user_code: code });
+        $("#ask").innerHTML = `<p>Sign in <strong>${esc(d.device)}</strong> as ${esc(me.user.email)}?</p>
+          <button id="yes">Approve</button> <button id="no">Deny</button>`;
+        $("#yes").onclick = () => decide(code, true);
+        $("#no").onclick = () => decide(code, false);
+      } catch (e) { say(e.message, "err"); }
+    };
+    async function decide(code, approve) {
+      try {
+        await api("POST", "/v1/auth/device/approve", { user_code: code, approve });
+        $("#ask").innerHTML = "";
+        say(approve ? "Approved. Return to your terminal." : "Denied.", approve ? "ok" : "err");
+      } catch (e) { say(e.message, "err"); }
+    }
+  },
+  async "/devices"() {
+    const me = await api("GET", "/v1/auth/me").catch(() => null);
+    if (!me) { location.href = "/login?next=/devices"; return; }
+    const [{ devices }, { passkeys }] = await Promise.all([api("GET", "/v1/devices"), api("GET", "/v1/auth/passkeys")]);
+    main.innerHTML = `<h1>${esc(me.user.email)}</h1>
+      <h2>Devices</h2><ul>${devices.map((d) => `<li>${esc(d.device)} <small>since ${esc(d.created_at.slice(0, 10))}</small>
+        <button data-revoke="${d.id}">Revoke</button></li>`).join("") || "<li>none yet: run <code>{{NAME}} login</code></li>"}</ul>
+      <h2>Passkeys</h2><ul>${passkeys.map((p) => `<li>${esc(p.name)}</li>`).join("")}</ul>
+      <button id="addpk">Add a passkey</button> <button id="out">Sign out</button>`;
+    main.querySelectorAll("[data-revoke]").forEach((b) => (b.onclick = async () => {
+      try { await api("DELETE", "/v1/devices/" + b.dataset.revoke); views["/devices"](); } catch (e) { say(e.message, "err"); }
+    }));
+    $("#addpk").onclick = async () => {
+      try {
+        const b = await api("POST", "/v1/auth/passkeys/begin", {});
+        const cred = await navigator.credentials.create(creationOptions(b.options));
+        await api("POST", "/v1/auth/passkeys/finish", { ceremony: b.ceremony, credential: credJSON(cred) });
+        say("Passkey added.", "ok"); views["/devices"]();
+      } catch (e) { say(e.message, "err"); }
+    };
+    $("#out").onclick = async () => { await api("POST", "/v1/auth/logout", {}).catch(() => {}); location.href = "/login"; };
+  },
+};
+views["/"] = views["/devices"];
+(views[location.pathname] || views["/"])().catch((e) => say(e.message, "err"));
+</script>
+</body>
+</html>

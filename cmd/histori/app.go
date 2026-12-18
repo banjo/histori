@@ -5,8 +5,11 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"os"
 	"path/filepath"
 	"time"
+
+	"golang.org/x/term"
 
 	"github.com/banjo/histori/internal/adapter"
 	"github.com/banjo/histori/internal/adapter/hermes"
@@ -47,11 +50,7 @@ func (a *app) config() (*config.Config, error) {
 	if a.cfg != nil {
 		return a.cfg, nil
 	}
-	path := a.cfgPath
-	if path == "" {
-		path = config.DefaultPath()
-	}
-	cfg, err := config.Load(path)
+	cfg, err := config.Load(a.configPath())
 	if err != nil {
 		return nil, err
 	}
@@ -147,7 +146,25 @@ func (a *app) engine(ctx context.Context) (*ingest.Engine, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &ingest.Engine{Index: idx, Adapters: a.adapters, Redactor: r, Policies: cfg.Policies(), Host: host}, nil
+	return &ingest.Engine{Index: idx, Adapters: a.adapters, Redactor: r, Policies: cfg.Policies(), Host: host,
+		HostTags: cfg.Host.Tags}, nil
+}
+
+// stdinTTY reports whether r is an interactive terminal; tests replace it.
+var stdinTTY = func(r io.Reader) bool {
+	f, ok := r.(*os.File)
+	return ok && term.IsTerminal(int(f.Fd()))
+}
+
+// interactive reports whether the CLI may ask questions on stdin.
+func (a *app) interactive() bool { return stdinTTY(a.stdin) }
+
+// configPath is the config file this invocation reads and writes.
+func (a *app) configPath() string {
+	if a.cfgPath != "" {
+		return a.cfgPath
+	}
+	return config.DefaultPath()
 }
 
 func writeJSON(w io.Writer, v any) error {

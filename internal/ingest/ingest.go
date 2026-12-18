@@ -27,6 +27,8 @@ type Engine struct {
 	// one gets policy.Default.
 	Policies map[string]*policy.Policy
 	Host     adapter.Host
+	// HostTags are stamped on sessions new to the index ([host] tags).
+	HostTags []string
 	Log      *slog.Logger
 }
 
@@ -158,7 +160,7 @@ func (e *Engine) session(ctx context.Context, a adapter.Adapter, src adapter.Sou
 	if rev == "" {
 		rev = ref.Revision
 	}
-	res, err := e.Index.Apply(ctx, index.Change{Session: d.Session, Replace: d.Replace, Messages: d.Messages},
+	res, err := e.Index.Apply(ctx, index.Change{Session: d.Session, Replace: d.Replace, Messages: d.Messages, DefaultTags: e.HostTags},
 		index.Origin{SourceID: src.ID, Revision: rev, Checkpoint: d.Checkpoint, Emit: true})
 	if err != nil && !d.Replace && strings.Contains(err.Error(), "append to unknown session") {
 		// The checkpoint outlived the session row (e.g. forgotten then

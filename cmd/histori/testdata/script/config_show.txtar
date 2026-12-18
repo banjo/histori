@@ -8,6 +8,8 @@ stdout '^\[adapters.opencode\]$'
 stdout '^db = "" # auto: '
 # Effective tool policy: global default plus each adapter's built-in table.
 stdout '^\[tools.default\]$'
+stdout '^\[host\]$'
+stdout '^tags = \[\]$'
 stdout '^index_output = false$'
 stdout '^reasoning = "full"$'
 stdout '^\[adapters.hermes.tools.skill_view\]$'

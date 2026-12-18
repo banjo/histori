@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/banjo/histori/internal/model"
+	"github.com/banjo/histori/internal/record"
 )
 
 func sessionTags(t *testing.T, x *Index, uid string) []string {
@@ -122,4 +123,74 @@ func queryPlan(t *testing.T, x *Index, q string, args ...any) string {
 		out = append(out, detail)
 	}
 	return strings.Join(out, "; ")
+}
+
+// TestEditTagsMetaOnly: tag edits queue one session.meta record per
+// session, without messages; a second edit before the push replaces the
+// pending meta record instead of collapsing into a replay; forgotten
+// sessions stay forgotten.
+func TestEditTagsMetaOnly(t *testing.T) {
+	ctx := context.Background()
+	x := open(t)
+	x.SetIDKey([]byte("k"))
+	var uids []string
+	for i, n := range []string{"e1", "e2", "e3"} {
+		s := sess(n, "cli", "edit "+n)
+		ms := []model.Message{msg(n+"a", model.RoleUser, "hello "+n, 0), msg(n+"b", model.RoleAssistant, "hi", 1)}
+		if _, err := x.Apply(ctx, Change{Session: s, Replace: true, Messages: ms}, Origin{Emit: true}); err != nil {
+			t.Fatal(err)
+		}
+		if i < 2 {
+			uids = append(uids, s.UID)
+		}
+	}
+	gone := sess("e3", "cli", "").UID
+	if err := x.Forget(ctx, gone, true); err != nil {
+		t.Fatal(err)
+	}
+	recs, _ := x.Outbox(ctx, 0, 100)
+	x.AckOutbox(ctx, recs[len(recs)-1].Seq)
+
+	res, err := x.EditTags(ctx, append(uids, gone), []string{"jobb"}, nil, true)
+	if err != nil || res.Changed != 2 || res.Missing != 1 {
+		t.Fatalf("%+v %v", res, err)
+	}
+	res, err = x.EditTags(ctx, uids, []string{"extra"}, []string{"jobb"}, true)
+	if err != nil || res.Changed != 2 {
+		t.Fatalf("%+v %v", res, err)
+	}
+	recs, err = x.Outbox(ctx, 0, 100)
+	if err != nil || len(recs) != 2 {
+		t.Fatalf("%d records %v", len(recs), err)
+	}
+	for _, r := range recs {
+		p, err := record.Decode(r.Payload)
+		if err != nil || p.Kind != record.KindMeta || len(p.Messages) != 0 || p.Session == nil ||
+			!reflect.DeepEqual(p.Session.Tags, []string{"extra"}) || p.Op() != record.OpAppend {
+			t.Fatalf("record %+v %v", p, err)
+		}
+		if p.ContentHash != contentHash(t, x, p.SessionUID) {
+			t.Fatal("meta record hash is not the session's")
+		}
+	}
+	if ok, _ := x.IsForgotten(ctx, gone); !ok {
+		t.Fatal("forgotten session resurrected")
+	}
+	if _, err := x.Session(ctx, gone); err == nil {
+		t.Fatal("forgotten session back in the index")
+	}
+	// Re-applying the same content (re-ingest) keeps the tags and is a no-op.
+	s := sess("e1", "cli", "edit e1")
+	ms := []model.Message{msg("e1a", model.RoleUser, "hello e1", 0), msg("e1b", model.RoleAssistant, "hi", 1)}
+	if r, err := x.Apply(ctx, Change{Session: s, Replace: true, Messages: ms}, Origin{Emit: true}); err != nil || r.Changed {
+		t.Fatalf("re-ingest after tagging: %+v %v", r, err)
+	}
+	// More than MaxTags is refused per session.
+	var many []string
+	for i := range model.MaxTags {
+		many = append(many, "t"+strings.Repeat("x", i))
+	}
+	if res, _ := x.EditTags(ctx, uids[:1], many, nil, true); res.Full != 1 || res.Changed != 0 {
+		t.Fatalf("over the limit: %+v", res)
+	}
 }

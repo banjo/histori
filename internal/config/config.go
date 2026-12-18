@@ -18,6 +18,7 @@ import (
 
 	"github.com/banjo/histori/internal/adapter"
 	"github.com/banjo/histori/internal/brand"
+	"github.com/banjo/histori/internal/model"
 	"github.com/banjo/histori/internal/policy"
 )
 
@@ -27,6 +28,13 @@ const DefaultClipBytes = policy.DefaultClip
 // Server is the [server] section.
 type Server struct {
 	URL string `toml:"url"`
+}
+
+// Host is the [host] section: this machine's settings.
+type Host struct {
+	// Tags are stamped on every session this machine ingests for the first
+	// time (normalized on load).
+	Tags []string `toml:"tags"`
 }
 
 // Config is the parsed config file.
@@ -39,6 +47,7 @@ type Config struct {
 	RedactPatterns []string `toml:"redact_patterns"`
 	ClipBytes      int      `toml:"clip_bytes"`
 	Server         Server   `toml:"server"`
+	Host           Host     `toml:"host"`
 	// Tools holds [tools.default], the policy fallback for every adapter.
 	Tools map[string]policy.Tool `toml:"tools"`
 
@@ -105,6 +114,11 @@ func Load(path string) (*Config, error) {
 		}
 		return nil, fmt.Errorf("%s: unknown key %q", path, k.String())
 	}
+	tags, err := model.NormalizeTags(c.Host.Tags)
+	if err != nil {
+		return nil, fmt.Errorf("%s: [host] tags: %w", path, err)
+	}
+	c.Host.Tags = tags
 	for name := range c.Tools {
 		if name != "default" {
 			return nil, fmt.Errorf("%s: [tools.%s]: only [tools.default] is global; put tool entries under [adapters.<name>.tools]", path, name)
@@ -236,6 +250,7 @@ func (c *Config) Describe(adapters []adapter.Adapter) string {
 	fmt.Fprintf(&b, "clip_bytes = %d\n", c.ClipBytes)
 	fmt.Fprintf(&b, "redact_patterns = %s\n", TOMLStrings(c.RedactPatterns))
 	fmt.Fprintf(&b, "\n[server]\nurl = %q\n", c.ServerURL())
+	fmt.Fprintf(&b, "\n[host]\ntags = %s\n", TOMLStrings(c.Host.Tags))
 	def := c.Policy("")
 	fmt.Fprintf(&b, "\n# Tool policy fallback; per-adapter [adapters.<name>.tools.<glob>] entries override it.\n")
 	fmt.Fprintf(&b, "[tools.default]\n")

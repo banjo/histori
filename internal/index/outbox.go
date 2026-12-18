@@ -190,7 +190,9 @@ func staleSessions(ctx context.Context, tx *sql.Tx, rows []queued) ([]string, er
 	seen := map[string]bool{}
 	var out []string
 	for _, q := range rows {
-		if q.kind == record.KindForget || seen[q.sessionUID] {
+		// A meta record carries only the session's current metadata, which is
+		// rebuilt at push time whatever its queued hash: it is never stale.
+		if q.kind == record.KindForget || q.kind == record.KindMeta || seen[q.sessionUID] {
 			continue
 		}
 		h, ok := cur[q.sessionUID]
@@ -233,7 +235,7 @@ func (x *Index) collapse(ctx context.Context, tx *sql.Tx, uid string) error {
 type loaded struct {
 	s      model.Session
 	msgs   []model.Message
-	byOrd  map[int]int
+	byOrd  map[int]int // nil until messages are loaded
 	chunks [][]model.Message
 }
 
@@ -244,19 +246,28 @@ type builder struct {
 	cache map[string]*loaded
 }
 
-func (b *builder) load(ctx context.Context, uid string) (*loaded, error) {
-	if l := b.cache[uid]; l != nil {
-		return l, nil
+// load reads a session's metadata, and its messages if withMsgs (a meta
+// record needs none).
+func (b *builder) load(ctx context.Context, uid string, withMsgs bool) (*loaded, error) {
+	l := b.cache[uid]
+	if l == nil {
+		si, err := scanSession(b.tx.QueryRowContext(ctx, `SELECT `+sessionCols+` FROM sessions WHERE uid = ?`, uid))
+		if err != nil {
+			return nil, fmt.Errorf("index: outbox session %s: %w", uid, err)
+		}
+		l = &loaded{s: si.Session}
+		b.cache[uid] = l
 	}
-	s, msgs, err := b.x.load(ctx, b.tx, uid)
-	if err != nil {
-		return nil, fmt.Errorf("index: outbox session %s: %w", uid, err)
+	if withMsgs && l.byOrd == nil {
+		msgs, err := queryMessages(ctx, b.tx, `WHERE session_uid = ? ORDER BY ord`, uid)
+		if err != nil {
+			return nil, fmt.Errorf("index: outbox session %s: %w", uid, err)
+		}
+		l.msgs, l.byOrd = msgs, make(map[int]int, len(msgs))
+		for i, m := range msgs {
+			l.byOrd[m.Ord] = i
+		}
 	}
-	l := &loaded{s: s, msgs: msgs, byOrd: make(map[int]int, len(msgs))}
-	for i, m := range msgs {
-		l.byOrd[m.Ord] = i
-	}
-	b.cache[uid] = l
 	return l, nil
 }
 
@@ -265,7 +276,7 @@ func (b *builder) payload(ctx context.Context, q queued) (record.Payload, error)
 	if q.kind == record.KindForget {
 		return p, nil
 	}
-	l, err := b.load(ctx, q.sessionUID)
+	l, err := b.load(ctx, q.sessionUID, q.kind != record.KindMeta)
 	if err != nil {
 		return p, err
 	}

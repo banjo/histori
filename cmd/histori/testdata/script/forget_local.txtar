@@ -1,0 +1,13 @@
+# forget works without sync and survives re-ingest.
+mkhermes hermes
+env HERMES_HOME=$WORK/hermes
+exec histori ingest --only hermes
+exec histori show 20261218_100500_tele0001
+stdout 'Telegram budget chat'
+exec histori forget 20261218_100500_tele0001 --yes
+stdout '^forgot hermes/'
+! exec histori show 20261218_100500_tele0001
+exec histori ingest --only hermes
+! exec histori show 20261218_100500_tele0001
+exec histori search budget
+! stdout 'Telegram budget chat'

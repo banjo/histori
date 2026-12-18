@@ -229,3 +229,64 @@ func waitFor(t *testing.T, b *syncBuffer, s string) {
 	}
 	t.Fatalf("no %q in:\n%s", s, b.String())
 }
+
+// TestForgetPropagates: forgetting on one machine removes the session on
+// the server and on the others, and re-ingest on the source host does
+// not bring it back.
+func TestForgetPropagates(t *testing.T) {
+	s := newTestServer(t)
+	a, b := newMachine(t, "hermesbox"), newMachine(t, "laptop")
+	a.withHermes()
+	pair(t, s, a, b)
+	a.must("sync")
+	b.must("sync")
+	const native = "20261218_100500_tele0001"
+	if out := b.must("show", native); !strings.Contains(out, "Telegram budget chat") {
+		t.Fatalf("b before forget: %s", out)
+	}
+	if _, errOut, code := b.run("n\n", "forget", native); code == 0 || !strings.Contains(errOut, "on every machine?") {
+		t.Fatalf("declined forget: %d %s", code, errOut)
+	}
+	if out := b.must("forget", native, "--yes"); !strings.Contains(out, "forgot ") {
+		t.Fatalf("forget: %s", out)
+	}
+	if _, _, code := b.run("", "show", native); code == 0 {
+		t.Fatal("b still shows the forgotten session")
+	}
+	// The server dropped everything of that session but the tombstone.
+	var n int
+	if err := s.srv.Store().DB().QueryRow(`SELECT count(*) FROM records WHERE op = 'forget'`).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("tombstones: %d %v", n, err)
+	}
+
+	out := a.must("sync")
+	if !strings.Contains(out, "1 applied") {
+		t.Fatalf("a sync after forget: %s", out)
+	}
+	if _, _, code := a.run("", "show", native); code == 0 {
+		t.Fatal("a still shows the forgotten session")
+	}
+	// Re-ingesting the untouched Hermes db does not resurrect it, here or
+	// anywhere.
+	a.must("ingest")
+	a.must("sync")
+	if out := a.must("search", "budget"); strings.Contains(out, "Telegram budget chat") {
+		t.Fatalf("resurrected on a: %s", out)
+	}
+	b.must("sync")
+	if _, _, code := b.run("", "show", native); code == 0 {
+		t.Fatal("resurrected on b")
+	}
+	// A machine that joins later never sees it.
+	c := newMachine(t, "desktop")
+	c.login(s, "anton@example.com")
+	code := regexp.MustCompile(`setup --code (\S+)`).FindStringSubmatch(a.must("device", "add", "--no-qr"))[1]
+	c.must("setup", "--code", code)
+	c.must("sync")
+	if _, _, code := c.run("", "show", native); code == 0 {
+		t.Fatal("c sees the forgotten session")
+	}
+	if out := c.must("list", "--platform", "discord"); out == "" {
+		t.Fatal("c got nothing at all")
+	}
+}

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"io"
@@ -27,6 +28,8 @@ type app struct {
 	adapters []adapter.Adapter
 	host     *adapter.Host
 	idx      *index.Index
+
+	lines *bufio.Reader
 
 	// sleep waits between device-code polls; tests make it instant.
 	sleep func(context.Context, time.Duration) error

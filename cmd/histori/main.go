@@ -58,6 +58,6 @@ func newRoot(a *app) *cobra.Command {
 		},
 	})
 	root.AddCommand(ingestCmd(a), watchCmd(a), listCmd(a), searchCmd(a), showCmd(a), mcpCmd(a), configCmd(a), serveCmd(a),
-		loginCmd(a), logoutCmd(a), devicesCmd(a))
+		loginCmd(a), logoutCmd(a), devicesCmd(a), setupCmd(a), deviceCmd(a))
 	return root
 }

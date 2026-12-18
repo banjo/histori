@@ -8,6 +8,8 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -102,12 +104,67 @@ func newMachine(t *testing.T, name string) *machine {
 // exit code.
 func (m *machine) run(stdin string, args ...string) (string, string, int) {
 	m.t.Helper()
+	var out, errOut bytes.Buffer
+	code := m.runIO(strings.NewReader(stdin), &out, &errOut, args...)
+	return out.String(), errOut.String(), code
+}
+
+func (m *machine) runIO(stdin io.Reader, out, errOut io.Writer, args ...string) int {
+	m.t.Helper()
 	for k, v := range m.env {
 		m.t.Setenv(k, v)
 	}
-	var out, errOut bytes.Buffer
-	code := run(args, strings.NewReader(stdin), &out, &errOut)
-	return out.String(), errOut.String(), code
+	return run(args, stdin, out, errOut)
+}
+
+// prompter answers "type word #N" prompts from the recovery key printed
+// on stdout, like a user copying it.
+type prompter struct {
+	out   *bytes.Buffer
+	in    *io.PipeWriter
+	err   bytes.Buffer
+	wrong bool
+}
+
+var wordPrompt = regexp.MustCompile(`type word #(\d+): $`)
+var mnemonicWord = regexp.MustCompile(`\s*(\d+)\. ([a-z]+)`)
+
+func (p *prompter) Write(b []byte) (int, error) {
+	p.err.Write(b)
+	if mm := wordPrompt.FindSubmatch(b); mm != nil {
+		n, _ := strconv.Atoi(string(mm[1]))
+		word := ""
+		for _, w := range mnemonicWord.FindAllStringSubmatch(p.out.String(), -1) {
+			if w[1] == strconv.Itoa(n) {
+				word = w[2]
+			}
+		}
+		if p.wrong {
+			word = "wrong"
+		}
+		go func() { _, _ = io.WriteString(p.in, word+"\n") }()
+	}
+	return len(b), nil
+}
+
+// words returns the 24-word recovery key printed by setup.
+func words(out string) string {
+	var ws []string
+	for _, w := range mnemonicWord.FindAllStringSubmatch(out, -1) {
+		ws = append(ws, w[2])
+	}
+	return strings.Join(ws, " ")
+}
+
+// setup runs the first-machine `histori setup` and returns its stdout.
+func (m *machine) setup(wrong bool) (string, string, int) {
+	m.t.Helper()
+	pr, pw := io.Pipe()
+	defer pw.Close()
+	var out bytes.Buffer
+	p := &prompter{out: &out, in: pw, wrong: wrong}
+	code := m.runIO(pr, &out, p, "setup")
+	return out.String(), p.err.String(), code
 }
 
 // must runs the CLI and fails the test on a non-zero exit.
@@ -148,4 +205,68 @@ func TestLoginDevicesLogout(t *testing.T) {
 	if _, errOut, code := a.run("", "devices"); code == 0 || !strings.Contains(errOut, "not signed in") {
 		t.Fatalf("devices after logout: %d %s", code, errOut)
 	}
+}
+
+func TestSetupRecoveryAndPairing(t *testing.T) {
+	s := newTestServer(t)
+	a, b, c := newMachine(t, "laptop"), newMachine(t, "desktop"), newMachine(t, "server")
+	for _, m := range []*machine{a, b, c} {
+		m.login(s, "anton@example.com")
+	}
+	if _, errOut, code := b.run("", "setup", "--recovery"); code == 0 || !strings.Contains(errOut, "no key yet") {
+		t.Fatalf("recovery before setup: %d %s", code, errOut)
+	}
+	if out, _, code := a.setup(true); code == 0 {
+		t.Fatalf("setup with a wrong confirmation word succeeded: %s", out)
+	}
+	out, errOut, code := a.setup(false)
+	if code != 0 || !strings.Contains(out, "end-to-end encryption is set up (key version 1)") {
+		t.Fatalf("setup: %d %s %s", code, out, errOut)
+	}
+	mnemonic := words(out)
+	if len(strings.Fields(mnemonic)) != 24 {
+		t.Fatalf("recovery key: %q", mnemonic)
+	}
+	if _, errOut, code := a.run("", "setup"); code == 0 || !strings.Contains(errOut, "already set up") {
+		t.Fatalf("setup twice: %d %s", code, errOut)
+	}
+	if _, errOut, code := b.run("", "setup"); code == 0 || !strings.Contains(errOut, "setup --code") {
+		t.Fatalf("second machine plain setup: %d %s", code, errOut)
+	}
+
+	// A wrong (but well-formed) recovery key is refused.
+	other := "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon " +
+		"abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art"
+	if _, errOut, code := b.run(other+"\n", "setup", "--recovery"); code == 0 || !strings.Contains(errOut, "key does not match account") {
+		t.Fatalf("wrong recovery key: %d %s", code, errOut)
+	}
+	if out, errOut, code := b.run(strings.ToUpper(mnemonic)+"\n", "setup", "--recovery"); code != 0 {
+		t.Fatalf("recovery: %d %s %s", code, out, errOut)
+	}
+
+	// Pairing: a one-time code from a set-up machine.
+	if _, errOut, code := c.run("", "device", "add"); code == 0 || !strings.Contains(errOut, "no account key") {
+		t.Fatalf("device add without a key: %d %s", code, errOut)
+	}
+	out = a.must("device", "add", "--no-qr")
+	m := regexp.MustCompile(`setup --code (\S+)`).FindStringSubmatch(out)
+	if m == nil {
+		t.Fatalf("device add: %s", out)
+	}
+	if _, errOut, code := c.run("", "setup", "--code", "AAAA-AAAA-AAAA-AAAA-AAAA-AAAA-AA"); code == 0 || !strings.Contains(errOut, "no pairing offer") {
+		t.Fatalf("wrong code: %d %s", code, errOut)
+	}
+	c.must("setup", "--code", m[1])
+	if _, errOut, code := newMachineLoggedIn(t, s, "extra").run("", "setup", "--code", m[1]); code == 0 || !strings.Contains(errOut, "no pairing offer") {
+		t.Fatalf("code reused: %d %s", code, errOut)
+	}
+	if out := a.must("device", "add"); !strings.Contains(out, "▄") && !strings.Contains(out, "▀") && !strings.Contains(out, "█") {
+		t.Fatalf("no QR code: %s", out)
+	}
+}
+
+func newMachineLoggedIn(t *testing.T, s *testServer, name string) *machine {
+	m := newMachine(t, name)
+	m.login(s, "anton@example.com")
+	return m
 }

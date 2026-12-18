@@ -76,7 +76,7 @@ func TestMigrateV1Index(t *testing.T) {
 	queries := []string{"kubectl", "goteborg", "pods", "helm", "zanzibar", "xylophone", "cluster", "terminal", "bash"}
 	before := map[string][]Hit{}
 	for _, q := range queries {
-		hits, err := x.Search(ctx, q, Filter{})
+		hits, err := oldSearch(t, x, q)
 		if err != nil || len(hits) == 0 {
 			t.Fatalf("v1 search %q: %v %v", q, hits, err)
 		}
@@ -97,7 +97,7 @@ func TestMigrateV1Index(t *testing.T) {
 		t.Fatalf("fts integrity: %v", err)
 	}
 	for _, q := range queries {
-		hits, err := x.Search(ctx, q, Filter{})
+		hits, err := oldSearch(t, x, q)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -301,4 +301,20 @@ func seedLegacy(t *testing.T, old *Index, changes ...Change) {
 			t.Fatalf("copy %s: %v", table, err)
 		}
 	}
+}
+
+// oldSearch runs today's Search on an index at a schema before tags
+// (version < 5): the tags column it reads is added for the query and
+// dropped again, so the later migration sees the old schema.
+func oldSearch(t *testing.T, x *Index, q string) ([]Hit, error) {
+	t.Helper()
+	if _, err := x.db.Exec(`ALTER TABLE sessions ADD COLUMN tags TEXT NOT NULL DEFAULT ''`); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if _, err := x.db.Exec(`ALTER TABLE sessions DROP COLUMN tags`); err != nil {
+			t.Fatal(err)
+		}
+	}()
+	return x.Search(context.Background(), q, Filter{})
 }

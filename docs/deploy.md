@@ -69,8 +69,7 @@ Also: `histori serve user list`, `histori serve invite create [--email]
 
 ## Checklist: histori.banjoanton.com on Coolify
 
-This is the exact sequence for the hosted server. **Nothing here has been
-run yet**: these are the human steps. Values marked `<…>` come from the
+This is the exact sequence for the hosted server. **Run for real on 2026-12-18** (app `histori`, uuid `xqix9kye4wyeywdugu6qohe0`, project `histori`, anton-server). Values marked `<…>` come from the
 existing Nota app, which has the same shape (same server, project, GitHub
 app and build server).
 
@@ -145,10 +144,7 @@ curl -fsS -X POST "$COOLIFY_URL/api/v1/applications/private-github-app" \
 
 ### 4. Persistent storage
 
-In the Coolify UI: histori → **Persistent Storage** → **+ Add** → Volume
-mount, name `histori-data`, destination path **`/data`**. (The API has
-no documented storage endpoint as of this writing; the UI is the reliable
-way.) Without it, every redeploy starts with an empty database.
+`coolify app storage create <histori-app-uuid> --type persistent --mount-path /data --name histori-data` (this works with the CLI; the UI does the same). Without it, every redeploy starts with an empty database.
 
 ### 5. Environment variables
 
@@ -171,7 +167,7 @@ secret.)
 ### 6. Deploy
 
 ```sh
-coolify deploy uuid <histori-app-uuid>      # first deploy; later: push build/v1
+curl -fsS -X POST "$COOLIFY_URL/api/v1/applications/<histori-app-uuid>/start" -H "Authorization: Bearer $COOLIFY_TOKEN"   # first deploy (returns deployment_uuid); later: push build/v1
 ```
 
 In the deploy log, check for `Found a suitable build server
@@ -189,8 +185,7 @@ curl -fsS https://histori.banjoanton.com/v1/auth/config -H 'Histori-Protocol: 1'
 
 ### 7. Your account
 
-Open a terminal in the container (Coolify UI → histori → **Terminal**, or
-`coolify app exec` if your CLI has it) and run:
+Run it in the container: Coolify UI → histori → **Terminal**, or over Tailscale `ssh root@coolify-server` and `docker exec $(docker ps --format "{{.Names}}" | grep <histori-app-uuid>) histori serve user add ...`:
 
 ```sh
 histori serve user add anton.odman@gmail.com

@@ -241,3 +241,31 @@ func TestSessionTagsCLI(t *testing.T) {
 		t.Fatalf("search --tag nosuchtag: %q %q", out, errOut)
 	}
 }
+
+// TestTagsSyncCLI: host tags applied on one machine reach the other; a
+// tag added there to the first machine's session comes back; the server
+// never sees a tag.
+func TestTagsSyncCLI(t *testing.T) {
+	s := newTestServer(t)
+	a, b := newMachine(t, "hermesbox"), newMachine(t, "laptop")
+	a.withHermes()
+	a.must("ingest")
+	pair(t, s, a, b)
+	a.must("sync")
+	b.must("sync")
+	n := len(a.list())
+
+	const tagCanary = "jobb-canary7f3a"
+	a.must("host", "tag", "add", tagCanary, "--apply-existing") // pushes right away
+	b.must("sync", "--no-ingest")
+	if got := b.list("--tag", tagCanary); len(got) != n {
+		t.Fatalf("b sees %d of %d tagged sessions", len(got), n)
+	}
+	uid := a.list()[0].UID
+	b.must("tag", "add", uid, "from-laptop")
+	a.must("sync")
+	if got := a.list("--tag", "from-laptop"); len(got) != 1 || got[0].UID != uid {
+		t.Fatalf("a: %+v", got)
+	}
+	assertNoPlaintext(t, s, a, tagCanary, "from-laptop")
+}

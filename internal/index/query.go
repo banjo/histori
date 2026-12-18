@@ -297,6 +297,7 @@ type Hit struct {
 	Role       model.Role `json:"role,omitempty"`
 	Snippet    string     `json:"snippet"`
 	Rank       float64    `json:"rank"`
+	Tags       []string   `json:"tags"`
 }
 
 // MatchQuery turns free text into a safe FTS5 query: each whitespace
@@ -330,7 +331,7 @@ func (x *Index) Search(ctx context.Context, q string, f Filter) ([]Hit, error) {
 	where, args := f.where("s")
 	all := append([]any{match}, args...)
 	all = append(all, limit*8)
-	rows, err := x.db.QueryContext(ctx, `SELECT m.session_uid, s.title, s.platform, s.harness, s.host_name, m.time,
+	rows, err := x.db.QueryContext(ctx, `SELECT m.session_uid, s.title, s.platform, s.harness, s.host_name, s.tags, m.time,
 		m.uid, m.ord, m.role, snippet(messages_fts, -1, '[', ']', '…', 16), bm25(messages_fts) AS rank
 		FROM messages_fts JOIN messages m ON m.id = messages_fts.rowid JOIN sessions s ON s.uid = m.session_uid
 		WHERE messages_fts MATCH ? AND `+where+` ORDER BY rank LIMIT ?`, all...)
@@ -343,7 +344,7 @@ func (x *Index) Search(ctx context.Context, q string, f Filter) ([]Hit, error) {
 	}
 	targs := append([]any{match}, args...)
 	targs = append(targs, limit)
-	rows, err = x.db.QueryContext(ctx, `SELECT s.uid, s.title, s.platform, s.harness, s.host_name, s.last_at,
+	rows, err = x.db.QueryContext(ctx, `SELECT s.uid, s.title, s.platform, s.harness, s.host_name, s.tags, s.last_at,
 		snippet(sessions_fts, 0, '[', ']', '…', 16), bm25(sessions_fts) AS rank
 		FROM sessions_fts JOIN sessions s ON s.id = sessions_fts.rowid
 		WHERE sessions_fts MATCH ? AND `+where+` ORDER BY rank LIMIT ?`, targs...)
@@ -387,14 +388,19 @@ func scanHits(rows *sql.Rows, withMsg bool) ([]Hit, error) {
 	for rows.Next() {
 		var h Hit
 		var t int64
+		var tags string
 		var err error
 		if withMsg {
-			err = rows.Scan(&h.SessionUID, &h.Title, &h.Platform, &h.Harness, &h.Host, &t, &h.MessageUID, &h.Ord, &h.Role, &h.Snippet, &h.Rank)
+			err = rows.Scan(&h.SessionUID, &h.Title, &h.Platform, &h.Harness, &h.Host, &tags, &t, &h.MessageUID, &h.Ord, &h.Role, &h.Snippet, &h.Rank)
 		} else {
-			err = rows.Scan(&h.SessionUID, &h.Title, &h.Platform, &h.Harness, &h.Host, &t, &h.Snippet, &h.Rank)
+			err = rows.Scan(&h.SessionUID, &h.Title, &h.Platform, &h.Harness, &h.Host, &tags, &t, &h.Snippet, &h.Rank)
 		}
 		if err != nil {
 			return nil, err
+		}
+		h.Tags = splitTags(tags)
+		if h.Tags == nil {
+			h.Tags = []string{}
 		}
 		h.Time = fromUS(t)
 		out = append(out, h)

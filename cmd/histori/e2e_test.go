@@ -118,7 +118,7 @@ func TestTwoDeviceE2E(t *testing.T) {
 
 // assertNoPlaintext greps every server file for the canary, a session
 // title and the account key: the server must only hold ciphertext.
-func assertNoPlaintext(t *testing.T, s *testServer, a *machine) {
+func assertNoPlaintext(t *testing.T, s *testServer, a *machine, extra ...string) {
 	t.Helper()
 	for k, v := range a.env {
 		t.Setenv(k, v)
@@ -129,6 +129,9 @@ func assertNoPlaintext(t *testing.T, s *testServer, a *machine) {
 	}
 	markers := [][]byte{[]byte(canary), []byte("Installera atuin"), []byte("zebras"), []byte("20261218_100000_disc0001"),
 		key.Key, []byte(hex.EncodeToString(key.Key))}
+	for _, e := range extra {
+		markers = append(markers, []byte(e))
+	}
 	// Checkpoint so the WAL is folded in too; scan both anyway.
 	if _, err := s.srv.Store().DB().ExecContext(context.Background(), "PRAGMA wal_checkpoint(TRUNCATE)"); err != nil {
 		t.Fatal(err)

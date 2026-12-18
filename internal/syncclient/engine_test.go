@@ -5,6 +5,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -111,15 +112,23 @@ func TestServerHasNoPlaintext(t *testing.T) {
 	srv, a, b := engines(t)
 	ctx := context.Background()
 	const canary = "CANARY-syncclient-1b9e"
+	const tagCanary = "tagcanary-1b9e"
 	c := session("host-a", "secret-session", "Title "+canary, "body "+canary)
+	c.DefaultTags = []string{"hosttag-1b9e"}
 	if _, err := a.Index.Apply(ctx, c, index.Origin{Emit: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Index.EditTags(ctx, []string{c.Session.UID}, []string{tagCanary}, nil, true); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := a.Sync(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if st, err := b.Sync(ctx); err != nil || st.Applied != 1 {
+	if st, err := b.Sync(ctx); err != nil || st.Applied != 1 { // the tag edit folded into the unpushed replace
 		t.Fatalf("b: %+v %v", st, err)
+	}
+	if got, _ := b.Index.Session(ctx, c.Session.UID); !slices.Equal(got.Tags, []string{"hosttag-1b9e", tagCanary}) {
+		t.Fatalf("b tags %v", got.Tags)
 	}
 	if _, err := srv.Store().DB().Exec("PRAGMA wal_checkpoint(TRUNCATE)"); err != nil {
 		t.Fatal(err)
@@ -132,7 +141,7 @@ func TestServerHasNoPlaintext(t *testing.T) {
 			t.Fatal(err)
 		}
 		scanned += len(raw)
-		for _, m := range []string{canary, "secret-session", c.Session.UID} {
+		for _, m := range []string{canary, "secret-session", c.Session.UID, tagCanary, "hosttag-1b9e"} {
 			if bytes.Contains(raw, []byte(m)) {
 				t.Fatalf("%s contains %q", filepath.Base(f), m)
 			}
@@ -315,5 +324,103 @@ func TestMixedCodecPull(t *testing.T) {
 		if err != nil || len(hits) != 1 || hits[0].Title != title {
 			t.Fatalf("%s: %+v %v", q, hits, err)
 		}
+	}
+}
+
+// TestTagsLastWriterWins: two devices edit the same session's tags before
+// either pulls the other's edit. Both end with the later edit (the whole
+// set: last writer wins, no merge); edits travel as session.meta records
+// without messages; the owner's next ingest keeps the winning tags.
+func TestTagsLastWriterWins(t *testing.T) {
+	_, a, b := engines(t)
+	ctx := context.Background()
+	c := session("host-a", "lww", "Tagged", "one", "two")
+	c.DefaultTags = []string{"jobb"}
+	if _, err := a.Index.Apply(ctx, c, index.Origin{Emit: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	uid := c.Session.UID
+	tags := func(e *Engine) []string {
+		s, err := e.Index.Session(ctx, uid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s.Tags
+	}
+	if !slices.Equal(tags(b), []string{"jobb"}) {
+		t.Fatalf("b got %v", tags(b))
+	}
+
+	// a edits first, b later; neither has seen the other's edit.
+	if _, err := a.Index.EditTags(ctx, []string{uid}, []string{"from-a"}, nil, true); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(2 * time.Millisecond)
+	if _, err := b.Index.EditTags(ctx, []string{uid}, []string{"from-b"}, []string{"jobb"}, true); err != nil {
+		t.Fatal(err)
+	}
+	recs, _ := b.Index.Outbox(ctx, 0, 10)
+	if len(recs) != 1 || recs[0].Kind != record.KindMeta {
+		t.Fatalf("b outbox %+v", recs)
+	}
+	if p, _ := record.Decode(recs[0].Payload); len(p.Messages) != 0 {
+		t.Fatal("tag edit carries messages")
+	}
+	for _, e := range []*Engine{a, b, a} {
+		if _, err := e.Sync(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := []string{"from-b"}
+	if !slices.Equal(tags(a), want) || !slices.Equal(tags(b), want) {
+		t.Fatalf("a %v, b %v, want %v on both", tags(a), tags(b), want)
+	}
+
+	// The owner appends a message: its record carries the winning tags,
+	// and b keeps them.
+	c2 := session("host-a", "lww", "Tagged", "one", "two", "three")
+	c2.Replace = false
+	c2.Messages = c2.Messages[2:]
+	if _, err := a.Index.Apply(ctx, c2, index.Origin{Emit: true}); err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range []*Engine{a, b} {
+		if _, err := e.Sync(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !slices.Equal(tags(a), want) || !slices.Equal(tags(b), want) {
+		t.Fatalf("after append: a %v, b %v", tags(a), tags(b))
+	}
+	if sa, _ := a.Index.Session(ctx, uid); sa.MessageCount != 3 {
+		t.Fatalf("a messages %d", sa.MessageCount)
+	}
+	if sb, _ := b.Index.Session(ctx, uid); sb.MessageCount != 3 {
+		t.Fatalf("b messages %d", sb.MessageCount)
+	}
+	// A record from an older version (no tags at all) loses to any edit.
+	old := session("host-a", "lww", "Tagged", "one", "two", "three")
+	if _, err := b.Index.ApplyRemote(ctx, record.Payload{Kind: record.KindMeta, SessionUID: uid, Session: &old.Session}); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(tags(b), want) {
+		t.Fatalf("untagged old record cleared tags: %v", tags(b))
+	}
+	// Forgotten sessions stay forgotten: a late meta record is ignored.
+	if err := b.Index.Forget(ctx, uid, false); err != nil {
+		t.Fatal(err)
+	}
+	s, _ := a.Index.Session(ctx, uid)
+	if _, err := b.Index.ApplyRemote(ctx, record.Payload{Kind: record.KindMeta, SessionUID: uid, Session: &s.Session}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.Index.Session(ctx, uid); err == nil {
+		t.Fatal("meta record resurrected a forgotten session")
 	}
 }

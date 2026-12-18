@@ -5,6 +5,7 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -17,7 +18,8 @@ import (
 // Instructions is sent to clients at initialize.
 const Instructions = brand.Name + " indexes the user's past AI agent sessions: opencode, and Hermes Agent " +
 	"chats from Discord, Telegram, Slack and the CLI, across their machines. Use threads_search to find a past " +
-	"conversation by topic, threads_list to browse recent ones (filter by platform, harness or host), and " +
+	"conversation by topic, threads_list to browse recent ones (filter by platform, harness, host or the user's tags, e.g. a machine " +
+	"tag like \"jobb\"), and " +
 	"threads_read to read a transcript by uid, paging with offset/limit."
 
 // MaxReadBytes caps one threads_read response.
@@ -25,16 +27,23 @@ const MaxReadBytes = 200 << 10
 
 // Filter is the shared filter input.
 type Filter struct {
-	Harness  string `json:"harness,omitempty" jsonschema:"only this harness: hermes or opencode"`
-	Platform string `json:"platform,omitempty" jsonschema:"only this platform: discord, telegram, slack, cli, oneshot, cron"`
-	Host     string `json:"host,omitempty" jsonschema:"only this host (name or id)"`
-	Since    string `json:"since,omitempty" jsonschema:"only activity since, e.g. 7d, 12h or 2026-12-01"`
-	Limit    int    `json:"limit,omitempty" jsonschema:"maximum results"`
-	All      bool   `json:"all,omitempty" jsonschema:"include cron sessions"`
+	Harness  string   `json:"harness,omitempty" jsonschema:"only this harness: hermes or opencode"`
+	Platform string   `json:"platform,omitempty" jsonschema:"only this platform: discord, telegram, slack, cli, oneshot, cron"`
+	Host     string   `json:"host,omitempty" jsonschema:"only this host (name or id)"`
+	Since    string   `json:"since,omitempty" jsonschema:"only activity since, e.g. 7d, 12h or 2026-12-01"`
+	Limit    int      `json:"limit,omitempty" jsonschema:"maximum results"`
+	All      bool     `json:"all,omitempty" jsonschema:"include cron sessions"`
+	Tags     []string `json:"tags,omitempty" jsonschema:"only sessions carrying all of these tags"`
+	AnyTags  []string `json:"any_tags,omitempty" jsonschema:"only sessions carrying at least one of these tags"`
+	NotTags  []string `json:"not_tags,omitempty" jsonschema:"skip sessions carrying any of these tags"`
 }
 
 func (f Filter) toIndex(now time.Time) (index.Filter, error) {
-	out := index.Filter{Harness: f.Harness, Platform: f.Platform, Host: f.Host, Limit: f.Limit, All: f.All}
+	out := index.Filter{Harness: f.Harness, Platform: f.Platform, Host: f.Host, Limit: f.Limit, All: f.All,
+		Tags: slices.Clone(f.Tags), AnyTags: slices.Clone(f.AnyTags), NotTags: slices.Clone(f.NotTags)}
+	if err := out.NormalizeTags(); err != nil {
+		return out, err
+	}
 	if f.Since != "" {
 		t, err := index.ParseSince(f.Since, now)
 		if err != nil {

@@ -161,3 +161,56 @@ func TestReadUnknown(t *testing.T) {
 		t.Fatalf("res=%+v err=%v", res, err)
 	}
 }
+
+// TestTagFilters: threads_list and threads_search take tags (all of),
+// any_tags and not_tags, and return each session's tags.
+func TestTagFilters(t *testing.T) {
+	idx := seed(t)
+	ctx := context.Background()
+	disc, _ := idx.Resolve(ctx, "20261218_164033_fb55f6c9")
+	tg, _ := idx.Resolve(ctx, "tg1")
+	idx.EditTags(ctx, []string{disc}, []string{"jobb", "design"}, nil, false)
+	idx.EditTags(ctx, []string{tg}, []string{"hemma"}, nil, false)
+	cs := connect(t, idx)
+	uids := func(args map[string]any) (string, string) {
+		var list ListOut
+		call(t, cs, "threads_list", args, &list)
+		var l []string
+		for _, s := range list.Sessions {
+			l = append(l, s.UID)
+			if s.UID == disc && !slices.Equal(s.Tags, []string{"design", "jobb"}) {
+				t.Fatalf("list tags %v", s.Tags)
+			}
+		}
+		args["query"] = "delegation"
+		var hits SearchOut
+		call(t, cs, "threads_search", args, &hits)
+		var h []string
+		for _, x := range hits.Hits {
+			h = append(h, x.SessionUID)
+			if x.Tags == nil {
+				t.Fatal("hit without tags")
+			}
+			if x.SessionUID == tg && !slices.Equal(x.Tags, []string{"hemma"}) {
+				t.Fatalf("hit tags %v", x.Tags)
+			}
+		}
+		slices.Sort(l)
+		slices.Sort(h)
+		return strings.Join(l, " "), strings.Join(h, " ")
+	}
+	if l, h := uids(map[string]any{"tags": []string{"Jobb", "design"}}); l != disc || h != disc {
+		t.Fatalf("tags: %q %q", l, h)
+	}
+	both := strings.Join(slices.Sorted(slices.Values([]string{disc, tg})), " ")
+	if l, h := uids(map[string]any{"any_tags": []string{"jobb", "hemma"}}); l != both || h != both {
+		t.Fatalf("any_tags: %q %q", l, h)
+	}
+	if l, h := uids(map[string]any{"not_tags": []string{"jobb"}}); strings.Contains(l, disc) || h != tg {
+		t.Fatalf("not_tags: %q %q", l, h)
+	}
+	res, err := cs.CallTool(ctx, &sdk.CallToolParams{Name: "threads_list", Arguments: map[string]any{"tags": []string{"bad tag"}}})
+	if err != nil || !res.IsError {
+		t.Fatalf("invalid tag: %+v %v", res, err)
+	}
+}

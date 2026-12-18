@@ -6,6 +6,13 @@ stdout '^sources = \["discord", "telegram", "slack", "cli", "oneshot", "subagent
 stdout '^profiles = \[\]$'
 stdout '^\[adapters.opencode\]$'
 stdout '^db = "" # auto: '
+# Effective tool policy: global default plus each adapter's built-in table.
+stdout '^\[tools.default\]$'
+stdout '^index_output = false$'
+stdout '^reasoning = "full"$'
+stdout '^\[adapters.hermes.tools.skill_view\]$'
+stdout '^output = "drop"$'
+stdout '^\[adapters.opencode.tools.bash\]$'
 
 # The output is valid TOML: feed it back as the config file.
 mkdir home/.config/histori

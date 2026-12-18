@@ -500,3 +500,13 @@ func (x *Index) SensitiveCall(ctx context.Context, sessionUID, callID string) bo
 	}
 	return false
 }
+
+// CallName returns the tool name of an earlier tool call of the session
+// ("" if unknown).
+func (x *Index) CallName(ctx context.Context, sessionUID, callID string) string {
+	var name string
+	_ = x.db.QueryRowContext(ctx, `SELECT json_extract(j.value, '$.name') FROM messages m, json_each(m.tool_calls) j
+		WHERE m.session_uid = ? AND m.tool_calls != '' AND instr(m.tool_calls, ?) > 0
+		AND json_extract(j.value, '$.id') = ? LIMIT 1`, sessionUID, callID, callID).Scan(&name)
+	return name
+}

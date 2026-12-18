@@ -18,10 +18,11 @@ import (
 
 	"github.com/banjo/histori/internal/adapter"
 	"github.com/banjo/histori/internal/brand"
+	"github.com/banjo/histori/internal/policy"
 )
 
 // DefaultClipBytes is the size above which tool input/output is clipped.
-const DefaultClipBytes = 64 << 10
+const DefaultClipBytes = policy.DefaultClip
 
 // Server is the [server] section.
 type Server struct {
@@ -38,9 +39,24 @@ type Config struct {
 	RedactPatterns []string `toml:"redact_patterns"`
 	ClipBytes      int      `toml:"clip_bytes"`
 	Server         Server   `toml:"server"`
+	// Tools holds [tools.default], the policy fallback for every adapter.
+	Tools map[string]policy.Tool `toml:"tools"`
 
 	Adapters map[string]toml.Primitive `toml:"adapters"`
 	md       toml.MetaData
+	policies map[string]*policy.Policy
+}
+
+// PolicyDefaults is implemented by adapters that ship a built-in tool
+// policy table.
+type PolicyDefaults interface {
+	DefaultPolicy() policy.Adapter
+}
+
+// adapterPolicy is the policy part of an [adapters.<name>] section.
+type adapterPolicy struct {
+	Reasoning string                 `toml:"reasoning"`
+	Tools     map[string]policy.Tool `toml:"tools"`
 }
 
 // ConfigDir is $HISTORI_CONFIG_DIR, else $XDG_CONFIG_HOME/histori, else
@@ -89,6 +105,11 @@ func Load(path string) (*Config, error) {
 		}
 		return nil, fmt.Errorf("%s: unknown key %q", path, k.String())
 	}
+	for name := range c.Tools {
+		if name != "default" {
+			return nil, fmt.Errorf("%s: [tools.%s]: only [tools.default] is global; put tool entries under [adapters.<name>.tools]", path, name)
+		}
+	}
 	return c, nil
 }
 
@@ -128,16 +149,34 @@ func (c *Config) Configure(adapters []adapter.Adapter) error {
 			return fmt.Errorf("config: unknown adapter section [adapters.%s]", name)
 		}
 	}
+	c.policies = map[string]*policy.Policy{}
 	for _, a := range adapters {
 		cfg := a.Config()
+		var ap adapterPolicy
 		if prim, ok := c.Adapters[a.Name()]; ok {
 			if err := c.md.PrimitiveDecode(prim, cfg); err != nil {
+				return fmt.Errorf("config [adapters.%s]: %w", a.Name(), err)
+			}
+			if err := c.md.PrimitiveDecode(prim, &ap); err != nil {
 				return fmt.Errorf("config [adapters.%s]: %w", a.Name(), err)
 			}
 		}
 		if err := cfg.Validate(); err != nil {
 			return fmt.Errorf("config [adapters.%s]: %w", a.Name(), err)
 		}
+		var builtin policy.Adapter
+		if d, ok := a.(PolicyDefaults); ok {
+			builtin = d.DefaultPolicy()
+		}
+		var user []policy.Entry
+		for _, pat := range c.toolOrder(a.Name()) {
+			user = append(user, policy.Entry{Pattern: pat, Tool: ap.Tools[pat]})
+		}
+		p, err := policy.Resolve(builtin, ap.Reasoning, user, c.Tools["default"], c.clip())
+		if err != nil {
+			return fmt.Errorf("config [adapters.%s]: %w", a.Name(), err)
+		}
+		c.policies[a.Name()] = p
 	}
 	for _, k := range c.md.Undecoded() {
 		if len(k) >= 3 && k[0] == "adapters" && byName[k[1]] != nil {
@@ -146,6 +185,43 @@ func (c *Config) Configure(adapters []adapter.Adapter) error {
 	}
 	return nil
 }
+
+// toolOrder lists the [adapters.<name>.tools.<pattern>] keys in file
+// order, which is the order globs are matched in.
+func (c *Config) toolOrder(name string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, k := range c.md.Keys() {
+		if len(k) >= 4 && k[0] == "adapters" && k[1] == name && k[2] == "tools" && !seen[k[3]] {
+			seen[k[3]] = true
+			out = append(out, k[3])
+		}
+	}
+	return out
+}
+
+func (c *Config) clip() int {
+	if c.ClipBytes <= 0 {
+		return DefaultClipBytes
+	}
+	return c.ClipBytes
+}
+
+// Policy returns the resolved storage policy of an adapter (the global
+// default when Configure did not see it).
+func (c *Config) Policy(name string) *policy.Policy {
+	if p := c.policies[name]; p != nil {
+		return p
+	}
+	p, err := policy.Resolve(policy.Adapter{}, "", nil, c.Tools["default"], c.clip())
+	if err != nil {
+		return policy.Default(c.clip())
+	}
+	return p
+}
+
+// Policies returns the resolved policy of every configured adapter.
+func (c *Config) Policies() map[string]*policy.Policy { return c.policies }
 
 // Describe renders the effective config, one "key = value" per line.
 func (c *Config) Describe(adapters []adapter.Adapter) string {
@@ -160,6 +236,10 @@ func (c *Config) Describe(adapters []adapter.Adapter) string {
 	fmt.Fprintf(&b, "clip_bytes = %d\n", c.ClipBytes)
 	fmt.Fprintf(&b, "redact_patterns = %s\n", TOMLStrings(c.RedactPatterns))
 	fmt.Fprintf(&b, "\n[server]\nurl = %q\n", c.ServerURL())
+	def := c.Policy("")
+	fmt.Fprintf(&b, "\n# Tool policy fallback; per-adapter [adapters.<name>.tools.<glob>] entries override it.\n")
+	fmt.Fprintf(&b, "[tools.default]\n")
+	describeTool(&b, def.Default)
 	sorted := append([]adapter.Adapter(nil), adapters...)
 	sort.Slice(sorted, func(i, j int) bool { return sorted[i].Name() < sorted[j].Name() })
 	for _, a := range sorted {
@@ -167,8 +247,37 @@ func (c *Config) Describe(adapters []adapter.Adapter) string {
 		for _, l := range a.Config().Describe() {
 			fmt.Fprintln(&b, l)
 		}
+		p := c.Policy(a.Name())
+		fmt.Fprintf(&b, "reasoning = %q\n", p.Reasoning)
+		for _, e := range p.Tools {
+			fmt.Fprintf(&b, "[adapters.%s.tools.%s]\n", a.Name(), tomlKey(e.Pattern))
+			describeTool(&b, p.Effective(e.Tool))
+		}
 	}
 	return b.String()
+}
+
+func describeTool(b *bytes.Buffer, t policy.Tool) {
+	fmt.Fprintf(b, "input = %q\noutput = %q\n", t.Input, t.Output)
+	if t.IndexInput != nil {
+		fmt.Fprintf(b, "index_input = %v\n", *t.IndexInput)
+	}
+	if t.IndexOutput != nil {
+		fmt.Fprintf(b, "index_output = %v\n", *t.IndexOutput)
+	}
+}
+
+// tomlKey quotes a table key unless it is a bare key.
+func tomlKey(k string) string {
+	for _, r := range k {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_' || r == '-') {
+			return strconv.Quote(k)
+		}
+	}
+	if k == "" {
+		return `""`
+	}
+	return k
 }
 
 // ExpandHome expands $VARS and replaces a leading ~/ with the user's home

@@ -135,11 +135,13 @@ func (a *app) engine(ctx context.Context) (*ingest.Engine, error) {
 	if err != nil {
 		return nil, err
 	}
-	r, err := redact.New(cfg.RedactPatterns, cfg.ClipBytes)
+	// Clipping is the storage policy's job (after redaction), not the
+	// redactor's.
+	r, err := redact.New(cfg.RedactPatterns, 0)
 	if err != nil {
 		return nil, err
 	}
-	return &ingest.Engine{Index: idx, Adapters: a.adapters, Redactor: r, Host: host}, nil
+	return &ingest.Engine{Index: idx, Adapters: a.adapters, Redactor: r, Policies: cfg.Policies(), Host: host}, nil
 }
 
 func writeJSON(w io.Writer, v any) error {

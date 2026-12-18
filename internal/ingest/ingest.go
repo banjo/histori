@@ -14,6 +14,7 @@ import (
 	"github.com/banjo/histori/internal/adapter"
 	"github.com/banjo/histori/internal/index"
 	"github.com/banjo/histori/internal/model"
+	"github.com/banjo/histori/internal/policy"
 	"github.com/banjo/histori/internal/redact"
 )
 
@@ -22,6 +23,9 @@ type Engine struct {
 	Index    *index.Index
 	Adapters []adapter.Adapter
 	Redactor *redact.Redactor
+	// Policies are the storage policies by adapter name; an adapter without
+	// one gets policy.Default.
+	Policies map[string]*policy.Policy
 	Host     adapter.Host
 	Log      *slog.Logger
 }
@@ -131,6 +135,13 @@ func (e *Engine) RunSource(ctx context.Context, a adapter.Adapter, src adapter.S
 	return nil
 }
 
+func (e *Engine) policy(name string) *policy.Policy {
+	if p := e.Policies[name]; p != nil {
+		return p
+	}
+	return policy.Default(policy.DefaultClip)
+}
+
 func (e *Engine) session(ctx context.Context, a adapter.Adapter, src adapter.Source, ref adapter.SessionRef, cp adapter.Checkpoint) (index.Result, error) {
 	d, err := a.Read(ctx, src, ref, cp)
 	if err != nil {
@@ -141,6 +152,8 @@ func (e *Engine) session(ctx context.Context, a adapter.Adapter, src adapter.Sou
 		e.Redactor.Session(&d.Session)
 		e.Redactor.Messages(d.Messages, func(id string) bool { return e.Index.SensitiveCall(ctx, uid, id) })
 	}
+	// Policy after redaction: a secret is masked before any clip or summary.
+	e.policy(a.Name()).Apply(d.Messages, func(id string) string { return e.Index.CallName(ctx, uid, id) })
 	rev := d.Revision
 	if rev == "" {
 		rev = ref.Revision

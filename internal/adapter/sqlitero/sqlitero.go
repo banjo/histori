@@ -81,4 +81,3 @@ func openRO(ctx context.Context, path string) (*sql.DB, error) {
 	}
 	return nil, fmt.Errorf("open %s read-only: %w", path, err)
 }
-

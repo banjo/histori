@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"io"
 	"log/slog"
 	"net/http/httptest"
@@ -14,19 +15,23 @@ import (
 	"testing"
 	"time"
 
+	"github.com/banjo/histori/internal/adapter/hermes/hermestest"
+	"github.com/banjo/histori/internal/adapter/opencode/opencodetest"
 	"github.com/banjo/histori/internal/server"
 )
 
 // testServer is an in-process sync server for CLI tests.
 type testServer struct {
 	t   *testing.T
+	dir string
 	srv *server.Server
 	ts  *httptest.Server
 }
 
 func newTestServer(t *testing.T) *testServer {
 	t.Helper()
-	srv, err := server.New(context.Background(), server.Config{DataDir: t.TempDir(), PollInterval: time.Second,
+	dir := t.TempDir()
+	srv, err := server.New(context.Background(), server.Config{DataDir: dir, PollInterval: time.Second,
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), KeepAlive: time.Second})
 	if err != nil {
 		t.Fatal(err)
@@ -37,7 +42,7 @@ func newTestServer(t *testing.T) *testServer {
 		ts.Close()
 		srv.Close()
 	})
-	return &testServer{t: t, srv: srv, ts: ts}
+	return &testServer{t: t, dir: dir, srv: srv, ts: ts}
 }
 
 // approveNext approves the next pending CLI sign-in for email.
@@ -94,10 +99,35 @@ func newMachine(t *testing.T, name string) *machine {
 		"OPENCODE_DB":        filepath.Join(home, "none.db"),
 		"TZ":                 "UTC",
 	}}
-	if err := os.MkdirAll(home, 0o755); err != nil {
+	cfgDir := filepath.Join(home, ".config", "histori")
+	if err := os.MkdirAll(cfgDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cfgDir, "config.toml"), []byte("host_name = \""+name+"\"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	return m
+}
+
+// withHermes gives the machine the seeded Hermes fixture.
+func (m *machine) withHermes() *sql.DB {
+	m.t.Helper()
+	db, err := hermestest.Create(filepath.Join(m.env["HERMES_HOME"], "state.db"), true)
+	if err != nil {
+		m.t.Fatal(err)
+	}
+	m.t.Cleanup(func() { db.Close() })
+	return db
+}
+
+// withOpencode gives the machine an opencode database.
+func (m *machine) withOpencode(layout string) {
+	m.t.Helper()
+	db, err := opencodetest.Create(m.env["OPENCODE_DB"], opencodetest.Layouts[layout]...)
+	if err != nil {
+		m.t.Fatal(err)
+	}
+	db.Close()
 }
 
 // run executes the CLI on this machine and returns stdout, stderr and the

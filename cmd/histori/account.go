@@ -16,7 +16,6 @@ import (
 
 	"github.com/banjo/histori/internal/brand"
 	"github.com/banjo/histori/internal/crypto"
-	"github.com/banjo/histori/internal/ingest"
 	"github.com/banjo/histori/internal/protocol"
 	"github.com/banjo/histori/internal/syncclient"
 )
@@ -286,7 +285,3 @@ under it.`,
 	cmd.AddCommand(add)
 	return cmd
 }
-
-// attachSync wires push/pull and the server's SSE nudge into a watcher
-// once sync is set up. (Filled in with the sync engine.)
-func (a *app) attachSync(context.Context, *ingest.Watcher) error { return nil }

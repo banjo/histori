@@ -71,6 +71,9 @@ func OpenStore(ctx context.Context, path string) (*Store, error) {
 // Close closes the database.
 func (s *Store) Close() error { return s.db.Close() }
 
+// DB is the underlying database (admin tools and tests).
+func (s *Store) DB() *sql.DB { return s.db }
+
 func ms(t time.Time) int64 { return t.UnixMilli() }
 
 func fromMS(v int64) time.Time { return time.UnixMilli(v).UTC() }

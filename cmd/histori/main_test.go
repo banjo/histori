@@ -14,6 +14,11 @@ import (
 )
 
 func TestMain(m *testing.M) {
+	// Tests that need a separate process (a watcher on another
+	// "machine") re-run this binary as the CLI.
+	if os.Getenv("HISTORI_TEST_RUN_MAIN") == "1" {
+		os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
+	}
 	testscript.Main(m, map[string]func(){
 		"histori": func() { os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr)) },
 	})

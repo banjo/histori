@@ -4,8 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"strconv"
+	"strings"
 
+	"github.com/banjo/histori/internal/model"
 	"github.com/banjo/histori/internal/record"
 )
 
@@ -16,46 +19,290 @@ type OutboxRecord struct {
 	Kind       record.Kind
 	SessionUID string
 	Op         record.Op
-	Payload    []byte // record.Encode output
+	Payload    []byte // record.Encode output, built from messages when read
 }
 
+// queued is an outbox row: a record's identity without its payload.
+type queued struct {
+	seq         int64
+	id          string
+	kind        record.Kind
+	sessionUID  string
+	contentHash string
+	part, parts int
+	ords        []int
+}
+
+// enqueue adds a record to the outbox. The payload is not stored: it is
+// rebuilt from messages at push time (see Outbox), so ords names the
+// messages of an append record.
 func (x *Index) enqueue(ctx context.Context, tx *sql.Tx, p record.Payload) error {
-	b, err := record.Encode(p)
-	if err != nil {
-		return err
+	ords := make([]int, len(p.Messages))
+	for i, m := range p.Messages {
+		ords[i] = m.Ord
 	}
 	id := record.ID(x.kid, p.Kind, p.SessionUID, p.ContentHash, p.Part, p.Parts)
-	_, err = tx.ExecContext(ctx, `INSERT INTO outbox (id, kind, session_uid, content_hash, part, parts, payload, created_at)
+	_, err := tx.ExecContext(ctx, `INSERT INTO outbox (id, kind, session_uid, content_hash, part, parts, ords, created_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`,
-		id, string(p.Kind), p.SessionUID, p.ContentHash, p.Part, p.Parts, b, us(x.now()))
+		id, string(p.Kind), p.SessionUID, p.ContentHash, p.Part, p.Parts, formatOrds(ords), us(x.now()))
 	return err
 }
 
-// Outbox returns up to limit pending records after seq, in order.
+// enqueueReplace queues the replace record set of a session's current
+// content.
+func (x *Index) enqueueReplace(ctx context.Context, tx *sql.Tx, uid, contentHash string, msgs []model.Message) error {
+	parts := record.Chunk(msgs, record.ChunkBytes)
+	for i := range parts {
+		pl := record.Payload{Kind: record.KindReplace, SessionUID: uid, Part: i + 1, Parts: len(parts), ContentHash: contentHash}
+		if err := x.enqueue(ctx, tx, pl); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// formatOrds renders ordinals compactly, keeping their order: runs of
+// consecutive ordinals become "a-b".
+func formatOrds(ords []int) string {
+	var b strings.Builder
+	for i := 0; i < len(ords); {
+		j := i
+		for j+1 < len(ords) && ords[j+1] == ords[j]+1 {
+			j++
+		}
+		if b.Len() > 0 {
+			b.WriteByte(',')
+		}
+		b.WriteString(strconv.Itoa(ords[i]))
+		if j > i {
+			b.WriteByte('-')
+			b.WriteString(strconv.Itoa(ords[j]))
+		}
+		i = j + 1
+	}
+	return b.String()
+}
+
+func parseOrds(s string) ([]int, error) {
+	if s == "" {
+		return nil, nil
+	}
+	var out []int
+	for _, f := range strings.Split(s, ",") {
+		lo, hi, isRange := strings.Cut(f, "-")
+		a, err := strconv.Atoi(lo)
+		if err != nil {
+			return nil, fmt.Errorf("outbox ords %q: %w", s, err)
+		}
+		b := a
+		if isRange {
+			if b, err = strconv.Atoi(hi); err != nil || b < a {
+				return nil, fmt.Errorf("outbox ords %q: bad range", s)
+			}
+		}
+		for o := a; o <= b; o++ {
+			out = append(out, o)
+		}
+	}
+	return out, nil
+}
+
+// maxRestale bounds how often Outbox re-reads after collapsing stale rows.
+const maxRestale = 8
+
+// Outbox returns up to limit pending records after seq, in order, with
+// their payloads built from the current messages.
+//
+// A row whose content hash no longer matches its session (the session
+// changed again before the push, or the row predates payload-free rows)
+// cannot be rebuilt as it was. All pending rows of such a session are
+// replaced by one replace record set of its current content, queued at
+// the end: the receiver ends in the same state with fewer bytes.
 func (x *Index) Outbox(ctx context.Context, after int64, limit int) ([]OutboxRecord, error) {
-	rows, err := x.db.QueryContext(ctx, `SELECT seq, id, kind, session_uid, part, payload FROM outbox
+	tx, err := x.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	var rows []queued
+	for try := 0; ; try++ {
+		if rows, err = readQueue(ctx, tx, after, limit); err != nil {
+			return nil, err
+		}
+		stale, err := staleSessions(ctx, tx, rows)
+		if err != nil {
+			return nil, err
+		}
+		if len(stale) == 0 {
+			break
+		}
+		if try == maxRestale {
+			return nil, fmt.Errorf("index: outbox keeps changing (%d stale sessions)", len(stale))
+		}
+		for _, uid := range stale {
+			if err := x.collapse(ctx, tx, uid); err != nil {
+				return nil, err
+			}
+		}
+	}
+	out := make([]OutboxRecord, 0, len(rows))
+	b := builder{tx: tx, x: x, cache: map[string]*loaded{}}
+	for _, q := range rows {
+		pl, err := b.payload(ctx, q)
+		if err != nil {
+			return nil, err
+		}
+		enc, err := record.Encode(pl)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, OutboxRecord{Seq: q.seq, ID: q.id, Kind: q.kind, SessionUID: q.sessionUID, Op: pl.Op(), Payload: enc})
+	}
+	return out, tx.Commit()
+}
+
+func readQueue(ctx context.Context, tx *sql.Tx, after int64, limit int) ([]queued, error) {
+	rs, err := tx.QueryContext(ctx, `SELECT seq, id, kind, session_uid, content_hash, part, parts, ords FROM outbox
 		WHERE seq > ? ORDER BY seq LIMIT ?`, after, limit)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	var out []OutboxRecord
-	for rows.Next() {
-		var r OutboxRecord
-		var part int
-		if err := rows.Scan(&r.Seq, &r.ID, &r.Kind, &r.SessionUID, &part, &r.Payload); err != nil {
+	defer rs.Close()
+	var out []queued
+	for rs.Next() {
+		var q queued
+		var ords string
+		if err := rs.Scan(&q.seq, &q.id, &q.kind, &q.sessionUID, &q.contentHash, &q.part, &q.parts, &ords); err != nil {
 			return nil, err
 		}
-		r.Op = record.Payload{Kind: r.Kind, Part: part}.Op()
-		out = append(out, r)
+		if q.ords, err = parseOrds(ords); err != nil {
+			return nil, err
+		}
+		out = append(out, q)
 	}
-	return out, rows.Err()
+	return out, rs.Err()
+}
+
+// staleSessions lists sessions with a queued row whose content hash is
+// not the session's current one.
+func staleSessions(ctx context.Context, tx *sql.Tx, rows []queued) ([]string, error) {
+	cur := map[string]string{}
+	seen := map[string]bool{}
+	var out []string
+	for _, q := range rows {
+		if q.kind == record.KindForget || seen[q.sessionUID] {
+			continue
+		}
+		h, ok := cur[q.sessionUID]
+		if !ok {
+			err := tx.QueryRowContext(ctx, `SELECT content_hash FROM sessions WHERE uid = ?`, q.sessionUID).Scan(&h)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return nil, err
+			}
+			cur[q.sessionUID] = h
+		}
+		if h == "" || h != q.contentHash {
+			seen[q.sessionUID] = true
+			out = append(out, q.sessionUID)
+		}
+	}
+	return out, nil
+}
+
+// collapse replaces a session's pending non-forget rows with a replace
+// record set of its current content (none if the session is gone).
+func (x *Index) collapse(ctx context.Context, tx *sql.Tx, uid string) error {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM outbox WHERE session_uid = ? AND kind != ?`, uid, string(record.KindForget)); err != nil {
+		return err
+	}
+	var hash string
+	err := tx.QueryRowContext(ctx, `SELECT content_hash FROM sessions WHERE uid = ?`, uid).Scan(&hash)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	msgs, err := queryMessages(ctx, tx, `WHERE session_uid = ? ORDER BY ord`, uid)
+	if err != nil {
+		return err
+	}
+	return x.enqueueReplace(ctx, tx, uid, hash, msgs)
+}
+
+type loaded struct {
+	s      model.Session
+	msgs   []model.Message
+	byOrd  map[int]int
+	chunks [][]model.Message
+}
+
+// builder rebuilds payloads, loading each session once per batch.
+type builder struct {
+	tx    *sql.Tx
+	x     *Index
+	cache map[string]*loaded
+}
+
+func (b *builder) load(ctx context.Context, uid string) (*loaded, error) {
+	if l := b.cache[uid]; l != nil {
+		return l, nil
+	}
+	s, msgs, err := b.x.load(ctx, b.tx, uid)
+	if err != nil {
+		return nil, fmt.Errorf("index: outbox session %s: %w", uid, err)
+	}
+	l := &loaded{s: s, msgs: msgs, byOrd: make(map[int]int, len(msgs))}
+	for i, m := range msgs {
+		l.byOrd[m.Ord] = i
+	}
+	b.cache[uid] = l
+	return l, nil
+}
+
+func (b *builder) payload(ctx context.Context, q queued) (record.Payload, error) {
+	p := record.Payload{Kind: q.kind, SessionUID: q.sessionUID, Part: q.part, Parts: q.parts, ContentHash: q.contentHash}
+	if q.kind == record.KindForget {
+		return p, nil
+	}
+	l, err := b.load(ctx, q.sessionUID)
+	if err != nil {
+		return p, err
+	}
+	s := l.s
+	p.Session = &s
+	switch q.kind {
+	case record.KindReplace:
+		if l.chunks == nil {
+			l.chunks = record.Chunk(l.msgs, record.ChunkBytes)
+		}
+		if len(l.chunks) != q.parts || q.part < 1 || q.part > q.parts {
+			return p, fmt.Errorf("index: outbox %s part %d/%d does not match %d chunks", q.id, q.part, q.parts, len(l.chunks))
+		}
+		p.Messages = l.chunks[q.part-1]
+	case record.KindAppend:
+		for _, o := range q.ords {
+			i, ok := l.byOrd[o]
+			if !ok {
+				return p, fmt.Errorf("index: outbox %s: message %d missing", q.id, o)
+			}
+			p.Messages = append(p.Messages, l.msgs[i])
+		}
+	}
+	return p, nil
 }
 
 // AckOutbox deletes records up to and including seq.
 func (x *Index) AckOutbox(ctx context.Context, seq int64) error {
 	_, err := x.db.ExecContext(ctx, `DELETE FROM outbox WHERE seq <= ?`, seq)
 	return err
+}
+
+// OutboxCount is the number of pending records.
+func (x *Index) OutboxCount(ctx context.Context) (int64, error) {
+	var n int64
+	err := x.db.QueryRowContext(ctx, `SELECT count(*) FROM outbox`).Scan(&n)
+	return n, err
 }
 
 // OutboxIDs lists every pending record ID in order (for tests and status).
@@ -94,7 +341,7 @@ func (x *Index) ReemitOwn(ctx context.Context, hostID string) (int, error) {
 		return 0, err
 	}
 	for _, uid := range uids {
-		s, msgs, err := x.load(ctx, tx, uid)
+		msgs, err := queryMessages(ctx, tx, `WHERE session_uid = ? ORDER BY ord`, uid)
 		if err != nil {
 			return 0, err
 		}
@@ -102,13 +349,8 @@ func (x *Index) ReemitOwn(ctx context.Context, hostID string) (int, error) {
 		if err := tx.QueryRowContext(ctx, `SELECT content_hash FROM sessions WHERE uid = ?`, uid).Scan(&hash); err != nil {
 			return 0, err
 		}
-		parts := record.Chunk(msgs, record.ChunkBytes)
-		for i, p := range parts {
-			pl := record.Payload{Kind: record.KindReplace, SessionUID: uid, Session: &s, Messages: p,
-				Part: i + 1, Parts: len(parts), ContentHash: hash}
-			if err := x.enqueue(ctx, tx, pl); err != nil {
-				return 0, err
-			}
+		if err := x.enqueueReplace(ctx, tx, uid, hash, msgs); err != nil {
+			return 0, err
 		}
 	}
 	forgot, err := x.sessionUIDs(ctx, `SELECT session_uid FROM forgotten ORDER BY at`)

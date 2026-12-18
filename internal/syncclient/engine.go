@@ -65,8 +65,8 @@ func (e *Engine) Sync(ctx context.Context) (Stats, error) {
 // Push seals and sends the outbox in batches within the protocol limits,
 // acknowledging each batch once the server stored it.
 func (e *Engine) Push(ctx context.Context, st *Stats) error {
-	pending, err := e.Index.Outbox(ctx, 0, 1)
-	if err != nil || len(pending) == 0 {
+	pending, err := e.Index.OutboxCount(ctx)
+	if err != nil || pending == 0 {
 		return err
 	}
 	hostSeq, err := e.Index.GetStateInt(ctx, stateHostSeq)

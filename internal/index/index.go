@@ -236,13 +236,8 @@ func (x *Index) apply(ctx context.Context, tx *sql.Tx, c Change, o Origin) (Resu
 			return Result{}, err
 		}
 		if o.Emit {
-			parts := record.Chunk(msgs, record.ChunkBytes)
-			for i, p := range parts {
-				pl := record.Payload{Kind: record.KindReplace, SessionUID: s.UID, Session: &s, Messages: p,
-					Part: i + 1, Parts: len(parts), ContentHash: full}
-				if err := x.enqueue(ctx, tx, pl); err != nil {
-					return Result{}, err
-				}
+			if err := x.enqueueReplace(ctx, tx, s.UID, full, msgs); err != nil {
+				return Result{}, err
 			}
 		}
 		return Result{Changed: true, Kind: record.KindReplace, Messages: len(msgs)}, nil

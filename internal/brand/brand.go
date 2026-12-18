@@ -21,6 +21,10 @@ const (
 	KeyringService = Name
 	// KeyCheckPlaintext is sealed under the account key to verify it.
 	KeyCheckPlaintext = Name + "-key-check-v1"
+	// ServiceLabel is the macOS LaunchAgent label (and plist file name).
+	ServiceLabel = "app." + Name + ".watch"
+	// ServiceUnit is the systemd user unit name.
+	ServiceUnit = Name + ".service"
 )
 
 // Env returns the full environment variable name for suffix, e.g.

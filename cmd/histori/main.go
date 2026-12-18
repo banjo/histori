@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -34,11 +35,27 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	root.SetOut(stdout)
 	root.SetErr(stderr)
 	if err := root.ExecuteContext(ctx); err != nil {
+		var ee *exitError
+		if errors.As(err, &ee) {
+			if ee.msg != "" {
+				fmt.Fprintln(stderr, ee.msg)
+			}
+			return ee.code
+		}
 		fmt.Fprintln(stderr, "error:", err)
 		return 1
 	}
 	return 0
 }
+
+// exitError ends the CLI with a specific exit code and an optional
+// message (printed as is, without "error:").
+type exitError struct {
+	code int
+	msg  string
+}
+
+func (e *exitError) Error() string { return fmt.Sprintf("exit %d: %s", e.code, e.msg) }
 
 func newRoot(a *app) *cobra.Command {
 	root := &cobra.Command{
@@ -59,6 +76,6 @@ func newRoot(a *app) *cobra.Command {
 	})
 	root.AddCommand(ingestCmd(a), watchCmd(a), listCmd(a), searchCmd(a), showCmd(a), mcpCmd(a), configCmd(a), serveCmd(a),
 		loginCmd(a), logoutCmd(a), devicesCmd(a), setupCmd(a), deviceCmd(a), syncCmd(a), forgetCmd(a), statsCmd(a),
-		hostCmd(a), tagCmd(a), toolsCmd(a))
+		hostCmd(a), tagCmd(a), toolsCmd(a), serviceCmd(a))
 	return root
 }

@@ -72,8 +72,14 @@ func TestTwoDeviceE2E(t *testing.T) {
 	if _, err := b.Index.Apply(ctx, d, index.Origin{Emit: true}); err != nil {
 		t.Fatal(err)
 	}
+	if last, _ := a.Index.GetStateInt(ctx, StateLastSync); last != 0 {
+		t.Fatalf("last_sync before any sync: %d", last)
+	}
 	if st, err := a.Sync(ctx); err != nil || st.Pushed != 1 {
 		t.Fatalf("a: %+v %v", st, err)
+	}
+	if last, _ := a.Index.GetStateInt(ctx, StateLastSync); time.Since(time.Unix(last, 0)) > time.Minute {
+		t.Fatalf("last_sync not recorded: %d", last)
 	}
 	if st, err := b.Sync(ctx); err != nil || st.Pushed != 1 || st.Applied != 1 {
 		t.Fatalf("b: %+v %v", st, err)

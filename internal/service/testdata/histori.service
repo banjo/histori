@@ -1,0 +1,16 @@
+# Installed by `histori service install`; remove it with `histori service uninstall`.
+[Unit]
+Description=histori watch: keep the session index current and synced
+
+[Service]
+Type=simple
+ExecStart="/opt/my tools & co/50%%/histori$x" "--config" "/home/ann/My Config/histori.toml" "watch"
+Restart=on-failure
+RestartSec=10
+Environment="HISTORI_CONFIG=/home/ann/My Config/histori.toml"
+Environment="HISTORI_CONFIG_DIR=/home/ann/conf dir"
+Environment="HISTORI_DATA=/srv/histori data/100%% \"real\" $HOME"
+Environment="HISTORI_KEYRING=file"
+
+[Install]
+WantedBy=default.target

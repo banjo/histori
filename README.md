@@ -194,14 +194,48 @@ You need a server (yours, see below) and an account on it.
 # first machine
 histori login https://histori.example.com   # opens a link; approve with your passkey
 histori setup                               # creates the key; write down the 24 words
-histori watch                               # ingest + push + pull, live
+                                            # then offers to keep syncing in the background
 
 # every other machine
 histori login https://histori.example.com
 #   on a machine that is set up:  histori device add   (prints a one-time code + QR)
 histori setup --code ABCD-EFGH-…            # or: histori setup --recovery
-histori watch
 ```
+
+On a terminal, `setup` ends with "Keep this machine in sync in the
+background? [Y/n]" and installs the background service; otherwise it
+prints the command. `histori login` alone installs nothing.
+
+### Background service
+
+`histori watch` (ingest on changes, push, pull) is a long-running
+process. `histori service` keeps it running for you:
+
+```sh
+histori service install      # systemd user unit (Linux) or LaunchAgent (macOS); starts it
+histori service status       # running?, binary, last sync, pending outbox, sync set up?
+histori service logs -f      # journalctl --user -u histori / ~/.local/share/histori/watch.log
+histori service stop|start|restart
+histori service uninstall    # removes the service; keeps index, config and credentials
+```
+
+`install` is safe to repeat: it rewrites the definition and restarts the
+service only when something changed (e.g. the binary moved; the unit
+holds its absolute path, and `status` warns when that file is gone).
+`--now=false` installs without starting. `status` exits 0 when running,
+3 when installed but stopped, 4 when not installed.
+
+On Linux a user service stops when your last session ends unless linger
+is on; on a server run `loginctl enable-linger $USER` or
+`histori service install --linger`. Without a systemd user session
+(containers, WSL without systemd) install fails with a hint; run
+`histori watch` under tmux or your own supervisor there. Windows is not
+supported yet (exit 2): run `histori watch` in a terminal.
+
+The service sees `--config` and the location-type `HISTORI_*` variables
+of the shell you installed from, but not `HERMES_HOME`, `OPENCODE_DB` or
+`XDG_*`; put source locations in the config file (`[adapters.hermes]
+home`, …). What it touches and how to remove it: [docs/security.md](docs/security.md#background-service).
 
 `histori sync` does one round (ingest, push, pull) and exits.
 `histori devices` lists signed-in machines; `histori logout` revokes this

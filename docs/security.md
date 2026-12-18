@@ -156,6 +156,39 @@ holds it open between batches; a test proves the file's hash is unchanged
 and a concurrent writer is never blocked. opencode's database is read the
 same way.
 
+## Background service
+
+`histori service install` runs `histori watch` in the background as you:
+a systemd user unit on Linux, a LaunchAgent on macOS. It is not a system
+service and gets no privileges you do not have; it never uses sudo.
+`--linger` runs `loginctl enable-linger $USER` (your own user only),
+which lets the unit run without a login session and start at boot.
+
+What it touches:
+
+- the unit or plist: `~/.config/systemd/user/histori.service`
+  (`$XDG_CONFIG_HOME` if set) or `~/Library/LaunchAgents/app.histori.watch.plist`;
+- the same sources `histori watch` reads, read-only (see Source
+  databases), the index and outbox in the data directory, and the
+  credentials from the OS keyring or the 0600 credentials file;
+- the log: the user journal on Linux (`histori service logs`, or
+  `journalctl --user -u histori`), `<data dir>/watch.log` on macOS
+  (mode follows your umask; it holds timestamps, counts and errors,
+  never message text).
+
+The service definition holds the absolute path of the binary, `--config`
+if you gave one, and only the `HISTORI_*` variables that point at
+locations (names ending in `_HOME`, `_DIR`, `_PATH`, `_CONFIG`, plus
+`HISTORI_DATA` and `HISTORI_KEYRING`). Tokens and keys are never written
+into it: the service reads them from the keyring or credentials file like
+any other `histori` command. On a headless Linux server without a
+Secret Service, sign in with `HISTORI_KEYRING=file` set, and install the
+service from that same shell so it uses the file store too.
+
+Remove it with `histori service uninstall`: it stops the service and
+deletes the unit or plist; the index, config, credentials and (on macOS)
+`watch.log` stay. `loginctl disable-linger` undoes `--linger`.
+
 ## Server hardening
 
 - Passkeys only (resident keys, user verification required); no

@@ -17,6 +17,8 @@ import (
 const (
 	stateCursor  = "pull_cursor"
 	stateHostSeq = "host_seq"
+	// StateLastSync is the Unix time of the last complete sync.
+	StateLastSync = "last_sync"
 )
 
 // Engine moves records between the local index and the server: it seals
@@ -58,8 +60,10 @@ func (e *Engine) Sync(ctx context.Context) (Stats, error) {
 	if err := e.Push(ctx, &st); err != nil {
 		return st, err
 	}
-	err := e.Pull(ctx, &st)
-	return st, err
+	if err := e.Pull(ctx, &st); err != nil {
+		return st, err
+	}
+	return st, e.Index.PutStateInt(ctx, StateLastSync, time.Now().Unix())
 }
 
 // Push seals and sends the outbox in batches within the protocol limits,

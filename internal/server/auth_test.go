@@ -169,7 +169,7 @@ func (b *browser) login(email string) (int, map[string]any) {
 
 func code(m map[string]any) string { s, _ := m["code"].(string); return s }
 
-func TestRegisterLoginWithPasskey(t *testing.T) {
+func TestPasskeyRegisterLogin(t *testing.T) {
 	e, _ := authEnv(t, Config{})
 	ctx := context.Background()
 	b := e.browser()

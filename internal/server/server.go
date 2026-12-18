@@ -170,6 +170,9 @@ func (c Config) webOrigins() []string {
 // Store returns the server's database.
 func (s *Server) Store() *Store { return s.store }
 
+// DataDir is the server's data directory.
+func (s *Server) DataDir() string { return s.cfg.DataDir }
+
 // Close closes the database. Call it after the HTTP server has shut down.
 func (s *Server) Close() error {
 	s.broker.close()

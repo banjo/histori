@@ -8,10 +8,13 @@ import (
 	"encoding/hex"
 	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/banjo/histori/internal/crypto"
 	"github.com/banjo/histori/internal/protocol"
 )
 
@@ -58,7 +61,7 @@ func (e *env) pull(tok string, since int64, limit int) protocol.PullResponse {
 	return out
 }
 
-func TestPushPullCursor(t *testing.T) {
+func TestPushPullOrder(t *testing.T) {
 	e := newEnv(t, Config{})
 	tok := e.keyed("a@example.com")
 	g1, g2 := hexID(), hexID()
@@ -227,14 +230,6 @@ func TestPairingSingleUse(t *testing.T) {
 	if st, _ := e.json(second, "POST", "/v1/pairing/"+id+"/claim", struct{}{}, nil); st != 404 {
 		t.Fatalf("second claim: %d", st)
 	}
-	// Offers expire after 10 minutes.
-	id2 := hexID()
-	req.ID = id2
-	e.json(tok, "POST", "/v1/pairing", req, nil)
-	c.Add(protocol.PairingTTL + time.Second)
-	if st, perr := e.json(second, "POST", "/v1/pairing/"+id2+"/claim", struct{}{}, nil); st != 404 || !strings.Contains(perr.Message, "expired") {
-		t.Fatalf("expired: %d %+v", st, perr)
-	}
 	// Claims are rate limited per account.
 	for i := 0; ; i++ {
 		st, perr := e.json(second, "POST", "/v1/pairing/"+hexID()+"/claim", struct{}{}, nil)
@@ -244,6 +239,130 @@ func TestPairingSingleUse(t *testing.T) {
 		if i > protocol.PairingClaims+1 {
 			t.Fatalf("no rate limit: %d %+v", st, perr)
 		}
+	}
+}
+
+func TestPairingExpiry(t *testing.T) {
+	c := newClock()
+	e := newEnv(t, Config{Now: c.Now})
+	tok := e.keyed("a@example.com")
+	second := e.token("a@example.com", "second")
+	req := protocol.PairingRequest{Nonce: make([]byte, 24), Wrapped: []byte("wrapped-key")}
+	// Offers expire after 10 minutes.
+	id2 := hexID()
+	req.ID = id2
+	e.json(tok, "POST", "/v1/pairing", req, nil)
+	c.Add(protocol.PairingTTL + time.Second)
+	if st, perr := e.json(second, "POST", "/v1/pairing/"+id2+"/claim", struct{}{}, nil); st != 404 || !strings.Contains(perr.Message, "expired") {
+		t.Fatalf("expired: %d %+v", st, perr)
+	}
+	// Within the TTL it works.
+	id3 := hexID()
+	req.ID = id3
+	e.json(tok, "POST", "/v1/pairing", req, nil)
+	c.Add(protocol.PairingTTL - time.Second)
+	if st, perr := e.json(second, "POST", "/v1/pairing/"+id3+"/claim", struct{}{}, nil); st != 200 {
+		t.Fatalf("within TTL: %d %+v", st, perr)
+	}
+}
+
+// TestServerSeesOnlyWrapped: a pairing offer stores the account key
+// wrapped under the code; neither the key nor the code reach the server.
+func TestServerSeesOnlyWrapped(t *testing.T) {
+	e := newEnv(t, Config{})
+	tok := e.keyed("a@example.com")
+	amk, _ := crypto.NewAMK()
+	p, _ := crypto.NewPairing()
+	nonce, wrapped, err := p.Wrap(amk, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st, perr := e.json(tok, "POST", "/v1/pairing", protocol.PairingRequest{ID: p.ID(), Nonce: nonce, Wrapped: wrapped}, nil); st != 200 {
+		t.Fatalf("create: %d %+v", st, perr)
+	}
+	if _, err := e.srv.Store().DB().Exec("PRAGMA wal_checkpoint(TRUNCATE)"); err != nil {
+		t.Fatal(err)
+	}
+	var stored []byte
+	if err := e.srv.Store().DB().QueryRow("SELECT wrapped FROM pairings WHERE id = ?", p.ID()).Scan(&stored); err != nil ||
+		!bytes.Equal(stored, wrapped) {
+		t.Fatalf("stored: %x %v", stored, err)
+	}
+	code := strings.ReplaceAll(p.Code(), "-", "")
+	files, _ := filepath.Glob(filepath.Join(e.srv.cfg.DataDir, "*"))
+	for _, f := range files {
+		b, _ := os.ReadFile(f)
+		for _, m := range [][]byte{amk[:], []byte(hex.EncodeToString(amk[:])), []byte(code), []byte(p.Code())} {
+			if bytes.Contains(b, m) {
+				t.Fatalf("%s holds the key or the code", f)
+			}
+		}
+	}
+	// The claimer (same account) unwraps it.
+	var claim protocol.ClaimResponse
+	if st, _ := e.json(e.token("a@example.com", "new"), "POST", "/v1/pairing/"+p.ID()+"/claim", struct{}{}, &claim); st != 200 {
+		t.Fatal("claim")
+	}
+	got, v, err := p.Unwrap(claim.Nonce, claim.Wrapped)
+	if err != nil || got != amk || v != 1 {
+		t.Fatalf("unwrap: %v %d %v", got == amk, v, err)
+	}
+}
+
+func TestDuplicatePushSameSeq(t *testing.T) {
+	e := newEnv(t, Config{})
+	tok := e.keyed("a@example.com")
+	r := rec("h", 1, hexID(), "append", 10)
+	_, first, _ := e.push(tok, r)
+	_, again, _ := e.push(tok, r, rec("h", 2, hexID(), "append", 10))
+	if first.Cursor != 1 || again.Accepted != 1 || again.Duplicates != 1 || again.Cursor != 2 {
+		t.Fatalf("first %+v again %+v", first, again)
+	}
+	page := e.pull(tok, 0, 10)
+	if len(page.Records) != 2 || page.Records[0].ID != r.ID || page.Records[0].Seq != 1 {
+		t.Fatalf("the duplicate kept its seq: %+v", page.Records)
+	}
+}
+
+func TestHostsResume(t *testing.T) {
+	e := newEnv(t, Config{})
+	tok := e.keyed("a@example.com")
+	e.push(tok, rec("h1", 5, hexID(), "append", 10), rec("h1", 3, hexID(), "append", 10), rec("h2", 9, hexID(), "append", 10))
+	var hosts protocol.HostsResponse
+	e.json(tok, "GET", "/v1/hosts", nil, &hosts)
+	want := []protocol.HostInfo{{HostID: "h1", MaxHostSeq: 5}, {HostID: "h2", MaxHostSeq: 9}}
+	if len(hosts.Hosts) != 2 || hosts.Hosts[0] != want[0] || hosts.Hosts[1] != want[1] {
+		t.Fatalf("hosts: %+v", hosts.Hosts)
+	}
+	// The resume point survives its records being collected.
+	g := hexID()
+	e.push(tok, rec("h1", 6, g, "append", 10))
+	e.push(tok, rec("h2", 10, g, "forget", 10))
+	e.json(tok, "GET", "/v1/hosts", nil, &hosts)
+	if hosts.Hosts[0].MaxHostSeq != 6 {
+		t.Fatalf("after GC: %+v", hosts.Hosts)
+	}
+}
+
+func TestBatchLimits(t *testing.T) {
+	e := newEnv(t, Config{})
+	tok := e.keyed("a@example.com")
+	many := make([]protocol.Record, protocol.MaxPushRecords+1)
+	for i := range many {
+		many[i] = rec("h", int64(i+1), hexID(), "append", 1)
+	}
+	if st, _, perr := e.push(tok, many...); st != 413 || perr.Code != protocol.CodeTooLarge {
+		t.Fatalf("too many: %d %+v", st, perr)
+	}
+	if st, res, _ := e.push(tok, many[:protocol.MaxPushRecords]...); st != 200 || res.Accepted != protocol.MaxPushRecords {
+		t.Fatalf("at the limit: %d %+v", st, res)
+	}
+	big := []protocol.Record{rec("h", 1000, hexID(), "append", protocol.MaxPushBytes/2), rec("h", 1001, hexID(), "append", protocol.MaxPushBytes/2)}
+	if st, _, perr := e.push(tok, big...); st != 413 || perr.Code != protocol.CodeTooLarge {
+		t.Fatalf("too many bytes: %d %+v", st, perr)
+	}
+	if page := e.pull(tok, 0, protocol.MaxPull+100); len(page.Records) != protocol.MaxPushRecords || page.More {
+		t.Fatalf("pull is capped and complete: %d %v", len(page.Records), page.More)
 	}
 }
 

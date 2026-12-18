@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-func TestCredentialsFile(t *testing.T) {
+func TestCredentialFileMode(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("HISTORI_CONFIG_DIR", dir)
 	t.Setenv(EnvKeyring, StoreFile)

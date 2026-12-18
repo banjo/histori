@@ -33,7 +33,7 @@ func (e *env) device(tok, method, path string, body any) (int, map[string]any) {
 	return res.StatusCode, m
 }
 
-func TestDeviceCodeFlow(t *testing.T) {
+func TestDeviceFlow(t *testing.T) {
 	e, c := authEnv(t, Config{Signup: SignupOpen})
 	b := signedIn(t, e, "anton@example.com")
 

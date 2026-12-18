@@ -1,7 +1,9 @@
 package syncclient
 
 import (
+	"bytes"
 	"context"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -56,7 +58,122 @@ func session(host, id, title string, texts ...string) index.Change {
 	return index.Change{Session: s, Replace: true, Messages: msgs}
 }
 
-func TestEnginePushPullForget(t *testing.T) {
+// TestTwoDeviceE2E: a's sessions reach b, appends follow, nothing echoes.
+func TestTwoDeviceE2E(t *testing.T) {
+	_, a, b := engines(t)
+	ctx := context.Background()
+	c := session("host-a", "s1", "first", "hello", "world")
+	if _, err := a.Index.Apply(ctx, c, index.Origin{Emit: true}); err != nil {
+		t.Fatal(err)
+	}
+	d := session("host-b", "s9", "from b", "bonjour")
+	if _, err := b.Index.Apply(ctx, d, index.Origin{Emit: true}); err != nil {
+		t.Fatal(err)
+	}
+	if st, err := a.Sync(ctx); err != nil || st.Pushed != 1 {
+		t.Fatalf("a: %+v %v", st, err)
+	}
+	if st, err := b.Sync(ctx); err != nil || st.Pushed != 1 || st.Applied != 1 {
+		t.Fatalf("b: %+v %v", st, err)
+	}
+	if st, err := a.Sync(ctx); err != nil || st.Applied != 1 {
+		t.Fatalf("a pulls b: %+v %v", st, err)
+	}
+	more := c
+	more.Replace = false
+	more.Messages = []model.Message{{UID: "s1-z", Role: model.RoleAssistant, Text: "appended later", Time: c.Session.StartedAt}}
+	if res, err := a.Index.Apply(ctx, more, index.Origin{Emit: true}); err != nil || !res.Changed {
+		t.Fatalf("append: %+v %v", res, err)
+	}
+	if st, err := a.Sync(ctx); err != nil || st.Pushed != 1 {
+		t.Fatalf("a append: %+v %v", st, err)
+	}
+	if st, err := b.Sync(ctx); err != nil || st.Applied != 1 {
+		t.Fatalf("b append: %+v %v", st, err)
+	}
+	for _, x := range []*Engine{a, b} {
+		hits, err := x.Index.Search(ctx, "appended", index.Filter{})
+		if err != nil || len(hits) != 1 {
+			t.Fatalf("%s search: %v %v", x.HostID, hits, err)
+		}
+		if _, msgs, _ := x.Index.Load(ctx, d.Session.UID); len(msgs) != 1 {
+			t.Fatalf("%s lacks b's session", x.HostID)
+		}
+	}
+	if st, _ := a.Sync(ctx); st.Pushed+st.Pulled != 0 {
+		t.Fatalf("idle: %+v", st)
+	}
+}
+
+// TestServerHasNoPlaintext greps the server's files for a canary.
+func TestServerHasNoPlaintext(t *testing.T) {
+	srv, a, b := engines(t)
+	ctx := context.Background()
+	const canary = "CANARY-syncclient-1b9e"
+	c := session("host-a", "secret-session", "Title "+canary, "body "+canary)
+	if _, err := a.Index.Apply(ctx, c, index.Origin{Emit: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if st, err := b.Sync(ctx); err != nil || st.Applied != 1 {
+		t.Fatalf("b: %+v %v", st, err)
+	}
+	if _, err := srv.Store().DB().Exec("PRAGMA wal_checkpoint(TRUNCATE)"); err != nil {
+		t.Fatal(err)
+	}
+	files, _ := filepath.Glob(filepath.Join(srv.DataDir(), "*"))
+	scanned := 0
+	for _, f := range files {
+		raw, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		scanned += len(raw)
+		for _, m := range []string{canary, "secret-session", c.Session.UID} {
+			if bytes.Contains(raw, []byte(m)) {
+				t.Fatalf("%s contains %q", filepath.Base(f), m)
+			}
+		}
+		if bytes.Contains(raw, a.Keys.Enc) {
+			t.Fatalf("%s contains the encryption key", filepath.Base(f))
+		}
+	}
+	if scanned == 0 {
+		t.Fatal("nothing scanned")
+	}
+}
+
+// TestSSETriggersPull: Listen nudges when the server is ahead.
+func TestSSETriggersPull(t *testing.T) {
+	_, a, b := engines(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	nudge := make(chan struct{}, 1)
+	go b.Listen(ctx, nudge)
+	select {
+	case <-nudge:
+		t.Fatal("nudged while up to date")
+	case <-time.After(200 * time.Millisecond):
+	}
+	if _, err := a.Index.Apply(ctx, session("host-a", "s1", "t", "x"), index.Origin{Emit: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-nudge:
+	case <-time.After(5 * time.Second):
+		t.Fatal("no nudge after a push")
+	}
+	if st, err := b.Sync(ctx); err != nil || st.Applied != 1 {
+		t.Fatalf("b: %+v %v", st, err)
+	}
+}
+
+func TestForgetPropagates(t *testing.T) {
 	_, a, b := engines(t)
 	ctx := context.Background()
 	c := session("host-a", "s1", "first", "hello", "world")
@@ -95,12 +212,36 @@ func TestEnginePushPullForget(t *testing.T) {
 	if forgotten, _ := a.Index.IsForgotten(ctx, c.Session.UID); !forgotten {
 		t.Fatal("a did not forget")
 	}
-	if res, err := a.Index.Apply(ctx, c, index.Origin{Emit: true}); err != nil || res.Changed {
-		t.Fatalf("re-ingest after forget: %+v %v", res, err)
-	}
 	page, err := a.Client.Pull(ctx, 0, 10)
 	if err != nil || len(page.Records) != 1 || page.Records[0].Op != "forget" {
 		t.Fatalf("server keeps only the tombstone: %+v %v", page, err)
+	}
+}
+
+// TestForgetSurvivesReingest: once a tombstone arrived, the source host
+// re-reading the session neither indexes nor pushes it again.
+func TestForgetSurvivesReingest(t *testing.T) {
+	_, a, b := engines(t)
+	ctx := context.Background()
+	c := session("host-a", "s1", "first", "hello")
+	if _, err := a.Index.Apply(ctx, c, index.Origin{Emit: true}); err != nil {
+		t.Fatal(err)
+	}
+	a.Sync(ctx)
+	b.Sync(ctx)
+	if err := b.Index.Forget(ctx, c.Session.UID, true); err != nil {
+		t.Fatal(err)
+	}
+	b.Sync(ctx)
+	a.Sync(ctx)
+	if res, err := a.Index.Apply(ctx, c, index.Origin{Emit: true}); err != nil || res.Changed {
+		t.Fatalf("re-ingest after forget: %+v %v", res, err)
+	}
+	if st, err := a.Sync(ctx); err != nil || st.Pushed != 0 {
+		t.Fatalf("pushed after forget: %+v %v", st, err)
+	}
+	if hits, _ := a.Index.Search(ctx, "hello", index.Filter{}); len(hits) != 0 {
+		t.Fatalf("resurrected: %v", hits)
 	}
 }
 

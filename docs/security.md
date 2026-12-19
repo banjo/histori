@@ -45,7 +45,8 @@ says what is protected, how, and what is not.
 - **A pull-only setting that is switched off.** `[sync] push = false` is
   enforced by the client. Anyone who can edit the config file (or
   malware on the machine) can turn it off, and copies uploaded before it
-  was set stay on the server until `forget`. See
+  was set stay on the server until `forget` or `sync unpush`. The same
+  holds for `[[sync.rules]]`. See
   [Pull-only machines](#pull-only-machines-and-push-rules).
 
 ## Keys
@@ -118,7 +119,12 @@ session ID, tag strings and the key: none may appear.
 
 `[sync] push = false` in the config (or `histori sync push off`) makes a
 machine pull-only: it indexes its own sessions and pulls everyone
-else's, but uploads nothing of its own.
+else's, but uploads nothing of its own. Ordered `[[sync.rules]]` withhold
+only some of them (by tag, path, harness, platform or profile; see the
+README); everything below applies to a session a rule withholds as well.
+`TestRulesNeverUpload` checks a machine that pushes its other sessions:
+nothing of the sessions it withholds reaches the server, and every record
+it pushes decrypts to an allowed session.
 
 **What is withheld.** Everything about the machine's own sessions:
 messages, titles and other metadata, session UIDs and native IDs, the
@@ -149,20 +155,40 @@ the device token, the device name and when the machine pulls.
   machine or a build without this feature uploads normally.
 - Switching an existing machine to pull-only does not delete its earlier
   uploads. The CLI says how many sessions stopped syncing (`[stopped]` in
-  `histori list`); `histori forget <uid>` removes a copy everywhere.
+  `histori list`); `histori sync unpush --stopped` removes those copies
+  (below).
 - The background service reads the config at start. After a change, run
   `histori service restart`; `histori status` and `histori service status`
   print `push rules changed; restart the service` until then. Any CLI
   command that opens the index applies a stricter policy to the stored
   sessions right away, and the running service honours that. Until the
   restart, only sessions the service has not seen yet follow its old policy.
+- Rules are evaluated on what the index knows: tags, cwd and git repo,
+  harness, platform, profile. A session is checked when it is written, so
+  a tag added later withholds it only from then on. Its earlier copy stays
+  on the server (`[stopped]`).
 - The withheld state lives in `index.db`. A deleted index works it out
-  again from the config, but no longer knows what was uploaded before:
-  such sessions show as `local-only`, and `forget` sends no tombstone for
-  them.
+  again from the config, but no longer knows what was uploaded before.
+  Such sessions show as `local-only`, `forget` sends no tombstone for
+  them, and `histori sync unpush --force <uid>` removes their old copies.
+- A session that narrowing the adapter scope removed from the index loses
+  its state; if it comes back into scope it is checked like a new one.
 
-Switch back with `histori sync push on` (or `push = true`). New sessions
-upload again; sessions withheld until then stay local.
+**Sticky, both ways.** Withheld is sticky: when the rules (or
+`histori sync push on`) allow a withheld session again, nothing uploads
+by itself. `histori sync backfill` lists the sessions the current rules
+allow, asks, and queues each as a full copy. It never releases sessions
+the rules still withhold.
+
+**Removing earlier copies.** `histori sync unpush <uid>...` or
+`--stopped` (every withheld session that was uploaded earlier) sends a
+tombstone. The server deletes the session's records, other machines
+delete their copies on their next sync, and this machine keeps its copy,
+marked `[unpushed]`. This cannot be undone: the server refuses later
+records of a tombstoned session, so an unpushed session never syncs again
+(`backfill` skips it; `forget` still deletes it locally). `unpush`
+refuses sessions of other machines (use `forget`) and sessions that never
+left this machine.
 
 ## Redaction
 

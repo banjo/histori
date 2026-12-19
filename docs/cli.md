@@ -105,7 +105,9 @@ An agent, CI job or script should:
 - **Keep a machine's own sessions local with `sync push off`.** This is
   the same as `config set sync.push false`. The machine still pulls
   everything. `sync status --json` reports the policy and how many
-  sessions it withholds.
+  sessions it withholds. `sync backfill` and `sync unpush` ask before they
+  act; give `--yes` without a terminal (exit 1 otherwise), or
+  `sync backfill --dry-run` to only list.
 
 Exit codes:
 

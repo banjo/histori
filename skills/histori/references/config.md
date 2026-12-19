@@ -17,10 +17,17 @@ Gotchas:
   the old directory's contents (index and keys) yourself.
 - `sync.push = false` (`histori sync push off`) makes the machine pull-only:
   it indexes and searches its own sessions and pulls the others', but
-  uploads none of its own. Copies uploaded before stay on the server and
-  other machines (`[stopped]` in `histori list`). Turning it back on
-  uploads only new sessions. Check with `histori sync status`; restart the
-  service after a change.
+  uploads none of its own. `[[sync.rules]]` in the file (edit it with
+  `histori config edit`; `config set` does not write rules) withhold only
+  some sessions, by `tags`, `paths`, `harness`, `platform` or `profile`;
+  first match wins. Check with `histori sync status`; restart the service
+  after a change.
+- Withheld is sticky. Loosening uploads nothing until
+  `histori sync backfill` (asks; `--dry-run` lists, `--yes` skips the
+  question). Copies uploaded before stay on the server (`[stopped]` in
+  `histori list`); `histori sync unpush --stopped --yes` removes them from
+  the server and the other machines and is permanent: such a session never
+  syncs again. Both are the user's decision; confirm before running them.
 
 ## Which sessions are read
 

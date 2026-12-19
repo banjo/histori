@@ -236,6 +236,7 @@ tags = ["jobb"]                       # stamped on new sessions from this machin
 
 [sync]
 push = true                           # false = pull-only: this machine's sessions stay local (histori sync push off)
+                                      # [[sync.rules]] withhold only some sessions: see "Push rules" below
 
 [tools.default]                       # tool policy fallback for every adapter
 input  = "clip:65536"                 # full | clip:N | drop | summary
@@ -352,11 +353,56 @@ push = false
 - Turning it on for a machine that already synced does not delete what it
   uploaded before. Those sessions are marked `[stopped]`: their earlier
   copies stay on the server and your other machines, and the next command
-  says so once. `histori forget <uid>` removes one everywhere (and here).
-- `histori sync push on` switches back: new sessions are uploaded again,
-  sessions withheld so far stay local.
+  says so once. `histori sync unpush --stopped` removes them from the
+  server and the other machines and keeps them here, marked `[unpushed]`.
+  They can never sync again. `histori forget <uid>` removes one everywhere,
+  this machine included.
+- `histori sync push on` switches back: new sessions are uploaded again.
+  Sessions withheld so far stay local until `histori sync backfill`, which
+  lists them, asks, and uploads each in full.
 - It is a setting on the client, not enforced by the server. What that
   means: [docs/security.md](docs/security.md#pull-only-machines-and-push-rules).
+
+#### Push rules
+
+To upload some of a machine's sessions and keep others, add ordered
+`[[sync.rules]]`. A session gets the `push` value of the first rule whose
+conditions all match, else `[sync] push`:
+
+```toml
+[sync]
+push = true
+
+[[sync.rules]]                 # a deny-list: work sessions stay here
+push = false
+tags = ["jobb"]                # any of these tags (normalized like [host] tags)
+
+[[sync.rules]]
+push = false
+paths = ["~/work", "/srv/acme"]  # cwd or git repo is one of these or below it
+
+[[sync.rules]]
+push = true
+harness = ["hermes"]           # also: platform = [...], profile = [...]
+```
+
+- `push = false` plus `push = true` rules is an allow-list; `push = true`
+  plus `push = false` rules a deny-list.
+- Conditions in one rule must all match; a list matches when any element
+  does. `paths` compares whole path components (`~/work` matches
+  `~/work/x`, not `~/workshop`).
+- Sessions of other machines are never subject to rules. A session whose
+  parent (continuation, fork, subagent) is withheld is withheld too.
+- Rules are re-checked when a session changes, so a tag added later (here
+  or pulled from another machine) withholds it from then on. Its earlier
+  copy stays on the server (`[stopped]`); `histori sync unpush <uid>`
+  removes it.
+- Withheld is sticky: a session that a later rule change allows again stays
+  local until `histori sync backfill`. `sync`, `watch` and the status
+  commands say when there are such sessions.
+- A rule without `push` or without conditions, an invalid tag, a relative
+  path or an unknown key is a config error that names the rule
+  (`[[sync.rules]] #2`). `histori config show` prints the rules as loaded.
 
 ### Background service
 

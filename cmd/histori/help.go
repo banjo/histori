@@ -89,6 +89,7 @@ var examples = map[string]string{
 	"setup":                 "# first machine: create the key and write down the recovery words\n$ setup\n# other machines\n$ setup --code <code>\n$ setup --recovery",
 	"device add":            "$ device add\n$ device add --no-qr",
 	"sync":                  "$ sync\n$ sync --no-ingest",
+	"status":                "$ status\n$ status --short\n$ status --json --offline",
 	"forget":                "$ forget 3f2a\n$ forget 3f2a --yes",
 	"stats":                 "$ stats\n$ stats --harness opencode --top 0\n$ stats --json",
 	"host tag add":          "$ host tag add work\n$ host tag add work laptop --apply-existing",

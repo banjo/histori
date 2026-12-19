@@ -119,3 +119,21 @@ func CheckGlyphs(s string) error {
 	}
 	return nil
 }
+
+// Clean makes untrusted text (titles, transcripts) safe to draw: escape
+// sequences are removed, tabs become spaces and other control characters
+// are dropped. Newlines are kept.
+func Clean(s string) string {
+	s = ansi.Strip(s)
+	return strings.Map(func(r rune) rune {
+		switch {
+		case r == '\n':
+			return r
+		case r == '\t':
+			return ' '
+		case r < 0x20 || r == 0x7f || (r >= 0x80 && r < 0xa0):
+			return -1
+		}
+		return r
+	}, s)
+}

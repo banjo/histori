@@ -1,0 +1,24 @@
+histori browse
+────────────────────────────────────────────────────────────────────────────────
+search: type to search; empty lists recent sessions
+no filters
+> 2026-12-18 09:00  hermes/discord   mini       Install atuin on the mini  #work
+  2026-12-18 08:00  hermes/cli       laptop     Fix the release workflow  #wo...
+  2026-12-18 07:00  hermes/telegram  mini       (untitled)
+  2026-12-18 06:00  hermes/cli       laptop     Plan a trip to Lisbon soon
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────
+# Install atuin on the mini
+uid:      hermes/h1/default/s1
+source:   hermes / discord on mini (profile default)
+started:  2026-12-18 10:00  messages: 3
+tags:     work
+
+── user  2026-12-18 10:00:00
+  how do I install atuin on the mini?
+1/4 recent sessions
+────────────────────────────────────────────────────────────────────────────────
+up/down move   enter open   tab list keys   esc back

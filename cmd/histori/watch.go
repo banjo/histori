@@ -32,6 +32,7 @@ func watchCmd(a *app) *cobra.Command {
 					return err
 				}
 			}
+			a.backfillHint(ctx, a.errOut)
 			w := &ingest.Watcher{Engine: eng, Only: only, Debounce: debounce, Poll: poll}
 			w.AfterRun = func(ctx context.Context, st ingest.Stats, err error) {
 				if err != nil {

@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -490,5 +491,86 @@ func TestPullOnlyStatus(t *testing.T) {
 	}
 	if _, errOut, code := work.run("", "sync", "push", "maybe"); code == 0 || !strings.Contains(errOut, "want on or off") {
 		t.Fatalf("sync push maybe: %d %s", code, errOut)
+	}
+}
+
+// TestBackfillCLI: a session a tag rule withholds stays local after the
+// tag is removed (sticky) until `sync backfill`, which asks, then pushes
+// it in full.
+func TestBackfillCLI(t *testing.T) {
+	s := newTestServer(t)
+	mac, work := newMachine(t, "mac"), newMachine(t, "work")
+	work.withHermes()
+	work.appendConfig("[[sync.rules]]\npush = false\ntags = [\"jobb\"]")
+	work.must("ingest")
+	var shown struct {
+		Session struct {
+			UID          string `json:"uid"`
+			MessageCount int    `json:"message_count"`
+		} `json:"session"`
+	}
+	if err := json.Unmarshal([]byte(work.must("show", "20261218_100000_disc0001", "--json")), &shown); err != nil {
+		t.Fatal(err)
+	}
+	uid := shown.Session.UID
+	work.must("tag", "add", uid, "jobb")
+	pair(t, s, mac, work)
+	work.must("sync")
+	mac.must("sync")
+	if _, _, code := mac.run("", "show", uid); code == 0 {
+		t.Fatal("mac has the jobb session")
+	}
+
+	work.must("tag", "rm", uid, "jobb")
+	// The session's children (continuations, subagents) were withheld with
+	// it, and are released with it.
+	var local []struct {
+		UID  string `json:"uid"`
+		Sync string `json:"sync"`
+	}
+	if err := json.Unmarshal([]byte(work.must("list", "--json", "--local-only", "--all")), &local); err != nil {
+		t.Fatal(err)
+	}
+	n := strconv.Itoa(len(local))
+	if len(local) < 2 || !strings.Contains(fmt.Sprint(local), uid+" local-only") {
+		t.Fatalf("after tag rm: %+v", local)
+	}
+	if _, errOut, _ := work.run("", "sync"); !strings.Contains(errOut, n+" withheld sessions are now allowed by your rules: run `histori sync backfill`") {
+		t.Fatalf("sync hint: %s", errOut)
+	}
+	if st := work.must("sync", "status"); !strings.Contains(st, "push:      by rules (1)") || !strings.Contains(st, n+" withheld sessions are now allowed") {
+		t.Fatalf("sync status: %s", st)
+	}
+	before := serverRecords(t, s)
+	if out := work.must("sync", "backfill", "--dry-run"); !strings.Contains(out, n+" withheld sessions are allowed") ||
+		!strings.Contains(out, "by harness: hermes "+n) || !strings.Contains(out, "dry run") {
+		t.Fatalf("dry run: %s", out)
+	}
+	if _, errOut, code := work.run("", "sync", "backfill"); code == 0 || !strings.Contains(errOut, "--yes") {
+		t.Fatalf("backfill without --yes: %d %s", code, errOut)
+	}
+	if n := serverRecords(t, s); n != before {
+		t.Fatalf("server records %d -> %d before --yes", before, n)
+	}
+	if out := work.must("sync", "backfill", "--yes"); !strings.Contains(out, "released "+n+" sessions") || !strings.Contains(out, "pushed "+n+" records") {
+		t.Fatalf("backfill: %s", out)
+	}
+	if out := work.must("list", "--json", "--local-only", "--all"); out != "[]\n" {
+		t.Fatalf("still local after backfill: %s", out)
+	}
+	if out := work.must("sync", "backfill", "--dry-run"); !strings.Contains(out, "nothing to upload") {
+		t.Fatalf("second backfill: %s", out)
+	}
+	mac.must("sync")
+	var got struct {
+		Session struct {
+			MessageCount int `json:"message_count"`
+		} `json:"session"`
+	}
+	if err := json.Unmarshal([]byte(mac.must("show", uid, "--json")), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Session.MessageCount != shown.Session.MessageCount || got.Session.MessageCount == 0 {
+		t.Fatalf("mac has %d messages, work %d", got.Session.MessageCount, shown.Session.MessageCount)
 	}
 }

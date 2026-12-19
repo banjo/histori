@@ -335,6 +335,9 @@ func RenderPush(w io.Writer, r Report) {
 		line += fmt.Sprintf(", %d unpushed", p.Unpushed)
 	}
 	fmt.Fprintln(w, line)
+	if p.Releasable > 0 {
+		fmt.Fprintf(w, "           %d withheld sessions are now allowed by your rules: run `%s sync backfill`\n", p.Releasable, brand.Name)
+	}
 	if p.ServiceStale {
 		fmt.Fprintf(w, "           push rules changed; restart the service (`%s service restart`)\n", brand.Name)
 	}

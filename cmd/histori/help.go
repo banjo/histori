@@ -95,6 +95,7 @@ var examples = map[string]string{
 	"sync":                  "$ sync\n$ sync --no-ingest",
 	"sync status":           "$ sync status\n$ sync status --json",
 	"sync push":             "$ sync push\n$ sync push off\n$ sync push on",
+	"sync backfill":         "$ sync backfill --dry-run\n$ sync backfill\n$ sync backfill --yes",
 	"status":                "$ status\n$ status --short\n$ status --json --offline",
 	"forget":                "$ forget 3f2a\n$ forget 3f2a --yes",
 	"stats":                 "$ stats\n$ stats --harness opencode --top 0\n$ stats --json",

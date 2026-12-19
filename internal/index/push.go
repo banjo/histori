@@ -215,9 +215,11 @@ func (x *Index) Reconcile(ctx context.Context, hostID, fingerprint string) (res 
 			res.LocalOnly++
 		}
 	}
-	if res.Releasable, err = x.releasable(ctx, tx, hostID, false); err != nil {
+	rel, err := x.releasable(ctx, tx, hostID, false)
+	if err != nil {
 		return res, false, err
 	}
+	res.Releasable = len(rel)
 	for k, v := range map[string]string{StatePushPolicy: fingerprint, StatePushReleasable: strconv.Itoa(res.Releasable)} {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO sync_state (key, value) VALUES (?, ?)
 			ON CONFLICT (key) DO UPDATE SET value = excluded.value`, k, v); err != nil {
@@ -227,53 +229,81 @@ func (x *Index) Reconcile(ctx context.Context, hostID, fingerprint string) (res 
 	return res, true, tx.Commit()
 }
 
-// releasable counts (and with release, releases) the withheld sessions
-// of hostID that the policy now allows, parents before children: a child
+// Backfill releases the withheld sessions of hostID that the push policy
+// now allows: each syncs again and gets one full replace record set of
+// its current content. Unpushed sessions and sessions the policy still
+// withholds stay. dryRun only lists them. Either way the count is stored
+// for status (StatePushReleasable).
+func (x *Index) Backfill(ctx context.Context, hostID string, dryRun bool) ([]SessionInfo, error) {
+	tx, err := x.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	rel, err := x.releasable(ctx, tx, hostID, !dryRun)
+	if err != nil {
+		return nil, err
+	}
+	left := len(rel)
+	if !dryRun {
+		left = 0
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO sync_state (key, value) VALUES (?, ?)
+		ON CONFLICT (key) DO UPDATE SET value = excluded.value`, StatePushReleasable, strconv.Itoa(left)); err != nil {
+		return nil, err
+	}
+	return rel, tx.Commit()
+}
+
+// releasable lists (and with release, releases) the withheld sessions of
+// hostID that the policy now allows, parents before children: a child
 // is allowed once its parent is released.
-func (x *Index) releasable(ctx context.Context, tx *sql.Tx, hostID string, release bool) (int, error) {
+func (x *Index) releasable(ctx context.Context, tx *sql.Tx, hostID string, release bool) ([]SessionInfo, error) {
 	if x.push == nil {
-		return 0, nil
+		return nil, nil
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT `+sessionCols+` FROM sessions
 		WHERE host_id = ? AND withheld = ? ORDER BY started_at, id`, hostID, Withheld)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	var cand []model.Session
+	var cand []SessionInfo
 	for rows.Next() {
 		si, err := scanSession(rows)
 		if err != nil {
 			rows.Close()
-			return 0, err
+			return nil, err
 		}
-		cand = append(cand, si.Session)
+		cand = append(cand, si)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
-		return 0, err
+		return nil, err
 	}
 	released := map[string]bool{}
+	var out []SessionInfo
 	for _, s := range cand {
 		parentWithheld := false
 		if s.Parent != nil && s.Parent.UID != "" && !released[s.Parent.UID] {
 			var w int
 			err := tx.QueryRowContext(ctx, `SELECT withheld FROM sessions WHERE uid = ?`, s.Parent.UID).Scan(&w)
 			if err != nil && !errors.Is(err, sql.ErrNoRows) {
-				return 0, err
+				return nil, err
 			}
 			parentWithheld = w != SyncOK
 		}
-		if !x.push(s, parentWithheld) {
+		if !x.push(s.Session, parentWithheld) {
 			continue
 		}
 		released[s.UID] = true
+		out = append(out, s)
 		if release {
 			if err := x.release(ctx, tx, s.UID); err != nil {
-				return 0, err
+				return nil, err
 			}
 		}
 	}
-	return len(released), nil
+	return out, nil
 }
 
 // release makes a withheld session sync again and queues a full replace

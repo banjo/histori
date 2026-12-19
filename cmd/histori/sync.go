@@ -2,8 +2,11 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"log/slog"
+	"sort"
 	"strings"
 	"time"
 
@@ -11,6 +14,7 @@ import (
 
 	"github.com/banjo/histori/internal/brand"
 	"github.com/banjo/histori/internal/config"
+	"github.com/banjo/histori/internal/index"
 	"github.com/banjo/histori/internal/ingest"
 	"github.com/banjo/histori/internal/settings"
 	"github.com/banjo/histori/internal/status"
@@ -72,12 +76,136 @@ func syncCmd(a *app) *cobra.Command {
 				line += fmt.Sprintf(", %d withheld", c.Total())
 			}
 			fmt.Fprintln(cmd.OutOrStdout(), line)
+			a.backfillHint(ctx, a.errOut)
 			return err
 		},
 	}
 	cmd.Flags().BoolVar(&noIngest, "no-ingest", false, "only push and pull")
-	cmd.AddCommand(syncStatusCmd(a), syncPushCmd(a))
+	cmd.AddCommand(syncStatusCmd(a), syncPushCmd(a), syncBackfillCmd(a))
 	return cmd
+}
+
+// backfillHint says when withheld sessions are allowed by the current
+// rules (they stay local until `sync backfill`). It also refreshes the
+// count status shows.
+func (a *app) backfillHint(ctx context.Context, w io.Writer) {
+	idx, err := a.index(ctx)
+	if err != nil {
+		return
+	}
+	id, ok := a.knownHostID()
+	if !ok {
+		return
+	}
+	if rel, err := idx.Backfill(ctx, id, true); err == nil && len(rel) > 0 {
+		fmt.Fprintf(w, "%d withheld sessions are now allowed by your rules: run `%s sync backfill`\n", len(rel), brand.Name)
+	}
+}
+
+// syncBackfillCmd pushes withheld sessions that the rules allow now.
+func syncBackfillCmd(a *app) *cobra.Command {
+	var yes, dryRun bool
+	cmd := &cobra.Command{
+		Use:   "backfill",
+		Short: "Upload sessions that were kept local and that your push rules now allow",
+		Long: `A session withheld by [sync] stays withheld when the rules later allow it
+(say after ` + "`sync push on`" + ` or a removed tag): loosening never uploads
+anything by itself. backfill lists those sessions, asks, then queues
+each one as a full copy and pushes.
+
+Sessions the rules still withhold, and sessions removed from the server
+with ` + "`sync unpush`" + `, are never released.`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			ctx := cmd.Context()
+			idx, err := a.index(ctx)
+			if err != nil {
+				return err
+			}
+			host, err := a.hostInfo()
+			if err != nil {
+				return err
+			}
+			rel, err := idx.Backfill(ctx, host.ID, true)
+			if err != nil {
+				return err
+			}
+			if len(rel) == 0 {
+				fmt.Fprintln(a.out, "nothing to upload: no withheld session is allowed by the current rules")
+				return nil
+			}
+			fmt.Fprintf(a.out, "%d withheld sessions are allowed by your rules now:\n", len(rel))
+			describeSessions(a.out, rel)
+			if dryRun {
+				fmt.Fprintln(a.out, "dry run: nothing changed")
+				return nil
+			}
+			if !yes {
+				if !a.interactive() {
+					return fmt.Errorf("uploading needs confirmation: run `%s sync backfill --yes` (or --dry-run to only list)", brand.Name)
+				}
+				ans, err := a.readLine(fmt.Sprintf("Push %d sessions that were kept local? [y/N] ", len(rel)))
+				if err != nil {
+					return err
+				}
+				if !strings.EqualFold(ans, "y") && !strings.EqualFold(ans, "yes") {
+					return errors.New("nothing uploaded")
+				}
+			}
+			rel, err = idx.Backfill(ctx, host.ID, false)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(a.out, "released %d sessions\n", len(rel))
+			eng, ok, err := a.syncEngine(ctx)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				fmt.Fprintf(a.out, "they upload once sync is set up (`%s login`, `%s setup`)\n", brand.Name, brand.Name)
+				return nil
+			}
+			var st syncclient.Stats
+			if err := eng.Push(ctx, &st); err != nil {
+				return fmt.Errorf("the sessions are queued; `%s sync` will send them: %w", brand.Name, err)
+			}
+			fmt.Fprintf(a.out, "pushed %d records\n", st.Pushed)
+			return nil
+		},
+	}
+	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "do not ask")
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "only list what would be uploaded")
+	cmd.MarkFlagsMutuallyExclusive("yes", "dry-run")
+	return cmd
+}
+
+// describeSessions summarizes sessions by harness and by tag.
+func describeSessions(w io.Writer, list []index.SessionInfo) {
+	harness, tags := map[string]int{}, map[string]int{}
+	for _, s := range list {
+		harness[string(s.Harness)]++
+		if len(s.Tags) == 0 {
+			tags["(untagged)"]++
+		}
+		for _, t := range s.Tags {
+			tags[t]++
+		}
+	}
+	fmt.Fprintf(w, "  by harness: %s\n", counts(harness))
+	fmt.Fprintf(w, "  by tag:     %s\n", counts(tags))
+}
+
+func counts(m map[string]int) string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	parts := make([]string, len(keys))
+	for i, k := range keys {
+		parts[i] = fmt.Sprintf("%s %d", k, m[k])
+	}
+	return strings.Join(parts, ", ")
 }
 
 // syncStatusCmd prints what this machine pushes and what it keeps.
@@ -100,6 +228,7 @@ your other machines.`,
 			if _, err := a.index(ctx); err != nil {
 				return err
 			}
+			a.backfillHint(ctx, io.Discard) // refreshes the releasable count
 			r := status.Collect(ctx, a.statusDeps(), status.Options{Offline: true, NoService: true})
 			if asJSON {
 				return writeJSON(a.out, struct {
@@ -130,7 +259,8 @@ here, but nothing of them is uploaded; sessions from your other machines
 still arrive. Copies uploaded earlier stay on the server and your other
 machines.
 
-on uploads new sessions again. Sessions withheld so far stay local.
+on uploads new sessions again. Sessions withheld so far stay local;
+` + "`" + brand.Name + ` sync backfill` + "`" + ` uploads them.
 
 Same as ` + "`" + brand.Name + ` config set sync.push true|false` + "`" + `. The background service
 reads the config at start: restart it after a change.`,
@@ -170,8 +300,13 @@ reads the config at start: restart it after a change.`,
 			fmt.Fprintf(a.out, "%s = %v\n", s.Path, on)
 			a.settingNotes(s)
 			// Apply it to the stored sessions now (says what stopped syncing).
-			_, err = a.index(cmd.Context())
-			return err
+			if _, err := a.index(cmd.Context()); err != nil {
+				return err
+			}
+			if on {
+				a.backfillHint(cmd.Context(), a.errOut)
+			}
+			return nil
 		},
 	}
 }

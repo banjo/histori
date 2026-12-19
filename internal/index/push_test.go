@@ -454,3 +454,57 @@ func TestPushLineage(t *testing.T) {
 		t.Fatalf("late child rows: %d", n)
 	}
 }
+
+// TestPushBackfill: backfill releases withheld sessions the policy now
+// allows (parents before children) as full replace sets, and never
+// unpushed ones or ones the policy still withholds.
+func TestPushBackfill(t *testing.T) {
+	ctx := context.Background()
+	x := open(t)
+	x.SetPushPolicy(denyOwn)
+	parent := sess("bp", "discord", "parent")
+	child := sess("bc", "discord", "child")
+	child.Parent = &model.Relation{UID: parent.UID, Kind: model.RelSubagent}
+	tagged := sess("bt", "discord", "still work")
+	tagged.Tags = []string{"jobb"}
+	gone := sess("bu", "discord", "unpushed")
+	for _, s := range []model.Session{parent, child, tagged, gone} {
+		mustApply(t, x, Change{Session: s, Replace: true, Messages: []model.Message{msg("m1", model.RoleUser, "a", 0), msg("m2", model.RoleAssistant, "b", 1)}}, Origin{Emit: true})
+	}
+	if _, err := x.db.Exec(`UPDATE sessions SET withheld = ? WHERE uid = ?`, Unpushed, gone.UID); err != nil {
+		t.Fatal(err)
+	}
+	x.SetPushPolicy(denyTag("jobb"))
+	dry, err := x.Backfill(ctx, ownHost, true)
+	if err != nil || len(dry) != 2 || dry[0].UID != parent.UID || dry[1].UID != child.UID {
+		t.Fatalf("dry run: %+v %v", dry, err)
+	}
+	if ids, _ := x.OutboxIDs(ctx); len(ids) != 0 {
+		t.Fatalf("dry run queued %v", ids)
+	}
+	if n, _ := x.GetStateInt(ctx, StatePushReleasable); n != 2 {
+		t.Fatalf("stored releasable %d", n)
+	}
+	rel, err := x.Backfill(ctx, ownHost, false)
+	if err != nil || len(rel) != 2 {
+		t.Fatalf("backfill: %+v %v", rel, err)
+	}
+	recs, err := x.Outbox(ctx, 0, 10)
+	if err != nil || len(recs) != 2 {
+		t.Fatalf("outbox: %+v %v", recs, err)
+	}
+	for _, r := range recs {
+		p, _ := record.Decode(r.Payload)
+		if r.Kind != record.KindReplace || len(p.Messages) != 2 || (r.SessionUID != parent.UID && r.SessionUID != child.UID) {
+			t.Fatalf("record %s %s with %d messages", r.Kind, r.SessionUID, len(p.Messages))
+		}
+	}
+	for uid, want := range map[string]int{parent.UID: SyncOK, child.UID: SyncOK, tagged.UID: Withheld, gone.UID: Unpushed} {
+		if w, _ := pushState(t, x, uid); w != want {
+			t.Errorf("%s: withheld %d, want %d", uid, w, want)
+		}
+	}
+	if n, _ := x.GetStateInt(ctx, StatePushReleasable); n != 0 {
+		t.Fatalf("stored releasable after backfill %d", n)
+	}
+}

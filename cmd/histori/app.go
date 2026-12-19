@@ -19,6 +19,7 @@ import (
 	"github.com/banjo/histori/internal/ingest"
 	"github.com/banjo/histori/internal/model"
 	"github.com/banjo/histori/internal/redact"
+	"github.com/banjo/histori/internal/ui"
 )
 
 // app holds lazily loaded shared state for one CLI invocation.
@@ -27,6 +28,8 @@ type app struct {
 	stdin   io.Reader
 	out     io.Writer
 	errOut  io.Writer
+	// mode is how this invocation renders and whether it may prompt.
+	mode ui.Mode
 
 	cfg      *config.Config
 	adapters []adapter.Adapter
@@ -156,8 +159,9 @@ var stdinTTY = func(r io.Reader) bool {
 	return ok && term.IsTerminal(int(f.Fd()))
 }
 
-// interactive reports whether the CLI may ask questions on stdin.
-func (a *app) interactive() bool { return stdinTTY(a.stdin) }
+// interactive reports whether the CLI may ask questions on stdin; never
+// in plain mode.
+func (a *app) interactive() bool { return !a.mode.Plain && stdinTTY(a.stdin) }
 
 // configPath is the config file this invocation reads and writes.
 func (a *app) configPath() string {

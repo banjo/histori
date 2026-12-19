@@ -14,6 +14,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/banjo/histori/internal/brand"
+	"github.com/banjo/histori/internal/ui"
 )
 
 func main() {
@@ -24,7 +25,7 @@ func main() {
 func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	a := &app{stdin: stdin, out: stdout, errOut: stderr}
+	a := &app{stdin: stdin, out: stdout, errOut: stderr, mode: ui.Detect(stdin, stdout, stderr, os.Environ(), args)}
 	defer a.close()
 	root := newRoot(a)
 	root.SetArgs(args)
@@ -62,6 +63,11 @@ func newRoot(a *app) *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
+	// --plain and --no-color are read by ui.Detect before cobra parses;
+	// they are declared here so cobra accepts and documents them.
+	var plain, noColor bool
+	root.PersistentFlags().BoolVar(&plain, "plain", false, "plain output: no colors, menus or full-screen views (also $"+ui.PlainEnv+"=1)")
+	root.PersistentFlags().BoolVar(&noColor, "no-color", false, "styled output without colors (also $NO_COLOR)")
 	root.PersistentFlags().StringVar(&a.cfgPath, "config", "", "config file (default "+"$"+brand.Env("CONFIG")+" or ~/.config/"+brand.Name+"/config.toml)")
 	root.AddCommand(&cobra.Command{
 		Use:   "version",

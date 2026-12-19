@@ -49,24 +49,3 @@ apply to sessions as they are next read.`,
 	cmd.Flags().BoolVar(&rebuild, "rebuild", false, "re-read every session and re-apply the tool policy")
 	return cmd
 }
-
-func configCmd(a *app) *cobra.Command {
-	cmd := &cobra.Command{Use: "config", Short: "Inspect configuration"}
-	cmd.AddCommand(&cobra.Command{
-		Use:   "show",
-		Short: "Print the effective configuration, including adapter defaults",
-		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			cfg, err := a.config()
-			if err != nil {
-				return err
-			}
-			fmt.Fprint(a.out, cfg.Describe(a.adapters))
-			if h, err := a.hostInfo(); err == nil {
-				fmt.Fprintf(a.out, "\n# host: %s (%s)\n", h.Name, h.ID)
-			}
-			return nil
-		},
-	})
-	return cmd
-}

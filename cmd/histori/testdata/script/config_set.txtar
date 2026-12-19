@@ -1,0 +1,113 @@
+# config set/unset change only the target lines of a commented config.
+exec histori config path
+stdout 'home/.config/histori/config.toml$'
+chmod 0640 home/.config/histori/config.toml
+
+exec histori config set adapters.hermes.include_cron true
+stdout '^adapters.hermes.include_cron = true$'
+stderr 'takes effect on next ingest; run `histori ingest --rebuild`'
+exec histori config set adapters.hermes.sources discord cli
+exec histori config set 'adapters.opencode.tools."mcp__*".output' clip:8192
+exec histori config set host.tags Work laptop
+exec histori config unset clip_bytes
+stdout '^clip_bytes unset$'
+cmp home/.config/histori/config.toml want.toml
+[!windows] exec ls -l home/.config/histori/config.toml
+[!windows] stdout '^-rw-r-----'
+
+# get and list read the effective values with their source.
+exec histori config get adapters.hermes.include_cron
+stdout '^true$'
+exec histori config get adapters.hermes.sources --json
+stdout '"value": \['
+stdout '"source": "file"'
+exec histori config get clip_bytes
+stdout '^65536$'
+exec histori config list
+stdout '^adapters.hermes.include_cron +true +file$'
+stdout '^clip_bytes +65536 +default$'
+exec histori config list --json
+stdout '"key": "server.url"'
+
+# Invalid values, unknown keys and unsafe placements write nothing.
+cp home/.config/histori/config.toml before.toml
+! exec histori config set clip_bytes -1
+stderr 'want a positive number'
+! exec histori config set adapters.hermes.reasoning maybe
+stderr 'not one of full, marker, drop'
+! exec histori config set adapters.opencode.tools.bash.output clip:abc
+stderr 'invalid mode'
+! exec histori config set host.tags BAD!
+stderr 'host.tags'
+! exec histori config set adapters.hermes.include_crons true
+stderr 'unknown setting'
+! exec histori config set data_dir /elsewhere
+stderr 'moves nothing'
+cmp home/.config/histori/config.toml before.toml
+
+cp inline.toml home/.config/histori/config.toml
+! exec histori config set adapters.hermes.include_cron true
+stderr 'inline table'
+stderr 'histori config edit'
+cmp home/.config/histori/config.toml inline.toml
+
+cp multiline.toml home/.config/histori/config.toml
+! exec histori config set host_name x
+stderr 'multi-line string'
+cmp home/.config/histori/config.toml multiline.toml
+
+# An env override is reported.
+rm home/.config/histori/config.toml
+env HISTORI_SERVER_URL=https://env.example.com
+exec histori config set server.url https://file.example.com
+stderr 'HISTORI_SERVER_URL is set and overrides the file'
+exec histori config get server.url --json
+stdout '"source": "env:HISTORI_SERVER_URL"'
+
+# config edit needs a terminal.
+! exec histori config edit
+stderr 'config edit needs a terminal'
+
+# Completion offers keys and enum values.
+exec histori __complete config set adapters.hermes.r
+stdout '^adapters.hermes.reasoning\t'
+exec histori __complete config set adapters.hermes.reasoning ''
+stdout '^marker$'
+exec histori __complete config get ''
+stdout '^server.url\t'
+
+-- home/.config/histori/config.toml --
+# my histori config
+host_name = "mini"   # shown on other machines
+clip_bytes = 4096
+
+[adapters.hermes]
+# which chats
+sources = [
+  "discord", # gateway
+  "telegram",
+]
+
+# keep this comment
+[adapters.opencode.tools."mcp__*"]
+output = "drop" # too big
+-- want.toml --
+# my histori config
+host_name = "mini"   # shown on other machines
+
+[adapters.hermes]
+include_cron = true
+# which chats
+sources = ["discord", "cli"]
+
+# keep this comment
+[adapters.opencode.tools."mcp__*"]
+output = "clip:8192" # too big
+
+[host]
+tags = ["laptop", "work"]
+-- inline.toml --
+adapters = { hermes = { enabled = true } }
+-- multiline.toml --
+host_name = """
+mini"""

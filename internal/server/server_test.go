@@ -187,3 +187,17 @@ func TestWebPages(t *testing.T) {
 		}
 	}
 }
+
+func TestLandingPage(t *testing.T) {
+	e := newEnv(t, Config{})
+	res, body := e.do("", "GET", "/", nil, "")
+	csp := res.Header.Get("Content-Security-Policy")
+	if res.StatusCode != 200 || !strings.Contains(string(body), "Search and sync your agent history") ||
+		strings.Contains(string(body), "{{") || !strings.Contains(csp, "frame-ancestors 'none'") ||
+		strings.Contains(csp, "connect-src") {
+		t.Fatalf("/: %d %s %.80s", res.StatusCode, csp, body)
+	}
+	if res, _ := e.do("", "GET", "/nope", nil, ""); res.StatusCode == 200 {
+		t.Fatalf("unknown path served the landing page: %d", res.StatusCode)
+	}
+}

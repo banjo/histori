@@ -10,6 +10,8 @@ stdout '^db = "" # auto: '
 stdout '^\[tools.default\]$'
 stdout '^\[host\]$'
 stdout '^tags = \[\]$'
+stdout '^\[sync\]$'
+stdout '^push = true$'
 stdout '^index_output = false$'
 stdout '^reasoning = "full"$'
 stdout '^\[adapters.hermes.tools.skill_view\]$'
@@ -35,6 +37,14 @@ cp bad.toml home/.config/histori/config.toml
 ! exec histori config show
 stderr 'unknown key "adapters.hermes.include_crons"'
 
+# [sync] push = false is shown; unknown [sync] keys fail.
+cp pullonly.toml home/.config/histori/config.toml
+exec histori config show
+stdout '^push = false$'
+cp badsync.toml home/.config/histori/config.toml
+! exec histori config show
+stderr 'unknown key "sync.foo"'
+
 -- custom.toml --
 [adapters.hermes]
 include_cron = true
@@ -45,3 +55,9 @@ enabled = false
 -- bad.toml --
 [adapters.hermes]
 include_crons = true
+-- pullonly.toml --
+[sync]
+push = false
+-- badsync.toml --
+[sync]
+foo = 1

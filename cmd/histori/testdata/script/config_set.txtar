@@ -29,6 +29,17 @@ stdout '^clip_bytes +65536 +default$'
 exec histori config list --json
 stdout '"key": "server.url"'
 
+# sync.push is settable and defaults to true.
+exec histori config get sync.push
+stdout '^true$'
+cp home/.config/histori/config.toml keep.toml
+exec histori config set sync.push false
+exec histori config get sync.push
+stdout '^false$'
+exec histori config show
+stdout '^push = false$'
+cp keep.toml home/.config/histori/config.toml
+
 # Invalid values, unknown keys and unsafe placements write nothing.
 cp home/.config/histori/config.toml before.toml
 ! exec histori config set clip_bytes -1

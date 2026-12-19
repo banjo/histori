@@ -8,6 +8,7 @@ General
 Host
     host.tags                                ["work"]                          file
 Sync
+    sync.push                                                                  default
     server.url                                                                 default
 Hermes
     adapters.hermes.enabled                                                    default
@@ -23,7 +24,6 @@ opencode
 Tool policies
     edit hermes tool policies
     edit opencode tool policies
-    tools.default.input                                                        default
 
 config changed on disk; reload (R) and save again
 ────────────────────────────────────────────────────────────────────────────────────────────────────

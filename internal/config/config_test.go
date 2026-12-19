@@ -140,3 +140,26 @@ func TestToolPolicyRejects(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadSync(t *testing.T) {
+	c, err := Load(filepath.Join(t.TempDir(), "nope.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !c.Sync.PushDefault() || !strings.Contains(c.Describe(nil), "[sync]\npush = true\n") {
+		t.Fatalf("default [sync]: %v\n%s", c.Sync.PushDefault(), c.Describe(nil))
+	}
+	c, err = Load(write(t, "[sync]\npush = false\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Sync.PushDefault() || !strings.Contains(c.Describe(nil), "[sync]\npush = false\n") {
+		t.Fatalf("push = false: %v\n%s", c.Sync.PushDefault(), c.Describe(nil))
+	}
+	if _, err := Load(write(t, "[sync]\nfoo = 1\n")); err == nil || !strings.Contains(err.Error(), `unknown key "sync.foo"`) {
+		t.Fatalf("unknown [sync] key: %v", err)
+	}
+	if _, err := Load(write(t, "[sync]\npush = \"no\"\n")); err == nil {
+		t.Fatal("push = \"no\" accepted")
+	}
+}

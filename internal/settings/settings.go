@@ -143,6 +143,7 @@ var static = []Setting{
 	{Path: "clip_bytes", Group: GroupGeneral, Type: Int, Help: "default clip size for tool input/output and reasoning", Effect: EffectNextIngest, validate: positive},
 	{Path: "redact_patterns", Group: GroupGeneral, Type: List, Help: "extra regular expressions to mask before storing", Effect: EffectNextIngest, validate: regexps},
 	{Path: "host.tags", Group: GroupHost, Type: Tags, Help: "tags stamped on every new session from this machine", Effect: EffectHostTags},
+	{Path: "sync.push", Group: GroupSync, Type: Bool, Help: "upload this machine's sessions; false = pull-only (they stay local)", Effect: EffectRestart},
 	{Path: "server.url", Group: GroupSync, Type: URL, Help: "sync server URL", Effect: EffectReadOnlySignedIn, Env: brand.Env("SERVER_URL")},
 	{Path: "adapters.hermes.enabled", Group: GroupHermes, Type: Bool, Help: "ingest Hermes Agent sessions", Effect: EffectRestart},
 	{Path: "adapters.hermes.home", Group: GroupHermes, Type: Path, Help: "Hermes home with state.db (default $HERMES_HOME or ~/.hermes)", Effect: EffectRestart},

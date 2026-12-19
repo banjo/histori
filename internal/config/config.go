@@ -20,6 +20,7 @@ import (
 	"github.com/banjo/histori/internal/brand"
 	"github.com/banjo/histori/internal/model"
 	"github.com/banjo/histori/internal/policy"
+	"github.com/banjo/histori/internal/pushpolicy"
 )
 
 // DefaultClipBytes is the size above which tool input/output is clipped.
@@ -48,6 +49,8 @@ type Config struct {
 	ClipBytes      int      `toml:"clip_bytes"`
 	Server         Server   `toml:"server"`
 	Host           Host     `toml:"host"`
+	// Sync is [sync]: which of this machine's sessions may be pushed.
+	Sync pushpolicy.Policy `toml:"sync"`
 	// Tools holds [tools.default], the policy fallback for every adapter.
 	Tools map[string]policy.Tool `toml:"tools"`
 
@@ -125,6 +128,9 @@ func Parse(b []byte, path string) (*Config, error) {
 		return nil, fmt.Errorf("%s: [host] tags: %w", path, err)
 	}
 	c.Host.Tags = tags
+	if err := c.Sync.Validate(); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
 	for name := range c.Tools {
 		if name != "default" {
 			return nil, fmt.Errorf("%s: [tools.%s]: only [tools.default] is global; put tool entries under [adapters.<name>.tools]", path, name)
@@ -257,6 +263,7 @@ func (c *Config) Describe(adapters []adapter.Adapter) string {
 	fmt.Fprintf(&b, "redact_patterns = %s\n", TOMLStrings(c.RedactPatterns))
 	fmt.Fprintf(&b, "\n[server]\nurl = %q\n", c.ServerURL())
 	fmt.Fprintf(&b, "\n[host]\ntags = %s\n", TOMLStrings(c.Host.Tags))
+	fmt.Fprintf(&b, "\n# push = false keeps this machine's sessions local (pull-only).\n[sync]\npush = %v\n", c.Sync.PushDefault())
 	def := c.Policy("")
 	fmt.Fprintf(&b, "\n# Tool policy fallback; per-adapter [adapters.<name>.tools.<glob>] entries override it.\n")
 	fmt.Fprintf(&b, "[tools.default]\n")

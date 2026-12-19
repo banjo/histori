@@ -333,3 +333,7 @@ Tests use synthetic fixtures built from the real Hermes schema
 (`internal/adapter/hermes/hermestest`) and opencode layouts
 (`internal/adapter/opencode/opencodetest`); server tests run in-process
 with a virtual WebAuthn authenticator.
+
+## License
+
+MIT, see [LICENSE](LICENSE).

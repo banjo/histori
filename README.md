@@ -46,6 +46,20 @@ follows `$(brew --prefix)/opt/histori`, so it survives upgrades), not
 `brew services`. Completions for bash, zsh and fish come with the
 formula.
 
+### Install script
+
+```sh
+curl -fsSL https://github.com/banjo/histori/releases/latest/download/install.sh | sh
+```
+
+It downloads the latest release for your OS and CPU, checks it against
+the release's `checksums.txt`, puts `histori` in `~/.local/bin` (no sudo)
+and restarts `histori service` if it runs. Run it again to upgrade.
+`… | HISTORI_VERSION=0.2.0 sh` pins a version, `… | HISTORI_INSTALL_DIR=…
+sh` picks another directory. It refuses to replace a Homebrew-managed histori
+(use `brew upgrade histori`). To read it first:
+[scripts/install.sh](scripts/install.sh).
+
 ### Go
 
 ```sh
@@ -76,7 +90,7 @@ histori version     # histori v0.2.0 (commit …, …, go1.27.3 darwin/arm64)
 
 To upgrade, repeat it and run `histori service restart` if the service
 is installed (or `histori service install` if the binary moved). There is
-no `histori upgrade`.
+no `histori upgrade`; the install script does both steps.
 
 macOS: `curl` and Homebrew don't quarantine what they download, so the
 binary just runs. An archive downloaded with a **browser** is

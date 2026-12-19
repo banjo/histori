@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -294,5 +295,177 @@ func TestBumpFormulaTap(t *testing.T) {
 	f := git("--git-dir", remote, "show", "main:Formula/histori.rb")
 	if !strings.Contains(f, sums["histori_0.2.0_linux_amd64.tar.gz"]) {
 		t.Errorf("pushed formula:\n%s", f)
+	}
+}
+
+// stubHistori is the histori binary inside the install.sh fixtures: it
+// answers `version`, exits with $STUB_STATUS for `service status` (4, not
+// installed, by default) and records `service restart` in $STUB_LOG.
+const stubHistori = `#!/bin/sh
+case "$1 ${2:-}" in
+  "version ") echo "histori v9.9.9 (stub)" ;;
+  "service status") exit "${STUB_STATUS:-4}" ;;
+  "service restart") echo restart >> "$STUB_LOG" ;;
+  *) exit 64 ;;
+esac
+`
+
+// releaseFixture lays out what install.sh downloads (checksums.txt and
+// this platform's archive, plus another platform's) in a temp dir and
+// returns its file:// URL.
+func releaseFixture(t *testing.T) (dir, url string) {
+	t.Helper()
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" || runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64" {
+		t.Skipf("install.sh has no build for %s/%s", runtime.GOOS, runtime.GOARCH)
+	}
+	need(t, "sh", "curl", "tar")
+	dir = t.TempDir()
+	this := "histori_9.9.9_" + runtime.GOOS + "_" + runtime.GOARCH + ".tar.gz"
+	other := "histori_9.9.9_windows_amd64.tar.gz"
+	tarGz(t, filepath.Join(dir, this), map[string]string{"histori": stubHistori, "README.md": "readme\n", "LICENSE": "MIT\n"})
+	tarGz(t, filepath.Join(dir, other), map[string]string{"histori": "#!/bin/sh\necho wrong platform\n"})
+	if err := os.WriteFile(filepath.Join(dir, "install.sh"), []byte("not part of the test"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	writeChecksums(t, dir, other, this, "install.sh")
+	return dir, "file://" + dir
+}
+
+func installSh(t *testing.T, env ...string) (string, int) {
+	t.Helper()
+	return run(t, env, "sh", "install.sh")
+}
+
+func TestInstallScript(t *testing.T) {
+	_, base := releaseFixture(t)
+	home := t.TempDir()
+	log := filepath.Join(t.TempDir(), "calls")
+	env := []string{"HOME=" + home, "HISTORI_DOWNLOAD_BASE=" + base, "STUB_LOG=" + log}
+	bin := filepath.Join(home, ".local", "bin", "histori")
+
+	out, code := installSh(t, env...)
+	if code != 0 {
+		t.Fatalf("exit %d:\n%s", code, out)
+	}
+	st, err := os.Stat(bin)
+	if err != nil {
+		t.Fatalf("not installed in ~/.local/bin: %v\n%s", err, out)
+	}
+	if st.Mode().Perm() != 0o755 {
+		t.Errorf("mode %v", st.Mode())
+	}
+	for _, want := range []string{"histori v9.9.9 (stub)", "installed " + bin, "is not on your PATH", `export PATH="` + filepath.Dir(bin) + `:$PATH"`} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "restarting") {
+		t.Errorf("restarted a service that is not installed:\n%s", out)
+	}
+	if entries, _ := os.ReadDir(filepath.Dir(bin)); len(entries) != 1 {
+		t.Errorf("install dir holds %d entries, want only histori", len(entries))
+	}
+
+	// A re-run replaces an older binary.
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\necho old\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if out, code := installSh(t, env...); code != 0 {
+		t.Fatalf("re-run: exit %d:\n%s", code, out)
+	}
+	if b, _ := os.ReadFile(bin); string(b) != stubHistori {
+		t.Errorf("re-run left %q", b)
+	}
+
+	// A running service is restarted.
+	out, code = installSh(t, append(env, "STUB_STATUS=0")...)
+	if b, _ := os.ReadFile(log); code != 0 || string(b) != "restart\n" || !strings.Contains(out, "restarting the background service") {
+		t.Errorf("service restart: exit %d, calls %q:\n%s", code, b, out)
+	}
+}
+
+func TestInstallScriptDirOnPath(t *testing.T) {
+	_, base := releaseFixture(t)
+	dir := filepath.Join(t.TempDir(), "my bin")
+	out, code := installSh(t, "HISTORI_INSTALL_DIR="+dir, "HISTORI_DOWNLOAD_BASE="+base+"/", "PATH="+basePATH+":"+dir)
+	if code != 0 {
+		t.Fatalf("exit %d:\n%s", code, out)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "histori")); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out, "not on your PATH") {
+		t.Errorf("PATH hint although the dir is on PATH:\n%s", out)
+	}
+}
+
+func TestInstallScriptBadChecksum(t *testing.T) {
+	fixture, base := releaseFixture(t)
+	sums, err := os.ReadFile(filepath.Join(fixture, "checksums.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	this := "histori_9.9.9_" + runtime.GOOS + "_" + runtime.GOARCH + ".tar.gz"
+	var fixed []string
+	for _, l := range strings.Split(strings.TrimSpace(string(sums)), "\n") {
+		if strings.HasSuffix(l, "  "+this) {
+			l = strings.Repeat("0", 64) + "  " + this
+		}
+		fixed = append(fixed, l)
+	}
+	if err := os.WriteFile(filepath.Join(fixture, "checksums.txt"), []byte(strings.Join(fixed, "\n")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	old := []byte("#!/bin/sh\necho the old one\n")
+	if err := os.WriteFile(filepath.Join(dir, "histori"), old, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	out, code := installSh(t, "HISTORI_INSTALL_DIR="+dir, "HISTORI_DOWNLOAD_BASE="+base)
+	if code == 0 || !strings.Contains(out, "checksum mismatch") {
+		t.Errorf("exit %d:\n%s", code, out)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "histori")); !bytes.Equal(b, old) {
+		t.Errorf("the old binary changed: %q", b)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
+		t.Errorf("install dir holds %d entries after a failed install", len(entries))
+	}
+}
+
+func TestInstallScriptRefusesHomebrew(t *testing.T) {
+	_, base := releaseFixture(t)
+	prefix := t.TempDir()
+	cellar := filepath.Join(prefix, "Cellar", "histori", "1", "bin")
+	if err := os.MkdirAll(cellar, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cellar, "histori"), []byte(stubHistori), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(prefix, "bin"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("../Cellar/histori/1/bin/histori", filepath.Join(prefix, "bin", "histori")); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	out, code := installSh(t, "HISTORI_INSTALL_DIR="+dir, "HISTORI_DOWNLOAD_BASE="+base, "PATH="+filepath.Join(prefix, "bin")+":"+basePATH)
+	if code == 0 || !strings.Contains(out, "histori is managed by Homebrew") || !strings.Contains(out, "run: brew upgrade histori") {
+		t.Errorf("exit %d:\n%s", code, out)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+		t.Errorf("installed despite Homebrew: %d entries", len(entries))
+	}
+}
+
+func TestInstallScriptMissingPlatform(t *testing.T) {
+	fixture, base := releaseFixture(t)
+	if err := os.WriteFile(filepath.Join(fixture, "checksums.txt"), []byte(strings.Repeat("1", 64)+"  histori_9.9.9_windows_amd64.tar.gz\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, code := installSh(t, "HISTORI_INSTALL_DIR="+t.TempDir(), "HISTORI_DOWNLOAD_BASE="+base)
+	if code == 0 || !strings.Contains(out, "no histori archive for "+runtime.GOOS+"/"+runtime.GOARCH) {
+		t.Errorf("exit %d:\n%s", code, out)
 	}
 }

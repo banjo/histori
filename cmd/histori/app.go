@@ -47,6 +47,11 @@ type app struct {
 
 	// sleep waits between device-code polls; tests make it instant.
 	sleep func(context.Context, time.Duration) error
+
+	// run runs harness commands (resume's probe and import) and launch
+	// hands the terminal to a harness; nil means the real ones.
+	run    adapter.Runner
+	launch func(adapter.Command) error
 }
 
 func (a *app) close() {

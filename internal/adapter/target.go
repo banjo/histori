@@ -71,6 +71,27 @@ func (c Command) Argv() []string {
 	return append([]string{n}, c.Args...)
 }
 
+// Environ is the inherited environment with Env applied (Env wins over
+// an inherited variable of the same name).
+func (c Command) Environ() []string {
+	env := os.Environ()
+	if len(c.Env) == 0 {
+		return env
+	}
+	set := map[string]bool{}
+	for _, kv := range c.Env {
+		k, _, _ := strings.Cut(kv, "=")
+		set[k] = true
+	}
+	out := make([]string, 0, len(env)+len(c.Env))
+	for _, kv := range env {
+		if k, _, _ := strings.Cut(kv, "="); !set[k] {
+			out = append(out, kv)
+		}
+	}
+	return append(out, c.Env...)
+}
+
 // String is the command as one shell-quoted line.
 func (c Command) String() string {
 	argv := c.Argv()
@@ -103,9 +124,7 @@ type ExecRunner struct{}
 func (ExecRunner) Run(ctx context.Context, c Command) (string, string, error) {
 	cmd := exec.CommandContext(ctx, c.Path, c.Args...)
 	cmd.Dir = c.Dir
-	if len(c.Env) > 0 {
-		cmd.Env = append(os.Environ(), c.Env...)
-	}
+	cmd.Env = c.Environ()
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
 	err := cmd.Run()

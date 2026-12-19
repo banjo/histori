@@ -1,0 +1,60 @@
+# histori resume opens a session of this machine in its own harness.
+mkhermes hermes
+mkopencode oc/opencode.db v2_inline
+env OPENCODE_DB=$WORK/oc/opencode.db
+env FAKE_LOG=$WORK/fake.log
+exec histori ingest
+
+# opencode (the default target): the session's cwd does not exist here.
+exec histori resume ses_v2a --print
+stdout '^opencode -s ses_v2a$'
+stderr 'session ran in /home/dev/code/app, not on this machine; using '
+exec histori resume ses_v2a --print --standalone --prompt 'go on' --cwd $WORK/hermes
+stdout '^opencode --standalone -s ses_v2a --prompt ''go on''$'
+! exists fake.log
+
+exec histori resume ses_v2a --json --cwd $WORK/hermes
+stdout '"action": "launch"'
+stdout '"harness": "opencode"'
+stdout '"native_id": "ses_v2a"'
+stdout '"dir": ".*/hermes"'
+stdout '"command": \['
+! exists fake.log
+
+# Hermes, in place with --in hermes; a configured home is passed on.
+exec histori resume disc0001 --in hermes --print --cwd $WORK
+stdout '^hermes --resume 20261218_100000_disc0001$'
+
+# A real launch: histori execs the harness in the chosen directory and
+# exits with its code.
+mkdir proj
+exec histori resume ses_v2a --cwd $WORK/proj
+exec cat fake.log
+stdout '"prog":"opencode","args":\["-s","ses_v2a"\],"dir":".*/proj"'
+env FAKE_EXIT=3
+! exec histori resume disc0001 --in hermes --cwd $WORK/proj
+env FAKE_EXIT=
+exec cat fake.log
+stdout '"prog":"hermes","args":\["--resume","20261218_100000_disc0001"\],"dir":".*/proj","hermes_home":".*/hermes"'
+
+# Refs fail like show.
+! exec histori resume hermes/
+stderr 'ambiguous'
+! exec histori resume nosuchsession
+stderr 'no such session'
+! exec histori resume ses_v2a --in claude
+stderr 'unknown harness "claude" for --in'
+! exec histori resume ses_v2a --cwd $WORK/nope
+stderr 'not a directory'
+
+# A session of another machine cannot open in place in Hermes.
+cp other-host.json home/.local/share/histori/host.json
+! exec histori resume ses_v2a --in hermes --print
+stderr 'cannot import'
+
+-- other-host.json --
+{"id":"other-host-0000"}
+-- home/.config/histori/config.toml --
+host_name = "testbox"
+[adapters.hermes]
+home = "$WORK/hermes"

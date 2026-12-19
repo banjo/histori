@@ -1,6 +1,7 @@
 # Release builds for five targets (CGO off, pure Go): archives with the
 # binary and README, plus checksums.txt. A pushed v* tag publishes a GitHub
-# release with them; a manual run (workflow_dispatch) only uploads them as
+# release with them and, for stable tags, bumps Formula/histori.rb in
+# banjo/homebrew-tap; a manual run (workflow_dispatch) only uploads them as
 # workflow artifacts and never publishes anything. See docs/release.md.
 name: Release
 
@@ -137,6 +138,11 @@ jobs:
     permissions:
       contents: write
     steps:
+      # The checkout provides scripts/ and packaging/ for the tap bump, and
+      # the full history (tags) for the release notes.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - uses: actions/download-artifact@v8
         with:
           path: dist
@@ -152,3 +158,26 @@ jobs:
           case "$TAG" in *-*) pre="--prerelease" ;; esac
           gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "histori $TAG" --generate-notes $pre
+      - name: Bump the Homebrew formula
+        # Formula/histori.rb in banjo/homebrew-tap is not touched by the
+        # release itself; forgetting it leaves `brew upgrade` on the old
+        # version. Needs the HOMEBREW_TAP_TOKEN secret (fine-grained PAT,
+        # contents:write on banjo/homebrew-tap; the same one banjo/nota uses).
+        # Without it the run warns instead of failing, since the release is
+        # already published. Stable tags only (no hyphen).
+        if: ${{ !contains(github.ref_name, '-') }}
+        env:
+          TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if [ -z "$TAP_TOKEN" ]; then
+            msg="Homebrew formula NOT bumped: set the HOMEBREW_TAP_TOKEN secret, or run scripts/bump-formula.sh ${TAG#v} by hand"
+            echo "::warning::$msg"
+            echo "### :warning: $msg" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          git clone "https://x-access-token:${TAP_TOKEN}@github.com/banjo/homebrew-tap.git" "$RUNNER_TEMP/tap"
+          git -C "$RUNNER_TEMP/tap" config user.name "histori-release[bot]"
+          git -C "$RUNNER_TEMP/tap" config user.email "noreply@users.noreply.github.com"
+          scripts/bump-formula.sh "${TAG#v}" --dist dist --tap "$RUNNER_TEMP/tap"
+          echo "Homebrew formula bumped to ${TAG#v}: https://github.com/banjo/homebrew-tap/blob/main/Formula/histori.rb" >> "$GITHUB_STEP_SUMMARY"

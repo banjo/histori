@@ -52,7 +52,37 @@ Tags are never moved or deleted once pushed. If a release is broken, fix
 - **checksums**: `checksums.txt`, the `sha256sum` of the five archives.
 - **release** (tag pushes only; the only job with `contents: write`):
   checks the checksums and runs `gh release create <tag> --generate-notes`
-  with the archives and `checksums.txt`.
+  with the archives and `checksums.txt`. For a stable tag (no hyphen) it
+  then bumps the Homebrew formula: it clones `banjo/homebrew-tap` with the
+  `HOMEBREW_TAP_TOKEN` secret and runs
+  `scripts/bump-formula.sh <version> --dist dist --tap <clone>`, which
+  checks the four darwin/linux archives against `checksums.txt`, renders
+  [`packaging/homebrew/histori.rb`](../packaging/homebrew/histori.rb) into
+  `Formula/histori.rb` and pushes it as `histori-release[bot]` with the
+  message `histori <version>`.
+
+### The Homebrew tap token
+
+`HOMEBREW_TAP_TOKEN` is a fine-grained personal access token with
+**contents: read and write on `banjo/homebrew-tap` only**, stored as an
+Actions secret on banjo/histori (`gh secret set HOMEBREW_TAP_TOKEN -R
+banjo/histori`); banjo/nota uses the same token for its cask. If the
+secret is missing the release still publishes and the run shows a
+warning. Fine-grained tokens expire (at most a year): **after each
+release, check that the tap got the commit**,
+
+```sh
+gh api repos/banjo/homebrew-tap/commits --jq '.[0].commit | .author.name + " | " + .message'
+# histori-release[bot] | histori 0.2.0
+```
+
+and if not, renew the token (on both repositories) and bump by hand from a
+checkout with push access to the tap:
+
+```sh
+scripts/bump-formula.sh 0.2.0                                 # downloads the release, clones the tap, pushes
+scripts/bump-formula.sh 0.2.0 --dry-run --out /tmp/histori.rb # only render and check
+```
 
 ## Downloading
 

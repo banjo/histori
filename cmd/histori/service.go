@@ -51,6 +51,7 @@ func (a *app) serviceManager() (*service.Manager, error) {
 	if bin, err = filepath.Abs(bin); err != nil {
 		return nil, err
 	}
+	bin = stableBinary(bin)
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return nil, err
@@ -77,6 +78,31 @@ func (a *app) serviceManager() (*service.Manager, error) {
 	}
 	return &service.Manager{GOOS: serviceGOOS, Home: home, ConfigHome: cfgHome, Binary: bin, Args: args,
 		Environ: os.Environ(), DataDir: data, UID: os.Getuid(), User: name, Runner: serviceRunner}, nil
+}
+
+// stableBinary maps a Homebrew Cellar path (<prefix>/Cellar/histori/<ver>/bin/histori,
+// which os.Executable returns on Linux because it resolves symlinks) to
+// <prefix>/opt/histori/bin/histori, which `brew upgrade` repoints instead of
+// deleting. It does so only if the opt path resolves to the same file;
+// any other path is returned unchanged.
+func stableBinary(bin string) string {
+	binDir := filepath.Dir(bin)
+	verDir := filepath.Dir(binDir)
+	formulaDir := filepath.Dir(verDir)
+	cellar := filepath.Dir(formulaDir)
+	if filepath.Base(bin) != brand.Name || filepath.Base(binDir) != "bin" ||
+		filepath.Base(formulaDir) != brand.Name || filepath.Base(cellar) != "Cellar" {
+		return bin
+	}
+	opt := filepath.Join(filepath.Dir(cellar), "opt", brand.Name, "bin", brand.Name)
+	want, err := filepath.EvalSymlinks(bin)
+	if err != nil {
+		return bin
+	}
+	if got, err := filepath.EvalSymlinks(opt); err != nil || got != want {
+		return bin
+	}
+	return opt
 }
 
 func serviceCmd(a *app) *cobra.Command {

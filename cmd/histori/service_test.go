@@ -267,3 +267,92 @@ func TestSetupOffersService(t *testing.T) {
 		t.Errorf("setup with a failing install: %s", errOut)
 	}
 }
+
+// brewPrefix lays out a fake Homebrew prefix under dir: the histori
+// binary at Cellar/histori/<ver>/bin/histori for each version and, if opt
+// is non-empty, opt/histori → ../Cellar/histori/<opt> like brew links it.
+// It returns the prefix.
+func brewPrefix(t *testing.T, dir, opt string, versions ...string) string {
+	t.Helper()
+	prefix := filepath.Join(dir, "brew prefix")
+	for _, v := range versions {
+		bin := filepath.Join(prefix, "Cellar", "histori", v, "bin")
+		if err := os.MkdirAll(bin, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(bin, "histori"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.MkdirAll(filepath.Join(prefix, "opt"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(prefix, "bin"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if opt != "" {
+		if err := os.Symlink(filepath.Join("..", "Cellar", "histori", opt), filepath.Join(prefix, "opt", "histori")); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(filepath.Join("..", "Cellar", "histori", opt, "bin", "histori"), filepath.Join(prefix, "bin", "histori")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return prefix
+}
+
+func TestServiceHomebrewOptPath(t *testing.T) {
+	for _, goos := range []string{"linux", "darwin"} {
+		t.Run(goos, func(t *testing.T) {
+			m := newMachine(t, "brew-"+goos)
+			prefix := brewPrefix(t, t.TempDir(), "0.2.0", "0.2.0")
+			fakeService(t, goos, filepath.Join(prefix, "Cellar", "histori", "0.2.0", "bin", "histori"))
+			opt := filepath.Join(prefix, "opt", "histori", "bin", "histori")
+			out := m.must("service", "install")
+			if !strings.Contains(out, "(runs "+opt+" watch)") {
+				t.Errorf("install does not run the opt path:\n%s", out)
+			}
+			def := filepath.Join(m.home, ".config", "systemd", "user", "histori.service")
+			want := `ExecStart="` + opt + `" "watch"`
+			if goos == "darwin" {
+				def = filepath.Join(m.home, "Library", "LaunchAgents", "app.histori.watch.plist")
+				want = "<string>" + opt + "</string>"
+			}
+			b, err := os.ReadFile(def)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(b), want) || strings.Contains(string(b), "Cellar") {
+				t.Errorf("service definition lacks %q or names the Cellar:\n%s", want, b)
+			}
+		})
+	}
+}
+
+func TestStableBinary(t *testing.T) {
+	dir := t.TempDir()
+	linked := brewPrefix(t, filepath.Join(dir, "linked"), "0.2.0", "0.2.0")
+	other := brewPrefix(t, filepath.Join(dir, "other"), "0.1.0", "0.1.0", "0.2.0")
+	unlinked := brewPrefix(t, filepath.Join(dir, "unlinked"), "", "0.2.0")
+	plain := filepath.Join(dir, "home", ".local", "bin", "histori")
+	if err := os.MkdirAll(filepath.Dir(plain), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(plain, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cellar := func(prefix, v string) string { return filepath.Join(prefix, "Cellar", "histori", v, "bin", "histori") }
+	for _, tc := range []struct{ name, in, want string }{
+		{"cellar with matching opt link", cellar(linked, "0.2.0"), filepath.Join(linked, "opt", "histori", "bin", "histori")},
+		{"opt points at another version", cellar(other, "0.2.0"), cellar(other, "0.2.0")},
+		{"no opt link", cellar(unlinked, "0.2.0"), cellar(unlinked, "0.2.0")},
+		{"not a brew path", plain, plain},
+		{"brew bin symlink (macOS os.Executable)", filepath.Join(linked, "bin", "histori"), filepath.Join(linked, "bin", "histori")},
+		{"already the opt path", filepath.Join(linked, "opt", "histori", "bin", "histori"), filepath.Join(linked, "opt", "histori", "bin", "histori")},
+		{"other formula's cellar", filepath.Join(linked, "Cellar", "nota", "1", "bin", "histori"), filepath.Join(linked, "Cellar", "nota", "1", "bin", "histori")},
+	} {
+		if got := stableBinary(tc.in); got != tc.want {
+			t.Errorf("%s: stableBinary(%s) = %s, want %s", tc.name, tc.in, got, tc.want)
+		}
+	}
+}

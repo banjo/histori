@@ -70,6 +70,7 @@ var examples = map[string]string{
 	"list":                  "$ list\n$ list --platform discord --since 7d\n$ list --tag work --json",
 	"search":                "$ search \"rate limit\"\n$ search deploy --harness opencode --since 30d\n$ search docker --json",
 	"show":                  "$ show 3f2a\n$ show 3f2a --full\n$ show 3f2a --json",
+	"commands":              "$ commands\n$ commands --json",
 	"init":                  "$ init\n$ init --yes --host-name laptop --adapters hermes,opencode --tag work --no-service\n$ init --yes --server https://sync.example.com --json",
 	"settings":              "$ settings\n$ config set adapters.hermes.include_cron true",
 	"browse":                "$ browse\n$ browse atuin --platform discord\n$ show \"$($ browse --print)\"",

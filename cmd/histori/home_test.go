@@ -142,7 +142,8 @@ func TestHomeCommandMap(t *testing.T) {
 	root := newRoot(&app{})
 	for kind, want := range map[home.Kind]string{
 		home.Status: "status", home.SyncNow: "sync", home.Tools: "tools", home.Help: "--help",
-		home.Devices: "devices", home.Tags: "host tag ls",
+		home.Devices: "devices", home.Tags: "host tag ls", home.GetStarted: "init",
+		home.Browse: "browse", home.Settings: "settings",
 	} {
 		if got := strings.Join(homeCommand(root, home.Action{Kind: kind}), " "); got != want {
 			t.Errorf("%v: %q", kind, got)

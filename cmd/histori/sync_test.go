@@ -6,12 +6,15 @@ import (
 	"database/sql"
 	"io"
 	"log/slog"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -20,12 +23,49 @@ import (
 	"github.com/banjo/histori/internal/server"
 )
 
-// testServer is an in-process sync server for CLI tests.
+// testServer is an in-process sync server for CLI tests. It records
+// every request it receives (see requests).
 type testServer struct {
 	t   *testing.T
 	dir string
 	srv *server.Server
 	ts  *httptest.Server
+	rec *recorder
+}
+
+// recorded is one request as the server received it.
+type recorded struct {
+	Method, URI, Auth string
+	Body              []byte
+}
+
+// recorder keeps a copy of every request: method, URI, Authorization
+// header and body. Responses pass through untouched (SSE still streams).
+type recorder struct {
+	mu   sync.Mutex
+	reqs []recorded
+}
+
+func (r *recorder) wrap(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		var body []byte
+		if req.Body != nil {
+			body, _ = io.ReadAll(req.Body)
+			req.Body.Close()
+			req.Body = io.NopCloser(bytes.NewReader(body))
+		}
+		r.mu.Lock()
+		r.reqs = append(r.reqs, recorded{Method: req.Method, URI: req.URL.RequestURI(), Auth: req.Header.Get("Authorization"), Body: body})
+		r.mu.Unlock()
+		h.ServeHTTP(w, req)
+	})
+}
+
+// requests returns a copy of the requests recorded so far.
+func (s *testServer) requests() []recorded {
+	s.rec.mu.Lock()
+	defer s.rec.mu.Unlock()
+	return slices.Clone(s.rec.reqs)
 }
 
 func newTestServer(t *testing.T) *testServer {
@@ -36,13 +76,14 @@ func newTestServer(t *testing.T) *testServer {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ts := httptest.NewServer(srv.Handler())
+	rec := &recorder{}
+	ts := httptest.NewServer(rec.wrap(srv.Handler()))
 	t.Cleanup(func() {
 		ts.CloseClientConnections()
 		ts.Close()
 		srv.Close()
 	})
-	return &testServer{t: t, dir: dir, srv: srv, ts: ts}
+	return &testServer{t: t, dir: dir, srv: srv, ts: ts, rec: rec}
 }
 
 // approveNext approves the next pending CLI sign-in for email.

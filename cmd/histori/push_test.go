@@ -1,10 +1,25 @@
 package main
 
 import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/banjo/histori/internal/adapter/hermes/hermestest"
+	"github.com/banjo/histori/internal/config"
+	"github.com/banjo/histori/internal/crypto"
+	"github.com/banjo/histori/internal/index"
+	"github.com/banjo/histori/internal/protocol"
+	"github.com/banjo/histori/internal/record"
+	"github.com/banjo/histori/internal/syncclient"
 )
 
 // serverRecords counts the records the server holds.
@@ -54,5 +69,360 @@ func TestSwitchToPullOnly(t *testing.T) {
 	}
 	if out := a.must("search", "quokkas"); !strings.Contains(out, "Installera atuin") {
 		t.Fatalf("a search own new message: %s", out)
+	}
+}
+
+// appendConfig adds TOML to the machine's config file.
+func (m *machine) appendConfig(toml string) {
+	m.t.Helper()
+	p := filepath.Join(m.home, ".config", "histori", "config.toml")
+	f, err := os.OpenFile(p, os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		m.t.Fatal(err)
+	}
+	defer f.Close()
+	if _, err := f.WriteString("\n" + toml + "\n"); err != nil {
+		m.t.Fatal(err)
+	}
+}
+
+func (m *machine) dataDir() string { return filepath.Join(m.home, ".local", "share", "histori") }
+
+// hostID is the machine's host ID.
+func (m *machine) hostID() string {
+	m.t.Helper()
+	h, err := config.LoadHost(m.dataDir(), "")
+	if err != nil {
+		m.t.Fatal(err)
+	}
+	return h.ID
+}
+
+// keys loads the machine's account subkeys and device token for s.
+func (m *machine) keys(s *testServer) (crypto.Keys, string) {
+	m.t.Helper()
+	for k, v := range m.env {
+		m.t.Setenv(k, v)
+	}
+	ak, err := syncclient.LoadKey(s.ts.URL)
+	if err != nil {
+		m.t.Fatal(err)
+	}
+	amk, err := crypto.AMKFromBytes(ak.Key)
+	if err != nil {
+		m.t.Fatal(err)
+	}
+	tok, err := syncclient.LoadToken(s.ts.URL)
+	if err != nil {
+		m.t.Fatal(err)
+	}
+	return crypto.Subkeys(amk, ak.Version), tok
+}
+
+// indexed is a session as the machine's index holds it.
+type indexed struct {
+	UID, Native, Title, Hash string
+	Withheld, Pushed         int
+}
+
+// sessions reads the machine's index directly: the sessions of hostID.
+func (m *machine) sessions(hostID string) []indexed {
+	m.t.Helper()
+	x, err := index.OpenReadOnly(context.Background(), filepath.Join(m.dataDir(), "index.db"))
+	if err != nil {
+		m.t.Fatal(err)
+	}
+	defer x.Close()
+	rows, err := x.DB().Query(`SELECT uid, native_id, title, content_hash, withheld, pushed FROM sessions WHERE host_id = ? ORDER BY uid`, hostID)
+	if err != nil {
+		m.t.Fatal(err)
+	}
+	defer rows.Close()
+	var out []indexed
+	for rows.Next() {
+		var s indexed
+		if err := rows.Scan(&s.UID, &s.Native, &s.Title, &s.Hash, &s.Withheld, &s.Pushed); err != nil {
+			m.t.Fatal(err)
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
+// secrets collects what must never reach the server about a set of
+// sessions: plaintext identifiers and the opaque group and record IDs
+// their records would carry.
+type secrets struct {
+	keys crypto.Keys
+	m    map[string]string // marker -> label
+}
+
+func newSecrets(keys crypto.Keys, plain ...string) *secrets {
+	s := &secrets{keys: keys, m: map[string]string{}}
+	for _, p := range plain {
+		s.m[p] = "plaintext " + p
+	}
+	return s
+}
+
+// add records a session's identifiers at its current content hash.
+func (s *secrets) add(x indexed) {
+	s.m[x.UID] = "session UID " + x.UID
+	s.m[x.Native] = "native ID of " + x.UID
+	s.m[record.Group(s.keys.Grp, x.UID)] = "group of " + x.UID
+	for _, id := range []string{
+		record.ID(s.keys.ID, record.KindReplace, x.UID, x.Hash, 1, 1),
+		record.ID(s.keys.ID, record.KindAppend, x.UID, x.Hash, 0, 0),
+		record.ID(s.keys.ID, record.KindMeta, x.UID, x.Hash, 0, 0),
+		record.ID(s.keys.ID, record.KindForget, x.UID, "", 0, 0),
+	} {
+		s.m[id] = "record ID of " + x.UID
+	}
+}
+
+// assertNotSent fails if any recorded request carries a secret in its URI
+// or body.
+func (s *secrets) assertNotSent(t *testing.T, reqs []recorded) {
+	t.Helper()
+	if len(reqs) == 0 {
+		t.Fatal("no requests recorded")
+	}
+	for _, r := range reqs {
+		for marker, label := range s.m {
+			if marker == "" {
+				continue
+			}
+			if bytes.Contains(r.Body, []byte(marker)) || strings.Contains(r.URI, marker) {
+				t.Fatalf("%s %s carries %s", r.Method, r.URI, label)
+			}
+		}
+	}
+}
+
+// pushes returns the records POSTed with token.
+func pushes(t *testing.T, reqs []recorded, token string) (posts int, recs []protocol.Record) {
+	t.Helper()
+	for _, r := range reqs {
+		if r.Method != "POST" || !strings.HasPrefix(r.URI, "/v1/records") || r.Auth != "Bearer "+token {
+			continue
+		}
+		posts++
+		var pr protocol.PushRequest
+		if err := json.Unmarshal(r.Body, &pr); err != nil {
+			t.Fatal(err)
+		}
+		recs = append(recs, pr.Records...)
+	}
+	return posts, recs
+}
+
+// open decrypts a pushed record.
+func openRecord(t *testing.T, keys crypto.Keys, r protocol.Record) record.Payload {
+	t.Helper()
+	b, err := crypto.Open(keys.Enc, r.Nonce, r.Ciphertext, crypto.RecordAAD(r.ID, r.HostID, r.KeyVersion))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := record.Decode(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// startWatch runs `histori watch` as its own process on m.
+func (m *machine) startWatch() (*exec.Cmd, *syncBuffer) {
+	m.t.Helper()
+	cmd := exec.Command(os.Args[0], "watch", "--poll", "1h", "--debounce", "50ms")
+	cmd.Env = append(os.Environ(), "HISTORI_TEST_RUN_MAIN=1")
+	for k, v := range m.env {
+		cmd.Env = append(cmd.Env, k+"="+v)
+	}
+	out := &syncBuffer{}
+	cmd.Stdout, cmd.Stderr = out, out
+	if err := cmd.Start(); err != nil {
+		m.t.Fatal(err)
+	}
+	m.t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
+	waitFor(m.t, out, "watching")
+	return cmd, out
+}
+
+func stopWatch(t *testing.T, cmd *exec.Cmd, out *syncBuffer) {
+	t.Helper()
+	if err := cmd.Process.Signal(os.Interrupt); err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Wait(); err != nil {
+		t.Fatalf("watch exit: %v\n%s", err, out.String())
+	}
+}
+
+// mcpSearch calls the MCP threads_search tool on m.
+func (m *machine) mcpSearch(query string) string {
+	m.t.Helper()
+	for k, v := range m.env {
+		m.t.Setenv(k, v)
+	}
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+	done := make(chan int, 1)
+	go func() { done <- run([]string{"mcp"}, inR, outW, io.Discard); outW.Close() }()
+	lines := bufio.NewScanner(outR)
+	lines.Buffer(make([]byte, 1<<20), 4<<20)
+	send := func(req string, reply bool) string {
+		if _, err := io.WriteString(inW, req+"\n"); err != nil {
+			m.t.Fatal(err)
+		}
+		if !reply {
+			return ""
+		}
+		got := make(chan string, 1)
+		go func() {
+			if lines.Scan() {
+				got <- lines.Text()
+			} else {
+				got <- ""
+			}
+		}()
+		select {
+		case s := <-got:
+			return s
+		case <-time.After(10 * time.Second):
+			m.t.Fatal("mcp: no response")
+			return ""
+		}
+	}
+	send(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}`, true)
+	send(`{"jsonrpc":"2.0","method":"notifications/initialized","params":{}}`, false)
+	q, _ := json.Marshal(query)
+	res := send(`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"threads_search","arguments":{"query":`+string(q)+`}}}`, true)
+	inW.Close()
+	<-done
+	return res
+}
+
+const workCanary = "CANARY-work-only-e41b07"
+
+// TestPullOnlyNeverUploads: a pull-only machine ingests, syncs, watches,
+// edits tags, rebuilds, re-keys and forgets its own sessions, and the
+// server never receives a byte about them: no POST at all, and no
+// request carrying a title, the canary, a native ID, a session UID, a
+// group or a record ID of its sessions. It still receives everything,
+// and edits of pulled sessions go out without own data.
+func TestPullOnlyNeverUploads(t *testing.T) {
+	s := newTestServer(t)
+	mac, work := newMachine(t, "mac"), newMachine(t, "work")
+	mdb := mac.withHermes()
+	wdb := work.withHermes()
+	if err := hermestest.AddMessage(mdb, "20261218_100000_disc0001", "mac-1", "user", "only on the mac: wombats", 1797588300); err != nil {
+		t.Fatal(err)
+	}
+	if err := hermestest.AddMessage(wdb, "20261218_100000_disc0001", "work-1", "user", "remember "+workCanary, 1797588300); err != nil {
+		t.Fatal(err)
+	}
+	work.appendConfig("[host]\ntags = [\"jobb\"]\n[sync]\npush = false")
+	// Ingested before pairing, so `setup --code` re-keys (ReemitOwn) them.
+	work.must("ingest")
+	pair(t, s, mac, work)
+	keys, workToken := work.keys(s)
+	workHost := work.hostID()
+	sec := newSecrets(keys, workCanary, workHost)
+	collect := func() {
+		t.Helper()
+		own := work.sessions(workHost)
+		if len(own) == 0 {
+			t.Fatal("work has no own sessions")
+		}
+		for _, x := range own {
+			if x.Withheld != 1 || x.Pushed != 0 {
+				t.Fatalf("own session %s: withheld %d pushed %d", x.UID, x.Withheld, x.Pushed)
+			}
+			sec.add(x)
+		}
+	}
+	collect()
+
+	mac.must("sync")
+	if out := work.must("sync"); !strings.Contains(out, "sync: pushed 0,") || strings.Contains(out, "(0 applied)") {
+		t.Fatalf("work sync: %s", out)
+	}
+	own := work.sessions(workHost)
+	work.must("tag", "add", own[0].UID, "extra")
+	collect()
+	work.must("host", "tag", "add", "x", "--apply-existing")
+	collect()
+	work.must("ingest", "--rebuild")
+	collect()
+
+	// One watch cycle: an own change, then an SSE nudge from the mac.
+	cmd, wout := work.startWatch()
+	if err := hermestest.AddMessage(wdb, "20261218_100500_tele0001", "work-2", "user", "watched "+workCanary, 1797588600); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, wout, "sessions changed")
+	if err := hermestest.AddMessage(mdb, "20261218_100500_tele0001", "mac-2", "user", "pelicans from the mac", 1797588600); err != nil {
+		t.Fatal(err)
+	}
+	if out := mac.must("sync"); !strings.Contains(out, "pushed 1,") {
+		t.Fatalf("mac sync: %s", out)
+	}
+	waitFor(t, wout, "pulled 1 (1 applied)")
+	stopWatch(t, cmd, wout)
+	collect()
+
+	work.must("forget", own[len(own)-1].UID, "-y")
+	work.must("sync")
+
+	reqs := s.requests()
+	if posts, recs := pushes(t, reqs, workToken); posts != 0 || len(recs) != 0 {
+		t.Fatalf("work POSTed %d times (%d records)", posts, len(recs))
+	}
+	sec.assertNotSent(t, reqs)
+	assertNoPlaintext(t, s, mac, workCanary)
+
+	// AC3: everything from the mac arrived and is searchable, also over MCP.
+	if out := work.must("search", "wombats"); !strings.Contains(out, "Installera atuin") {
+		t.Fatalf("work search mac term: %s", out)
+	}
+	if out := work.must("list", "--host", "mac"); out == "" {
+		t.Fatal("work list --host mac is empty")
+	}
+	if res := work.mcpSearch("pelicans"); !strings.Contains(res, "20261218_100500_tele0001") {
+		t.Fatalf("mcp threads_search: %s", res)
+	}
+
+	// AC6: edits of pulled sessions go out, and only they do.
+	macSessions := work.sessions(mac.hostID())
+	if len(macSessions) < 2 {
+		t.Fatalf("mac sessions on work: %d", len(macSessions))
+	}
+	mark := len(reqs)
+	work.must("tag", "add", macSessions[0].UID, "fromwork")
+	work.must("forget", macSessions[1].UID, "-y")
+	reqs = s.requests()
+	_, recs := pushes(t, reqs[mark:], workToken)
+	if len(recs) != 2 {
+		t.Fatalf("work pushed %d records for 2 edits of pulled sessions", len(recs))
+	}
+	macUIDs := map[string]bool{}
+	for _, x := range macSessions {
+		macUIDs[x.UID] = true
+	}
+	for _, r := range recs {
+		p := openRecord(t, keys, r)
+		if !macUIDs[p.SessionUID] || (p.Session != nil && p.Session.HostID == workHost) {
+			t.Fatalf("pushed a record for %s", p.SessionUID)
+		}
+	}
+	// Records carry the pushing host's ID: from here on work's host ID is
+	// on the server (it pushed), its sessions still are not.
+	delete(sec.m, workHost)
+	sec.assertNotSent(t, reqs)
+	if out := mac.must("sync"); !strings.Contains(out, "applied") {
+		t.Fatalf("mac sync: %s", out)
+	}
+	if out := mac.must("list", "--json", "--tag", "fromwork"); !strings.Contains(out, macSessions[0].UID) {
+		t.Fatalf("mac did not get the tag: %s", out)
 	}
 }

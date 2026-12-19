@@ -118,6 +118,7 @@ Exit codes:
 | 2 | `init`: bad flags, or no terminal without `--yes`; `browse`, `settings`: no terminal; `service install`: unsupported OS |
 | 3 | `service status`: installed but not running |
 | 4 | `service status`: not installed |
+| any | `resume`: after a launch, the harness's own exit code (`exit_code_from: "harness"` in `commands --json`) |
 
 **What needs a person.** These steps are deliberately not automatable:
 

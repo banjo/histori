@@ -164,6 +164,21 @@ Search covers user and assistant text, reasoning, tool names, tool-call
 inputs and titles. Tool output is stored and shown but not searched by
 default; turn it on per tool with `index_output = true` (below).
 
+### Resume a session
+
+```sh
+histori resume <uid-or-prefix>                 # continue it in opencode
+histori resume disc0001 --in hermes            # a Hermes session, in Hermes
+histori resume <ref> --print                   # print the command, run nothing
+```
+
+A session of this machine opens in place in its own harness
+(`opencode -s <id>`, `hermes [-p profile] --resume <id>`), in the
+session's directory when it exists here, else in the current one
+(`--cwd DIR` picks another). histori hands the terminal to the harness
+and exits with its exit code. `--json` prints the plan (action, harness,
+native id, directory, command) instead of running it.
+
 ### MCP
 
 ```sh

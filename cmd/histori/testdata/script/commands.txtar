@@ -6,6 +6,8 @@ stdout '"path": "config set"'
 stdout '"path": "init"'
 stdout '"needs_terminal": true'
 stdout '"path": "service status"'
+stdout '"path": "resume"'
+stdout '"exit_code_from": "harness"'
 ! stdout '"path": "help"'
 ! stderr .
 

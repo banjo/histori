@@ -32,6 +32,9 @@ type commandInfo struct {
 	Terminal bool `json:"needs_terminal,omitempty"`
 	// Human says why a person must take part, if one must.
 	Human string `json:"needs_human,omitempty"`
+	// ExitFrom names where the exit code comes from when it is not
+	// histori's own ("harness": resume passes the launched program's).
+	ExitFrom string `json:"exit_code_from,omitempty"`
 }
 
 // commandsDoc is the whole `commands --json` document.
@@ -60,6 +63,8 @@ var (
 		"setup": "write down the 24-word recovery key (first machine) or type it (--recovery)",
 		"init":  "the wizard asks questions; use --yes for unattended runs",
 	}
+	// exitFrom: commands that end with another program's exit code.
+	exitFrom = map[string]string{"resume": "harness"}
 )
 
 func commandsCmd(a *app) *cobra.Command {
@@ -102,6 +107,7 @@ func describeCommands(root *cobra.Command) commandsDoc {
 		"2": "init: bad flags, or no terminal without --yes; browse and settings: no terminal; service install: unsupported OS",
 		"3": "service status: installed but not running",
 		"4": "service status: not installed",
+		"*": "resume: the launched harness's own exit code",
 	}}
 	root.PersistentFlags().VisitAll(func(f *pflag.Flag) {
 		doc.GlobalFlags = append(doc.GlobalFlags, flagOf(f))
@@ -114,7 +120,8 @@ func describeCommands(root *cobra.Command) commandsDoc {
 		if c.Runnable() && c != root {
 			path := strings.Join(commandWords(root, c), " ")
 			info := commandInfo{Path: path, Use: c.Use, Short: c.Short, Flags: []flagInfo{},
-				ExitCodes: []int{0, 1}, Terminal: terminalCommands[path], Human: humanCommands[path]}
+				ExitCodes: []int{0, 1}, Terminal: terminalCommands[path], Human: humanCommands[path],
+				ExitFrom: exitFrom[path]}
 			top := c
 			for top.Parent() != root {
 				top = top.Parent()

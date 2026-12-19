@@ -51,6 +51,13 @@ UIDs look like `harness/host-id/profile/native-id`. Lineage (parent,
 subagent, continuation) is printed by `show`; follow it when the answer spans
 a compacted or delegated session.
 
+## Continuing a session
+
+`histori resume <ref>` replaces itself with the harness (opencode, or Hermes
+with `--in hermes`), which then owns the terminal. From an agent, run it with
+`--json` or `--print`: both start nothing and give the exact command, which
+you hand to the user to run in their own terminal.
+
 ## MCP server
 
 `histori mcp` is a stdio server with read-only tools `threads_search`,

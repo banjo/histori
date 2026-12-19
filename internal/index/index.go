@@ -29,10 +29,11 @@ var migrations embed.FS
 
 // Index is the local session index.
 type Index struct {
-	db  *sql.DB
-	now func() time.Time
-	kid []byte
-	fts FTSPolicy
+	db   *sql.DB
+	now  func() time.Time
+	kid  []byte
+	fts  FTSPolicy
+	push PushPolicy
 }
 
 // FTSPolicy decides whether a tool's input and output are full-text
@@ -243,7 +244,11 @@ func (x *Index) apply(ctx context.Context, tx *sql.Tx, c Change, o Origin) (Resu
 		if err := x.finish(ctx, tx, s.UID, full); err != nil {
 			return Result{}, err
 		}
-		if o.Emit {
+		state, err := x.settle(ctx, tx, s, cur.withheld)
+		if err != nil {
+			return Result{}, err
+		}
+		if o.Emit && state == SyncOK {
 			if err := x.enqueueReplace(ctx, tx, s.UID, full, msgs); err != nil {
 				return Result{}, err
 			}
@@ -300,7 +305,11 @@ func (x *Index) apply(ctx context.Context, tx *sql.Tx, c Change, o Origin) (Resu
 	if len(added) == 0 {
 		kind = record.KindMeta
 	}
-	if o.Emit {
+	state, err := x.settle(ctx, tx, s, cur.withheld)
+	if err != nil {
+		return Result{}, err
+	}
+	if o.Emit && state == SyncOK {
 		pl := record.Payload{Kind: kind, SessionUID: s.UID, Session: &s, Messages: added, ContentHash: full}
 		if err := x.enqueue(ctx, tx, pl); err != nil {
 			return Result{}, err
@@ -352,21 +361,22 @@ func (x *Index) resolveTags(c Change, o Origin, cur hashes) ([]string, time.Time
 }
 
 type hashes struct {
-	exists  bool
-	meta    string
-	content string
-	tags    []string
-	tagsAt  time.Time
-	hashes  []string
-	ordOf   map[string]int
+	exists   bool
+	withheld int
+	meta     string
+	content  string
+	tags     []string
+	tagsAt   time.Time
+	hashes   []string
+	ordOf    map[string]int
 }
 
 func loadHashes(ctx context.Context, tx *sql.Tx, uid string) (hashes, error) {
 	h := hashes{ordOf: map[string]int{}}
 	var tags string
 	var tagsAt int64
-	err := tx.QueryRowContext(ctx, `SELECT meta_hash, content_hash, tags, tags_updated_at FROM sessions WHERE uid = ?`,
-		uid).Scan(&h.meta, &h.content, &tags, &tagsAt)
+	err := tx.QueryRowContext(ctx, `SELECT meta_hash, content_hash, tags, tags_updated_at, withheld FROM sessions WHERE uid = ?`,
+		uid).Scan(&h.meta, &h.content, &tags, &tagsAt, &h.withheld)
 	if errors.Is(err, sql.ErrNoRows) {
 		return h, nil
 	}

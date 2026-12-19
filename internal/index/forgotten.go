@@ -84,5 +84,11 @@ func (x *Index) ApplyRemote(ctx context.Context, p record.Payload) (Result, erro
 	// and metadata updates add to it. An append for a session this host never
 	// saw (its earlier records are gone) starts it.
 	replace := (p.Kind == record.KindReplace && p.Part <= 1) || !exists
-	return x.Apply(ctx, Change{Session: *p.Session, Replace: replace, Messages: p.Messages}, Origin{Remote: true})
+	res, err := x.Apply(ctx, Change{Session: *p.Session, Replace: replace, Messages: p.Messages}, Origin{Remote: true})
+	if err != nil {
+		return res, err
+	}
+	// It came from the server, so the server has it.
+	_, err = x.db.ExecContext(ctx, `UPDATE sessions SET pushed = 1 WHERE uid = ? AND pushed = 0`, p.SessionUID)
+	return res, err
 }

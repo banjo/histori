@@ -51,6 +51,9 @@ type TagResult struct {
 	Changed int // sessions whose tags changed
 	Full    int // sessions left alone: the edit would exceed model.MaxTags
 	Missing int // UIDs not in the index (forgotten or unknown)
+	// Withheld counts sessions the edit made the push policy withhold
+	// (e.g. a tag a push rule keeps local): nothing more of them is pushed.
+	Withheld int
 }
 
 // tagBatch is how many sessions one EditTags transaction covers.
@@ -117,7 +120,14 @@ func (x *Index) editTagsBatch(ctx context.Context, uids []string, add, remove []
 		if err := writeTags(ctx, tx, uid, next); err != nil {
 			return err
 		}
-		if emit {
+		state, err := x.settle(ctx, tx, s, cur.withheld)
+		if err != nil {
+			return err
+		}
+		if state != cur.withheld {
+			res.Withheld++
+		}
+		if emit && state == SyncOK {
 			if _, err := tx.ExecContext(ctx, `DELETE FROM outbox WHERE session_uid = ? AND kind = ?`, uid, string(record.KindMeta)); err != nil {
 				return err
 			}

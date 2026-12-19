@@ -303,10 +303,22 @@ func (b *builder) payload(ctx context.Context, q queued) (record.Payload, error)
 	return p, nil
 }
 
-// AckOutbox deletes records up to and including seq.
+// AckOutbox deletes records up to and including seq, and marks the
+// sessions they carried as pushed (the server has them now).
 func (x *Index) AckOutbox(ctx context.Context, seq int64) error {
-	_, err := x.db.ExecContext(ctx, `DELETE FROM outbox WHERE seq <= ?`, seq)
-	return err
+	tx, err := x.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `UPDATE sessions SET pushed = 1 WHERE pushed = 0 AND uid IN
+		(SELECT session_uid FROM outbox WHERE seq <= ? AND kind != ?)`, seq, string(record.KindForget)); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM outbox WHERE seq <= ?`, seq); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // OutboxCount is the number of pending records.

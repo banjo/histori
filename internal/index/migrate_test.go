@@ -330,9 +330,7 @@ func TestMigratePushState(t *testing.T) {
 			t.Fatal(err)
 		}
 		s := sess("ps1", "discord", "before push state")
-		if _, err := x.Apply(ctx, Change{Session: s, Replace: true, Messages: []model.Message{msg("m1", model.RoleUser, "hi", 0)}}, Origin{}); err != nil {
-			t.Fatal(err)
-		}
+		seedLegacy(t, x, Change{Session: s, Replace: true, Messages: []model.Message{msg("m1", model.RoleUser, "hi", 0)}})
 		if _, err := x.db.Exec(`INSERT INTO forgotten (session_uid, at) VALUES ('gone', 1)`); err != nil {
 			t.Fatal(err)
 		}

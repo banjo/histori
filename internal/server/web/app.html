@@ -3,27 +3,81 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
 <title>{{NAME}}</title>
 <style>
-  :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
-  body { max-width: 34rem; margin: 3rem auto; padding: 0 1rem; line-height: 1.5; }
-  h1 { font-size: 1.4rem; } input, button { font: inherit; padding: .45rem .6rem; margin: .25rem 0; }
-  input { width: 100%; box-sizing: border-box; } button { cursor: pointer; }
-  .err { color: #c0392b; } .ok { color: #27ae60; } nav a { margin-right: 1rem; }
-  code, pre { background: rgba(127,127,127,.15); padding: .1rem .3rem; border-radius: 4px; }
-  li { margin: .3rem 0; } [hidden] { display: none !important; }
+*{box-sizing:border-box}
+:root{--bg:#0c0e11;--panel:#13161b;--ink:#e8ecf1;--dim:#7d8896;--line:#222831;--accent:#f5a524;--bad:#ff6b5e;--ok:#7ee787;--pad:clamp(18px,5vw,48px)}
+html{background:var(--bg)}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased;min-height:100vh}
+a{color:inherit}
+button,input{font:inherit}
+button{cursor:pointer}
+code,pre,.mono{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace}
+[hidden]{display:none!important}
+.top{display:flex;justify-content:space-between;align-items:center;padding:20px var(--pad);max-width:1080px;margin:0 auto}
+.logo{font:600 17px ui-monospace,"SF Mono",Menlo,monospace;text-decoration:none}
+.logo b{color:var(--accent)}
+.who{display:flex;align-items:center;gap:14px;font-size:14px;color:var(--dim)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;background:var(--panel);border:1px solid var(--line);color:var(--ink);border-radius:9px;padding:8px 14px;font-size:14px;text-decoration:none;transition:transform 160ms cubic-bezier(.23,1,.32,1),border-color 150ms ease-out}
+.btn:active{transform:scale(.97)}
+@media (hover:hover){.btn:hover{border-color:#3a4350}}
+.btn.pri{background:var(--accent);border-color:var(--accent);color:#1a1100;font-weight:600}
+.btn.bad{color:var(--bad)}
+.btn.sm{padding:4px 10px;font-size:13px}
+h1{margin:0 0 4px;font-size:20px;letter-spacing:-.02em;font-weight:650}
+h2{margin:22px 0 8px;font:600 12.5px ui-monospace,monospace;text-transform:uppercase;letter-spacing:.12em;color:var(--dim)}
+.lead{margin:0 0 18px;color:var(--dim)}
+input{width:100%;background:var(--bg);border:1px solid var(--line);color:var(--ink);border-radius:9px;padding:9px 12px;min-width:0;outline:0;transition:border-color 150ms}
+input:focus{border-color:var(--accent)}
+label{display:block;margin:0 0 14px;font-size:13.5px;color:var(--dim)}
+label input{margin-top:6px;color:var(--ink)}
+.shell{max-width:1080px;margin:0 auto;padding:12px var(--pad) 56px;display:grid;grid-template-columns:200px 1fr;gap:32px}
+.side{display:flex;flex-direction:column;gap:2px;position:sticky;top:12px;align-self:start}
+.side button{display:flex;justify-content:space-between;align-items:center;background:none;border:0;color:var(--dim);text-align:left;padding:9px 12px;border-radius:9px;font-size:14.5px;transition:background 150ms,color 150ms}
+.side button[aria-current=page]{background:var(--panel);color:var(--ink)}
+@media (hover:hover){.side button:hover{color:var(--ink)}}
+.side span{font:12px ui-monospace,monospace;color:var(--dim)}
+.panel,.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:24px;animation:rise 260ms cubic-bezier(.23,1,.32,1) both}
+.panel{min-height:300px}
+.card{max-width:440px;margin:6vh auto 0}
+.center{padding:0 var(--pad)}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 0;border-bottom:1px solid var(--line)}
+.row:last-of-type{border-bottom:0}
+.row .n{font-weight:550}
+.row small{display:block;color:var(--dim);font-size:13px}
+.acts{display:flex;gap:8px;flex:none}
+.cmdbox{display:flex;align-items:center;gap:12px;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:8px 8px 8px 14px}
+.cmdbox code{flex:1;font-size:13.5px;white-space:nowrap;overflow-x:auto}
+.cmdbox code::before{content:"$ ";color:var(--ok)}
+.ask{margin-top:14px;padding:14px;border:1px solid var(--line);border-radius:10px;background:var(--bg);animation:rise 240ms cubic-bezier(.23,1,.32,1) both}
+.ask p{margin:0 0 12px}
+.codein{display:flex;gap:8px}
+.codein input{flex:1;letter-spacing:.12em;text-transform:uppercase}
+.empty{color:var(--dim);padding:14px 0}
+.msg{min-height:22px;margin:12px 0 0;font-size:14px;color:var(--dim)}
+.msg.ok,.ok{color:var(--ok)}.msg.err,.err{color:var(--bad)}
+pre{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:14px;font-size:13.5px;line-height:1.7;overflow-x:auto}
+details{margin-top:18px;color:var(--dim)}
+summary{cursor:pointer;font-size:14px}
+details label{margin-top:14px}
+.foot{margin:18px 0 0;font-size:13.5px;color:var(--dim)}
+@keyframes rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@media (max-width:700px){.shell{grid-template-columns:1fr;gap:16px}.side{flex-direction:row;overflow-x:auto;position:static}.side button{white-space:nowrap}.side span{display:none}.panel{padding:18px}.hide-s{display:none}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>
-<nav><strong>{{NAME}}</strong> · <a href="/devices">devices</a><a href="/login">sign in</a><a href="/signup">sign up</a></nav>
+<div class="top"><a class="logo" href="/">{{NAME}}<b>_</b></a><div class="who" id="who"></div></div>
 <main id="main"></main>
-<p id="msg" role="status"></p>
 <script>
 "use strict";
 const $ = (s) => document.querySelector(s);
-const main = $("#main"), msg = $("#msg");
-const say = (t, cls) => { msg.textContent = t || ""; msg.className = cls || ""; };
+const main = $("#main");
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
+let msgText = "", msgCls = "";
+const say = (t, cls) => { msgText = t || ""; msgCls = cls || ""; const m = $("#msg"); if (m) { m.textContent = msgText; m.className = "msg " + msgCls; } };
+const msgEl = () => `<p class="msg ${msgCls}" id="msg" role="status">${esc(msgText)}</p>`;
 
 async function api(method, path, body) {
   const r = await fetch(path, {
@@ -71,30 +125,119 @@ function credJSON(c) {
 const params = new URLSearchParams(location.search);
 const next = () => { const n = params.get("next"); return n && n.startsWith("/") && !n.startsWith("//") ? n : "/devices"; };
 
+// Signed-in area: one page, three panels (devices, connect, passkeys).
+const app = { me: null, devices: [], keys: [], tab: "devices", confirm: null, lookup: null, code: "" };
+const LOGIN_CMD = "{{NAME}} login " + location.origin;
+
+async function loadApp() {
+  const me = await api("GET", "/v1/auth/me").catch(() => null);
+  if (!me) { location.href = "/login?next=" + encodeURIComponent(location.pathname + location.search); return false; }
+  app.me = me;
+  const [{ devices }, { passkeys }] = await Promise.all([api("GET", "/v1/devices"), api("GET", "/v1/auth/passkeys")]);
+  app.devices = devices; app.keys = passkeys;
+  return true;
+}
+
+function approveBlock() {
+  if (app.lookup) {
+    return `<div class="ask"><p>Sign in <strong>${esc(app.lookup.device)}</strong> as ${esc(app.me.user.email)}?</p>
+      <div class="acts"><button class="btn pri" data-act="approve">Approve</button><button class="btn" data-act="deny">Deny</button></div></div>`;
+  }
+  return `<div class="codein"><input id="code" class="mono" value="${esc(app.code)}" placeholder="ABCD-1234" autocomplete="off" autocapitalize="characters" aria-label="Code from your terminal">
+    <button class="btn pri" data-act="lookup">Continue</button></div>`;
+}
+
+function renderApp() {
+  $("#who").innerHTML = `<span class="hide-s">${esc(app.me.user.email)}</span><button class="btn sm" data-act="signout">Sign out</button>`;
+  const tabs = [["devices", "Devices", app.devices.length], ["connect", "Connect a device", ""], ["keys", "Passkeys", app.keys.length]];
+  const nav = tabs.map(([k, l, n]) => `<button data-act="tab" data-arg="${k}" ${app.tab === k ? 'aria-current="page"' : ""}>${l}<span>${n}</span></button>`).join("");
+  let panel;
+  if (app.tab === "devices") {
+    panel = `<h1>Devices</h1><p class="lead">Terminals signed in to your account.</p>` +
+      (app.devices.map((d) => `<div class="row"><div><span class="n">${esc(d.device)}</span><small>since ${esc(d.created_at.slice(0, 10))}</small></div>
+        <div class="acts">${app.confirm === String(d.id)
+          ? `<button class="btn sm" data-act="cancel">Cancel</button><button class="btn sm bad" data-act="revoke" data-arg="${esc(d.id)}">Revoke?</button>`
+          : `<button class="btn sm" data-act="revoke" data-arg="${esc(d.id)}">Revoke</button>`}</div></div>`).join("")
+        || `<div class="empty">None yet. Open the <em>Connect a device</em> tab.</div>`);
+  } else if (app.tab === "connect") {
+    panel = `<h1>Connect a device</h1><p class="lead">Run this in a terminal, then enter the code it shows.</p>
+      <div class="cmdbox"><code class="mono">${esc(LOGIN_CMD)}</code><button class="btn sm" data-act="copy">Copy</button></div>
+      <div style="height:18px"></div>${approveBlock()}`;
+  } else {
+    panel = `<h1>Passkeys</h1><p class="lead">How you sign in. No passwords.</p>` +
+      app.keys.map((p) => `<div class="row"><span class="n">${esc(p.name)}</span></div>`).join("") +
+      `<p style="margin:14px 0 0"><button class="btn" data-act="addkey">Add a passkey</button></p>`;
+  }
+  main.innerHTML = `<div class="shell"><div class="side">${nav}</div><div><div class="panel" key="${app.tab}">${panel}</div>${msgEl()}</div></div>`;
+}
+
+async function onAct(a, arg) {
+  try {
+    if (a === "tab") { app.tab = arg; app.confirm = null; say(""); }
+    else if (a === "copy") {
+      const b = main.querySelector('[data-act="copy"]');
+      const done = () => { b.textContent = "Copied"; setTimeout(() => (b.textContent = "Copy"), 1200); };
+      (navigator.clipboard ? navigator.clipboard.writeText(LOGIN_CMD) : Promise.reject()).then(done, done);
+      return;
+    }
+    else if (a === "revoke") {
+      if (app.confirm === arg) { await api("DELETE", "/v1/devices/" + encodeURIComponent(arg)); app.devices = (await api("GET", "/v1/devices")).devices; app.confirm = null; say("Device revoked.", "ok"); }
+      else { app.confirm = arg; say(""); }
+    }
+    else if (a === "cancel") app.confirm = null;
+    else if (a === "addkey") {
+      say("Waiting for your passkey…");
+      const b = await api("POST", "/v1/auth/passkeys/begin", {});
+      const cred = await navigator.credentials.create(creationOptions(b.options));
+      await api("POST", "/v1/auth/passkeys/finish", { ceremony: b.ceremony, credential: credJSON(cred) });
+      app.keys = (await api("GET", "/v1/auth/passkeys")).passkeys; say("Passkey added.", "ok");
+    }
+    else if (a === "lookup") {
+      app.code = ($("#code").value || "").trim();
+      if (!app.code) { say("Enter the code your terminal shows.", "err"); }
+      else { app.lookup = await api("POST", "/v1/auth/device/lookup", { user_code: app.code }); say(""); }
+    }
+    else if (a === "approve" || a === "deny") {
+      await api("POST", "/v1/auth/device/approve", { user_code: app.code, approve: a === "approve" });
+      app.lookup = null; app.code = "";
+      if (a === "approve") { app.devices = (await api("GET", "/v1/devices")).devices; say("Approved. Return to your terminal.", "ok"); }
+      else say("Denied.", "err");
+    }
+    else if (a === "signout") { await api("POST", "/v1/auth/logout", {}).catch(() => {}); location.href = "/login"; return; }
+  } catch (e) { say(e.message, "err"); }
+  renderApp();
+}
+
+function wireApp() {
+  document.addEventListener("click", (e) => { const el = e.target.closest("[data-act]"); if (el && el.dataset.act !== "go") onAct(el.dataset.act, el.dataset.arg); });
+  main.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.id === "code") onAct("lookup"); });
+}
+
 const views = {
   async "/signup"() {
-    main.innerHTML = `<h1>Create your account</h1>
-      <p>Sign-up uses a passkey; there are no passwords.</p>
+    main.innerHTML = `<div class="center"><div class="card"><h1>Create your account</h1>
+      <p class="lead">Sign-up uses a passkey; there are no passwords.</p>
       <label>Email <input id="email" type="email" autocomplete="username webauthn"></label>
       <label>Invite code <input id="invite" value="${esc(params.get("invite") || "")}"></label>
-      <button id="go">Create passkey</button><div id="codes"></div>`;
+      <button class="btn pri" id="go">Create passkey</button>${msgEl()}<div id="codes"></div></div></div>`;
     $("#go").onclick = async () => {
       try {
         say("Waiting for your passkey…");
         const b = await api("POST", "/v1/auth/register/begin", { email: $("#email").value, invite: $("#invite").value });
         const cred = await navigator.credentials.create(creationOptions(b.options));
         const res = await api("POST", "/v1/auth/register/finish", { ceremony: b.ceremony, credential: credJSON(cred) });
-        $("#codes").innerHTML = `<h2>Recovery codes</h2><p>Store these somewhere safe; each signs you in once if you lose your passkeys.</p>
-          <pre>${res.recovery_codes.map(esc).join("\n")}</pre><p><a href="${esc(next())}">Continue</a></p>`;
+        $("#codes").innerHTML = `<h2>Recovery codes</h2><p class="lead">Store these somewhere safe; each signs you in once if you lose your passkeys.</p>
+          <pre class="mono">${res.recovery_codes.map(esc).join("\n")}</pre><p><a class="btn pri" href="${esc(next())}">Continue</a></p>`;
         say("Account created.", "ok");
       } catch (e) { say(e.message, "err"); }
     };
   },
   async "/login"() {
-    main.innerHTML = `<h1>Sign in</h1><button id="go">Sign in with a passkey</button>
+    main.innerHTML = `<div class="center"><div class="card"><h1>Sign in</h1><p class="lead">Use the passkey on this device.</p>
+      <button class="btn pri" id="go">Sign in with a passkey</button>${msgEl()}
       <details><summary>Use a recovery code</summary>
       <label>Email <input id="email" type="email"></label><label>Recovery code <input id="code"></label>
-      <button id="rec">Sign in</button></details>`;
+      <button class="btn" id="rec">Sign in</button></details></div></div>`;
     $("#go").onclick = async () => {
       try {
         const b = await api("POST", "/v1/auth/login/begin", {});
@@ -111,54 +254,17 @@ const views = {
     };
   },
   async "/device"() {
-    const me = await api("GET", "/v1/auth/me").catch(() => null);
-    if (!me) { location.href = "/login?next=" + encodeURIComponent(location.pathname + location.search); return; }
-    main.innerHTML = `<h1>Approve a CLI sign-in</h1><p>Enter the code your terminal shows.</p>
-      <input id="code" value="${esc(params.get("code") || "")}" autocomplete="off">
-      <button id="look">Continue</button><div id="ask"></div>`;
-    $("#look").onclick = async () => {
-      try {
-        const code = $("#code").value;
-        const d = await api("POST", "/v1/auth/device/lookup", { user_code: code });
-        $("#ask").innerHTML = `<p>Sign in <strong>${esc(d.device)}</strong> as ${esc(me.user.email)}?</p>
-          <button id="yes">Approve</button> <button id="no">Deny</button>`;
-        $("#yes").onclick = () => decide(code, true);
-        $("#no").onclick = () => decide(code, false);
-      } catch (e) { say(e.message, "err"); }
-    };
-    async function decide(code, approve) {
-      try {
-        await api("POST", "/v1/auth/device/approve", { user_code: code, approve });
-        $("#ask").innerHTML = "";
-        say(approve ? "Approved. Return to your terminal." : "Denied.", approve ? "ok" : "err");
-      } catch (e) { say(e.message, "err"); }
-    }
+    app.tab = "connect"; app.code = params.get("code") || "";
+    if (!(await loadApp())) return;
+    wireApp(); renderApp();
+    if (app.code) onAct("lookup");
   },
   async "/devices"() {
-    const me = await api("GET", "/v1/auth/me").catch(() => null);
-    if (!me) { location.href = "/login?next=/devices"; return; }
-    const [{ devices }, { passkeys }] = await Promise.all([api("GET", "/v1/devices"), api("GET", "/v1/auth/passkeys")]);
-    main.innerHTML = `<h1>${esc(me.user.email)}</h1>
-      <h2>Devices</h2><ul>${devices.map((d) => `<li>${esc(d.device)} <small>since ${esc(d.created_at.slice(0, 10))}</small>
-        <button data-revoke="${d.id}">Revoke</button></li>`).join("") || "<li>none yet: run <code>{{NAME}} login</code></li>"}</ul>
-      <h2>Passkeys</h2><ul>${passkeys.map((p) => `<li>${esc(p.name)}</li>`).join("")}</ul>
-      <button id="addpk">Add a passkey</button> <button id="out">Sign out</button>`;
-    main.querySelectorAll("[data-revoke]").forEach((b) => (b.onclick = async () => {
-      try { await api("DELETE", "/v1/devices/" + b.dataset.revoke); views["/devices"](); } catch (e) { say(e.message, "err"); }
-    }));
-    $("#addpk").onclick = async () => {
-      try {
-        const b = await api("POST", "/v1/auth/passkeys/begin", {});
-        const cred = await navigator.credentials.create(creationOptions(b.options));
-        await api("POST", "/v1/auth/passkeys/finish", { ceremony: b.ceremony, credential: credJSON(cred) });
-        say("Passkey added.", "ok"); views["/devices"]();
-      } catch (e) { say(e.message, "err"); }
-    };
-    $("#out").onclick = async () => { await api("POST", "/v1/auth/logout", {}).catch(() => {}); location.href = "/login"; };
+    if (!(await loadApp())) return;
+    wireApp(); renderApp();
   },
 };
-views["/"] = views["/devices"];
-(views[location.pathname] || views["/"])().catch((e) => say(e.message, "err"));
+(views[location.pathname] || views["/devices"])().catch((e) => say(e.message, "err"));
 </script>
 </body>
 </html>

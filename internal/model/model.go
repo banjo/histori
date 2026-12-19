@@ -43,6 +43,9 @@ const (
 	RelFork         RelationKind = "fork"
 	RelSubagent     RelationKind = "subagent"
 	RelChild        RelationKind = "child"
+	// RelResume: the session continues another one in a different harness
+	// or on another machine (`histori resume`).
+	RelResume RelationKind = "resume"
 )
 
 // Relation points at a parent session.

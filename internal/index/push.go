@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"strconv"
 
 	"github.com/banjo/histori/internal/model"
@@ -333,4 +334,71 @@ func (x *Index) PushCounts(ctx context.Context) (PushCounts, error) {
 		COALESCE(SUM(withheld = 1 AND pushed = 0), 0), COALESCE(SUM(withheld = 1 AND pushed = 1), 0),
 		COALESCE(SUM(withheld = 2), 0) FROM sessions WHERE withheld != 0`).Scan(&c.LocalOnly, &c.Stopped, &c.Unpushed)
 	return c, err
+}
+
+// ErrUnpush explains why a session cannot be unpushed.
+type ErrUnpush struct {
+	UID    string
+	Reason string
+}
+
+func (e *ErrUnpush) Error() string { return e.UID + ": " + e.Reason }
+
+// Unpush reasons.
+const (
+	UnpushRemote    = "is from another machine"
+	UnpushLocalOnly = "never left this machine (local-only): there is nothing on the server to remove"
+	UnpushDone      = "is already removed from the server"
+)
+
+// StoppedSessions lists the sessions of hostID that the push policy
+// withholds now and that were pushed before.
+func (x *Index) StoppedSessions(ctx context.Context, hostID string) ([]string, error) {
+	return x.sessionUIDs(ctx, `SELECT uid FROM sessions WHERE host_id = ? AND withheld = ? AND pushed = 1 ORDER BY id`, hostID, Withheld)
+}
+
+// Unpush removes sessions of hostID from the server while keeping them
+// here: each gets a tombstone (its other pending records are dropped) and
+// becomes Unpushed, so it is never pushed again. Every UID is checked
+// before anything changes: sessions of other hosts, already unpushed
+// ones, and (without force) ones never pushed are refused with an
+// *ErrUnpush.
+func (x *Index) Unpush(ctx context.Context, hostID string, uids []string, force bool) error {
+	tx, err := x.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, uid := range uids {
+		var host string
+		var withheld int
+		var pushed bool
+		err := tx.QueryRowContext(ctx, `SELECT host_id, withheld, pushed FROM sessions WHERE uid = ?`, uid).Scan(&host, &withheld, &pushed)
+		if errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("%w: %s", model.ErrNoSession, uid)
+		}
+		if err != nil {
+			return err
+		}
+		switch {
+		case host != hostID:
+			return &ErrUnpush{uid, UnpushRemote}
+		case withheld == Unpushed:
+			return &ErrUnpush{uid, UnpushDone}
+		case !pushed && !force:
+			return &ErrUnpush{uid, UnpushLocalOnly}
+		}
+	}
+	for _, uid := range uids {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM outbox WHERE session_uid = ?`, uid); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE sessions SET withheld = ? WHERE uid = ?`, Unpushed, uid); err != nil {
+			return err
+		}
+		if err := x.enqueue(ctx, tx, record.Payload{Kind: record.KindForget, SessionUID: uid}); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }

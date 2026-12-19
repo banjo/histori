@@ -574,3 +574,91 @@ func TestBackfillCLI(t *testing.T) {
 		t.Fatalf("mac has %d messages, work %d", got.Session.MessageCount, shown.Session.MessageCount)
 	}
 }
+
+// TestUnpushCLI: a machine that pushed switches to pull-only and unpushes
+// its stopped sessions: the other machine forgets them, this one keeps
+// them as unpushed, and they never sync again.
+func TestUnpushCLI(t *testing.T) {
+	s := newTestServer(t)
+	mac, work := newMachine(t, "mac"), newMachine(t, "work")
+	mac.withHermes()
+	wdb := work.withHermes()
+	pair(t, s, mac, work)
+	mac.must("sync")
+	work.must("sync")
+	mac.must("sync")
+	workHost := work.hostID()
+	own := work.sessions(workHost)
+	if len(own) == 0 {
+		t.Fatal("no own sessions")
+	}
+	uid := own[0].UID
+	if _, _, code := mac.run("", "show", uid); code != 0 {
+		t.Fatal("mac does not have work's session")
+	}
+	macUID := work.sessions(mac.hostID())[0].UID
+	if _, errOut, code := work.run("", "sync", "unpush", macUID, "--yes"); code == 0 || !strings.Contains(errOut, "from another machine") {
+		t.Fatalf("unpush a mac session: %d %s", code, errOut)
+	}
+
+	_, errOut, _ := work.run("", "sync", "push", "off")
+	if !strings.Contains(errOut, "`histori sync unpush --stopped` removes them") {
+		t.Fatalf("push off: %s", errOut)
+	}
+	if _, errOut, code := work.run("", "sync", "unpush", "--stopped"); code == 0 || !strings.Contains(errOut, "--yes") {
+		t.Fatalf("unpush without --yes: %d %s", code, errOut)
+	}
+	out := work.must("sync", "unpush", "--stopped", "--yes")
+	n := strconv.Itoa(len(own))
+	if !strings.Contains(out, "unpushed "+n+" sessions") || !strings.Contains(out, "pushed "+n+" tombstones") {
+		t.Fatalf("unpush --stopped: %s", out)
+	}
+	mac.must("sync")
+	if _, _, code := mac.run("", "show", uid); code == 0 {
+		t.Fatal("mac still has the unpushed session")
+	}
+	if out := work.must("show", uid, "--json"); !strings.Contains(out, `"sync": "unpushed"`) {
+		t.Fatalf("work show: %s", out)
+	}
+	if out := work.must("list"); !strings.Contains(out, "[unpushed]") {
+		t.Fatalf("work list: %s", out)
+	}
+	if st := work.must("sync", "status"); !strings.Contains(st, "0 stopped, "+n+" unpushed") {
+		t.Fatalf("sync status: %s", st)
+	}
+
+	// Allowed again, edited, backfilled: still never queued or pushed.
+	work.must("sync", "push", "on")
+	if err := hermestest.AddMessage(wdb, own[0].Native, "after-unpush", "user", "after the unpush: narwhals", 1797589999); err != nil {
+		t.Fatal(err)
+	}
+	if out := work.must("sync", "backfill", "--yes"); !strings.Contains(out, "nothing to upload") {
+		t.Fatalf("backfill: %s", out)
+	}
+	before := serverRecords(t, s)
+	work.must("sync")
+	for _, x := range work.sessions(workHost) {
+		if x.Withheld != 2 {
+			t.Fatalf("%s: withheld %d", x.UID, x.Withheld)
+		}
+	}
+	x, err := index.OpenReadOnly(context.Background(), filepath.Join(work.dataDir(), "index.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids, err := x.OutboxIDs(context.Background())
+	x.Close()
+	if err != nil || len(ids) != 0 {
+		t.Fatalf("work outbox: %v %v", ids, err)
+	}
+	if n := serverRecords(t, s); n != before {
+		t.Fatalf("server records %d -> %d", before, n)
+	}
+	mac.must("sync")
+	if out := mac.must("search", "narwhals"); strings.Contains(out, own[0].Native) {
+		t.Fatalf("mac got the later message: %s", out)
+	}
+	if _, errOut, code := work.run("", "sync", "unpush", uid, "--yes"); code == 0 || !strings.Contains(errOut, "already removed") {
+		t.Fatalf("unpush twice: %d %s", code, errOut)
+	}
+}

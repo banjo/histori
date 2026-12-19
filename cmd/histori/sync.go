@@ -81,7 +81,7 @@ func syncCmd(a *app) *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&noIngest, "no-ingest", false, "only push and pull")
-	cmd.AddCommand(syncStatusCmd(a), syncPushCmd(a), syncBackfillCmd(a))
+	cmd.AddCommand(syncStatusCmd(a), syncPushCmd(a), syncBackfillCmd(a), syncUnpushCmd(a))
 	return cmd
 }
 
@@ -342,4 +342,109 @@ func (a *app) attachSync(ctx context.Context, w *ingest.Watcher) error {
 		}
 	}
 	return nil
+}
+
+// syncUnpushCmd removes this machine's sessions from the server and from
+// the other machines, keeping them here.
+func syncUnpushCmd(a *app) *cobra.Command {
+	var yes, stopped, force bool
+	cmd := &cobra.Command{
+		Use:   "unpush [<uid-or-prefix>...]",
+		Short: "Remove sessions of this machine from the server and your other machines, keeping them here",
+		Long: `Send a tombstone for sessions of this machine that were uploaded: the
+server deletes their records and your other machines delete their copies
+on their next sync. This machine keeps its copy, marked [unpushed], and
+never uploads those sessions again (the server refuses records of a
+removed session, so this cannot be undone; sync backfill skips them).
+
+--stopped selects every session that [sync] withholds now but that was
+uploaded earlier. Sessions of other machines are refused (use forget),
+and so are sessions that never left this machine, unless --force (for
+an index rebuilt after the upload, which no longer knows about it).`,
+		Args: func(cmd *cobra.Command, args []string) error {
+			if stopped == (len(args) > 0) {
+				return errors.New("give session UIDs or --stopped")
+			}
+			return nil
+		},
+		RunE: func(cmd *cobra.Command, args []string) error {
+			ctx := cmd.Context()
+			idx, err := a.index(ctx)
+			if err != nil {
+				return err
+			}
+			host, err := a.hostInfo()
+			if err != nil {
+				return err
+			}
+			var uids []string
+			if stopped {
+				if uids, err = idx.StoppedSessions(ctx, host.ID); err != nil {
+					return err
+				}
+				if len(uids) == 0 {
+					fmt.Fprintln(a.out, "no stopped sessions: nothing withheld is on the server")
+					return nil
+				}
+			}
+			for _, ref := range args {
+				uid, err := idx.Resolve(ctx, ref)
+				if err != nil {
+					return err
+				}
+				uids = append(uids, uid)
+			}
+			// Check everything before asking (Unpush checks again).
+			for _, uid := range uids {
+				s, err := idx.Session(ctx, uid)
+				if err != nil {
+					return err
+				}
+				switch {
+				case s.HostID != host.ID:
+					return fmt.Errorf("%s is from another machine (%s): `%s forget %s` removes it everywhere", uid, s.HostName, brand.Name, uid)
+				case s.Sync == index.SyncUnpushed:
+					return fmt.Errorf("%s is already removed from the server", uid)
+				}
+			}
+			if !yes {
+				if !a.interactive() {
+					return fmt.Errorf("removing from the server needs confirmation: run `%s sync unpush --yes ...`", brand.Name)
+				}
+				ans, err := a.readLine(fmt.Sprintf("Remove %d sessions from the server? Your other machines delete their copies; this machine keeps its copy, and these sessions can never sync again. [y/N] ", len(uids)))
+				if err != nil {
+					return err
+				}
+				if !strings.EqualFold(ans, "y") && !strings.EqualFold(ans, "yes") {
+					return errors.New("nothing removed")
+				}
+			}
+			if err := idx.Unpush(ctx, host.ID, uids, force); err != nil {
+				var ue *index.ErrUnpush
+				if errors.As(err, &ue) && ue.Reason == index.UnpushLocalOnly {
+					return fmt.Errorf("%w (--force sends the tombstone anyway)", err)
+				}
+				return err
+			}
+			fmt.Fprintf(a.out, "unpushed %d sessions\n", len(uids))
+			eng, ok, err := a.syncEngine(ctx)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				fmt.Fprintf(a.out, "the tombstones go out once sync is set up\n")
+				return nil
+			}
+			var st syncclient.Stats
+			if err := eng.Push(ctx, &st); err != nil {
+				return fmt.Errorf("the tombstones are queued; `%s sync` will send them: %w", brand.Name, err)
+			}
+			fmt.Fprintf(a.out, "pushed %d tombstones\n", st.Pushed)
+			return nil
+		},
+	}
+	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "do not ask")
+	cmd.Flags().BoolVar(&stopped, "stopped", false, "every withheld session that was uploaded earlier")
+	cmd.Flags().BoolVar(&force, "force", false, "also sessions this index thinks were never uploaded")
+	return cmd
 }

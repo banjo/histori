@@ -2,6 +2,7 @@ package index
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/banjo/histori/internal/model"
@@ -506,5 +507,71 @@ func TestPushBackfill(t *testing.T) {
 	}
 	if n, _ := x.GetStateInt(ctx, StatePushReleasable); n != 0 {
 		t.Fatalf("stored releasable after backfill %d", n)
+	}
+}
+
+// TestPushUnpush: unpush queues one tombstone (dropping other rows),
+// marks the session unpushed for good, and refuses remote, local-only
+// (without force) and already unpushed sessions without changing any.
+func TestPushUnpush(t *testing.T) {
+	ctx := context.Background()
+	x := open(t)
+	x.SetPushPolicy(denyOwn)
+	stopped, local := sess("u1", "discord", "stopped"), sess("u2", "discord", "local")
+	for _, s := range []model.Session{stopped, local} {
+		mustApply(t, x, Change{Session: s, Replace: true, Messages: []model.Message{msg("m1", model.RoleUser, "a", 0)}}, Origin{Emit: true})
+	}
+	if _, err := x.db.Exec(`UPDATE sessions SET pushed = 1 WHERE uid = ?`, stopped.UID); err != nil {
+		t.Fatal(err)
+	}
+	r := remoteSess("r1", "mac")
+	mustApply(t, x, Change{Session: r, Replace: true, Messages: []model.Message{msg("m1", model.RoleUser, "a", 0)}}, Origin{Remote: true})
+	if got, err := x.StoppedSessions(ctx, ownHost); err != nil || len(got) != 1 || got[0] != stopped.UID {
+		t.Fatalf("stopped: %v %v", got, err)
+	}
+	var ue *ErrUnpush
+	for _, c := range []struct {
+		uids   []string
+		reason string
+	}{{[]string{stopped.UID, r.UID}, UnpushRemote}, {[]string{stopped.UID, local.UID}, UnpushLocalOnly}} {
+		if err := x.Unpush(ctx, ownHost, c.uids, false); !errors.As(err, &ue) || ue.Reason != c.reason {
+			t.Fatalf("%v: %v", c.uids, err)
+		}
+	}
+	if ids, _ := x.OutboxIDs(ctx); len(ids) != 0 {
+		t.Fatalf("refused unpush queued %v", ids)
+	}
+	if err := x.Unpush(ctx, ownHost, []string{stopped.UID}, false); err != nil {
+		t.Fatal(err)
+	}
+	recs, err := x.Outbox(ctx, 0, 10)
+	if err != nil || len(recs) != 1 || recs[0].Kind != record.KindForget || recs[0].SessionUID != stopped.UID {
+		t.Fatalf("outbox: %+v %v", recs, err)
+	}
+	if err := x.AckOutbox(ctx, recs[0].Seq); err != nil {
+		t.Fatal(err)
+	}
+	if err := x.Unpush(ctx, ownHost, []string{stopped.UID}, false); !errors.As(err, &ue) || ue.Reason != UnpushDone {
+		t.Fatalf("again: %v", err)
+	}
+	// Never queued again, whatever the policy says.
+	x.SetPushPolicy(allowOwn)
+	mustApply(t, x, Change{Session: stopped, Messages: []model.Message{msg("m2", model.RoleUser, "b", 1)}}, Origin{Emit: true})
+	if rel, err := x.Backfill(ctx, ownHost, false); err != nil || len(rel) != 1 || rel[0].UID != local.UID {
+		t.Fatalf("backfill: %+v %v", rel, err)
+	}
+	if n := outboxRows(t, x, stopped.UID); n != 0 {
+		t.Fatalf("unpushed session queued %d rows", n)
+	}
+	if w, _ := pushState(t, x, stopped.UID); w != Unpushed {
+		t.Fatalf("withheld = %d", w)
+	}
+	// --force: a session this index never saw pushed.
+	if err := x.Unpush(ctx, ownHost, []string{local.UID}, true); err != nil {
+		t.Fatal(err)
+	}
+	si, err := x.Session(ctx, local.UID)
+	if err != nil || si.Sync != SyncUnpushed {
+		t.Fatalf("forced: %+v %v", si.Sync, err)
 	}
 }

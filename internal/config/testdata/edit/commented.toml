@@ -1,0 +1,25 @@
+# histori config, hand-written.
+host_name = "mini"   # shown on other machines
+clip_bytes = 65536
+
+[server]
+# the sync server
+url = "https://histori.example.com"
+
+[host]
+tags = [
+  "home", # this box
+  "linux",
+]
+
+[adapters.hermes]
+enabled = true
+sources = ["discord", "cli"] # gateway + terminal
+include_cron = false
+
+# per-tool overrides
+[adapters.opencode.tools."mcp__*"]
+output = "clip:4096"
+
+[adapters.opencode.tools.bash]
+input = "full"

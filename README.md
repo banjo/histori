@@ -320,6 +320,9 @@ edits) and `session.forget`.
 
 See [docs/security.md](docs/security.md) for the threat model, what is
 encrypted, key handling and redaction.
+Report vulnerabilities privately, see [SECURITY.md](SECURITY.md).
+How the repository was prepared for publication:
+[docs/publishing.md](docs/publishing.md).
 
 ## Development
 

@@ -11,6 +11,7 @@ import (
 
 	"github.com/banjo/histori/internal/index"
 	"github.com/banjo/histori/internal/model"
+	"github.com/banjo/histori/internal/transcript"
 )
 
 // Known values offered for --harness and --platform even before anything
@@ -63,7 +64,7 @@ func (a *app) sessionCandidates(ctx context.Context, prefix string) []string {
 		}
 		out := make([]string, 0, len(list))
 		for _, s := range list {
-			title := oneLine(s.Title, 60)
+			title := transcript.OneLine(s.Title, 60)
 			if title == "" {
 				title = s.Platform + " session on " + s.HostName
 			}

@@ -3,7 +3,9 @@ package tui
 import (
 	"context"
 
+	"github.com/banjo/histori/internal/config"
 	"github.com/banjo/histori/internal/index"
+	"github.com/banjo/histori/internal/settings"
 	"github.com/banjo/histori/internal/status"
 	"github.com/banjo/histori/internal/transcript"
 )
@@ -57,4 +59,42 @@ type DevicesBackend interface {
 	// Devices lists the account's machines; signedIn is false (and the
 	// list empty) when this machine has no account.
 	Devices(ctx context.Context) (list []status.Device, signedIn bool, err error)
+}
+
+// SettingRow is one setting with its effective value.
+type SettingRow struct {
+	Setting settings.Setting
+	Value   any
+	// Source is "env:<VAR>", "file", "built-in" or "default".
+	Source string
+	// ReadOnly, when set, says why the editor cannot change it.
+	ReadOnly string
+}
+
+// Followup is something to offer after settings were saved.
+type Followup struct {
+	Kind string
+	// Question is what the user answers with y or n.
+	Question string
+	// Add and Remove carry a host tag change.
+	Add, Remove []string
+}
+
+// SettingsBackend is what the settings editor needs.
+type SettingsBackend interface {
+	// Settings returns the rows to show and the config file as read, the
+	// base of the edit.
+	Settings(ctx context.Context) ([]SettingRow, config.Edit, error)
+	// Preview applies changes to base without writing (validated as
+	// `config set` validates).
+	Preview(base config.Edit, changes []config.Change) (config.Edit, error)
+	// Save writes the changes if the file still holds base (else an
+	// error wrapping config.ErrChanged) and returns the follow-ups.
+	Save(ctx context.Context, base config.Edit, changes []config.Change) ([]Followup, error)
+	// RunFollowup does a follow-up the user said yes to.
+	RunFollowup(ctx context.Context, f Followup) (string, error)
+	// ServiceActions lists the background service actions possible on
+	// this system, or a note saying why there are none.
+	ServiceActions(ctx context.Context) (actions []string, note string)
+	ServiceAction(ctx context.Context, action string) (string, error)
 }

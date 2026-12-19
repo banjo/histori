@@ -8,8 +8,11 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/banjo/histori/internal/brand"
+	"github.com/banjo/histori/internal/config"
 	"github.com/banjo/histori/internal/index"
 	"github.com/banjo/histori/internal/model"
+	"github.com/banjo/histori/internal/settings"
 	"github.com/banjo/histori/internal/status"
 	"github.com/banjo/histori/internal/transcript"
 	"github.com/banjo/histori/internal/tui"
@@ -29,10 +32,11 @@ type tuiBackend struct {
 func newTUIBackend(a *app) tuiBackend { return tuiBackend{a: a, mu: new(sync.Mutex)} }
 
 var (
-	_ tui.StatusBackend  = tuiBackend{}
-	_ tui.BrowseBackend  = tuiBackend{}
-	_ tui.TagsBackend    = tuiBackend{}
-	_ tui.DevicesBackend = tuiBackend{}
+	_ tui.StatusBackend   = tuiBackend{}
+	_ tui.BrowseBackend   = tuiBackend{}
+	_ tui.TagsBackend     = tuiBackend{}
+	_ tui.DevicesBackend  = tuiBackend{}
+	_ tui.SettingsBackend = tuiBackend{}
 )
 
 func (b tuiBackend) Status(ctx context.Context, offline bool) status.Report {
@@ -179,4 +183,171 @@ func (a *app) statusWatch(ctx context.Context, back string) (quit bool, err erro
 	}
 	sm, ok := m.(statusview.Model)
 	return !ok || sm.Quit() || ctx.Err() != nil, nil
+}
+
+// Settings lists every setting with its effective value, from a fresh
+// read of the config file.
+func (b tuiBackend) Settings(ctx context.Context) ([]tui.SettingRow, config.Edit, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	a := b.a
+	a.cfg, a.adapters = nil, nil
+	base, err := config.ReadForEdit(a.configPath())
+	if err != nil {
+		return nil, base, err
+	}
+	cfg, err := a.config()
+	if err != nil {
+		return nil, base, err
+	}
+	var rows []tui.SettingRow
+	for _, s := range settings.All(cfg) {
+		v, src := settings.Effective(cfg, a.adapters, s)
+		r := tui.SettingRow{Setting: s, Value: v, Source: src}
+		if err := a.checkSignedIn(s); err != nil {
+			r.ReadOnly = err.Error()
+		}
+		if s.Effect == settings.EffectMovesNothing {
+			r.ReadOnly = fmt.Sprintf("%s is read-only here: changing it moves nothing; use `%s config set %s <dir> --force`", s.Path, brand.Name, s.Path)
+		}
+		rows = append(rows, r)
+	}
+	return rows, base, nil
+}
+
+// Preview validates changes as `config set` does, without writing.
+func (b tuiBackend) Preview(base config.Edit, changes []config.Change) (config.Edit, error) {
+	e, err := config.Preview(base, changes, settings.ValidateText(base.Path))
+	return e, unsafeHint(err)
+}
+
+func unsafeHint(err error) error {
+	if errors.Is(err, config.ErrUnsafeEdit) {
+		return fmt.Errorf("%w; run `%s config edit` to change it in an editor", err, brand.Name)
+	}
+	return err
+}
+
+// Save writes the changes (refused if the file changed since base was
+// read) and returns the follow-ups worth offering.
+func (b tuiBackend) Save(ctx context.Context, base config.Edit, changes []config.Change) ([]tui.Followup, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	a := b.a
+	cfg, err := a.config()
+	if err != nil {
+		return nil, err
+	}
+	var saved []settingChange
+	for _, c := range changes {
+		s, _, _, err := settings.Lookup(config.KeyPath(c.Path()))
+		if err != nil {
+			return nil, err
+		}
+		if err := a.checkSignedIn(s); err != nil {
+			return nil, err
+		}
+		old, _ := settings.Effective(cfg, a.adapters, s)
+		var nv any
+		if !c.Unset {
+			nv = c.Value
+		}
+		saved = append(saved, settingChange{Setting: s, Old: old, New: nv})
+	}
+	if _, err := config.EditFileFrom(base, changes, settings.ValidateText(base.Path)); err != nil {
+		return nil, unsafeHint(err)
+	}
+	a.cfg, a.adapters = nil, nil
+	var out []tui.Followup
+	for _, f := range effects(saved) {
+		switch f.Kind {
+		case FollowHostTags:
+			n, err := b.countHostTagEdit(ctx, f.Add, f.Remove)
+			if err != nil || n == 0 {
+				continue
+			}
+			out = append(out, tui.Followup{Kind: f.Kind, Add: f.Add, Remove: f.Remove,
+				Question: fmt.Sprintf("Apply the host tag change (%s) to %d existing sessions from this machine?", tagDelta(f.Add, f.Remove), n)})
+		case FollowRebuild:
+			out = append(out, tui.Followup{Kind: f.Kind,
+				Question: fmt.Sprintf("This takes effect on next ingest. Run `%s ingest --rebuild` now to re-apply it to old sessions?", brand.Name)})
+		case FollowRestart:
+			deps := a.statusDeps()
+			r := status.Collect(ctx, deps, status.Options{Offline: true, NoKeyring: true})
+			if r.Service.Installed && r.Service.Running {
+				out = append(out, tui.Followup{Kind: f.Kind,
+					Question: "The background service read the old settings at start. Restart it now?"})
+			}
+		}
+	}
+	return out, nil
+}
+
+func (b tuiBackend) countHostTagEdit(ctx context.Context, add, remove []string) (int, error) {
+	idx, err := b.a.index(ctx)
+	if err != nil {
+		return 0, err
+	}
+	host, err := b.a.hostInfo()
+	if err != nil {
+		return 0, err
+	}
+	return idx.CountTagEdit(ctx, host.ID, add, remove)
+}
+
+func tagDelta(add, remove []string) string {
+	var p []string
+	for _, t := range add {
+		p = append(p, "+"+t)
+	}
+	for _, t := range remove {
+		p = append(p, "-"+t)
+	}
+	return strings.Join(p, " ")
+}
+
+// RunFollowup does what the user said yes to after a save.
+func (b tuiBackend) RunFollowup(ctx context.Context, f tui.Followup) (string, error) {
+	switch f.Kind {
+	case FollowHostTags:
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		res, _, err := b.a.applyHostTags(ctx, f.Add, f.Remove, func(int) (bool, error) { return true, nil })
+		if err != nil {
+			return "", err
+		}
+		var warn bytes.Buffer
+		if err := b.a.pushTagsTo(ctx, res, &warn); err != nil || warn.Len() > 0 {
+			return fmt.Sprintf("%d sessions updated (queued for the next sync)", res.Changed), nil
+		}
+		return fmt.Sprintf("%d sessions updated", res.Changed), nil
+	case FollowRebuild:
+		return b.run(ctx, "ingest", "--rebuild")
+	case FollowRestart:
+		return b.run(ctx, "service", "restart")
+	}
+	return "", fmt.Errorf("unknown follow-up %q", f.Kind)
+}
+
+// ServiceActions are the service actions that make sense now.
+func (b tuiBackend) ServiceActions(ctx context.Context) ([]string, string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if _, err := b.a.serviceManager(); err != nil {
+		var ee *exitError
+		if errors.As(err, &ee) {
+			return nil, ee.msg
+		}
+		return nil, err.Error()
+	}
+	r := status.Collect(ctx, b.a.statusDeps(), status.Options{Offline: true, NoKeyring: true})
+	switch s := r.Service; {
+	case s.Error != "":
+		return nil, s.Error
+	case !s.Installed:
+		return []string{tui.ServiceInstall}, ""
+	case s.Running:
+		return []string{tui.ServiceRestart, tui.ServiceStop, tui.ServiceUninstall}, ""
+	}
+	return []string{tui.ServiceStart, tui.ServiceRestart, tui.ServiceUninstall}, ""
 }

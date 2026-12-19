@@ -65,6 +65,8 @@ func (a *app) homeView(ctx context.Context, act home.Action) (quit, ok bool, err
 		quit, err = a.tagsView(ctx)
 	case home.Devices:
 		quit, err = a.devicesView(ctx)
+	case home.Settings:
+		quit, err = a.settingsView(ctx, "back")
 	default:
 		return false, false, nil
 	}

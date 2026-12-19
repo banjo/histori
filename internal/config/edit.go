@@ -596,6 +596,11 @@ func (e Edit) apply(changes []Change, validate func(string) error) (Edit, error)
 	return e, nil
 }
 
+// Preview applies changes to a file read earlier, without writing.
+func Preview(base Edit, changes []Change, validate func(text string) error) (Edit, error) {
+	return base.apply(changes, validate)
+}
+
 // EditFile applies changes to the config file at path and writes it
 // atomically (same mode; a new file is 0600 in a 0700 directory). Nothing
 // is written if the edit cannot be verified, validate fails, or the file

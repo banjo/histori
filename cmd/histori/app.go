@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 	"github.com/banjo/histori/internal/adapter"
 	"github.com/banjo/histori/internal/adapter/hermes"
 	"github.com/banjo/histori/internal/adapter/opencode"
+	"github.com/banjo/histori/internal/brand"
 	"github.com/banjo/histori/internal/config"
 	"github.com/banjo/histori/internal/index"
 	"github.com/banjo/histori/internal/ingest"
@@ -118,8 +120,44 @@ func (a *app) index(ctx context.Context) (*index.Index, error) {
 		return nil, err
 	}
 	idx.SetIDKey(key)
+	if err := a.installPushPolicy(ctx, idx); err != nil {
+		idx.Close()
+		return nil, err
+	}
 	a.idx = idx
 	return idx, nil
+}
+
+// installPushPolicy makes the index ask [sync] before queueing any of
+// this machine's sessions, and applies a changed policy to the stored
+// ones (once per change). Without a host ID the policy cannot tell own
+// sessions from pulled ones: that fails unless [sync] withholds nothing.
+func (a *app) installPushPolicy(ctx context.Context, idx *index.Index) error {
+	pol := a.cfg.Sync
+	host, err := a.hostInfo()
+	if err != nil {
+		if pol.IsDefault() {
+			return nil
+		}
+		return fmt.Errorf("[sync] needs this machine's host ID: %w", err)
+	}
+	idx.SetPushPolicy(func(s model.Session, parentWithheld bool) bool {
+		return s.HostID != host.ID || pol.Allow(s, parentWithheld)
+	})
+	res, ran, err := idx.Reconcile(ctx, host.ID, pol.Fingerprint(host.ID))
+	if err != nil || !ran {
+		return err
+	}
+	if n := res.Withheld(); n > 0 {
+		fmt.Fprintf(a.errOut, "push rules changed: %d sessions of this machine stopped syncing", n)
+		if res.Stopped > 0 {
+			fmt.Fprintf(a.errOut, " (%d were already on the server and stay there and on your other machines; `%s` removes them)\n",
+				res.Stopped, unpushHint)
+		} else {
+			fmt.Fprintln(a.errOut, " (none of them was on the server)")
+		}
+	}
+	return nil
 }
 
 // idKey is the record ID HMAC key: derived from the account key once set
@@ -181,3 +219,7 @@ func writeJSON(w io.Writer, v any) error {
 	enc.SetIndent("", "  ")
 	return enc.Encode(v)
 }
+
+// unpushHint is the command that removes server copies of sessions that
+// stopped syncing.
+var unpushHint = brand.Name + " forget <uid>"

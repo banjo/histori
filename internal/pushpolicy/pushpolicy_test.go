@@ -35,13 +35,16 @@ func TestPolicyPullOnly(t *testing.T) {
 func TestPolicyFingerprint(t *testing.T) {
 	var unset Policy
 	on, off := Policy{Push: ptr(true)}, Policy{Push: ptr(false)}
-	if unset.Fingerprint() != on.Fingerprint() {
+	if unset.Fingerprint("h") != on.Fingerprint("h") {
 		t.Fatal("unset and push = true differ")
 	}
-	if on.Fingerprint() == off.Fingerprint() {
+	if on.Fingerprint("h") == off.Fingerprint("h") {
 		t.Fatal("push = true and false have the same fingerprint")
 	}
-	if len(on.Fingerprint()) != 64 {
-		t.Fatalf("fingerprint %q", on.Fingerprint())
+	if on.Fingerprint("h") == on.Fingerprint("h2") {
+		t.Fatal("the host ID is not part of the fingerprint")
+	}
+	if len(on.Fingerprint("h")) != 64 {
+		t.Fatalf("fingerprint %q", on.Fingerprint("h"))
 	}
 }

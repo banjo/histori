@@ -378,3 +378,48 @@ func TestPushReemitOwnSkipsWithheld(t *testing.T) {
 		t.Fatalf("outbox: %+v", recs)
 	}
 }
+
+// TestPushReconcile: a changed policy withholds stored sessions once,
+// counting stopped (pushed) and local-only ones, and counts withheld
+// sessions it would release.
+func TestPushReconcile(t *testing.T) {
+	ctx := context.Background()
+	x := open(t)
+	pushed, fresh := sess("c1", "discord", "pushed"), sess("c2", "discord", "fresh")
+	for _, s := range []model.Session{pushed, fresh} {
+		mustApply(t, x, Change{Session: s, Replace: true, Messages: []model.Message{msg("m1", model.RoleUser, "a", 0)}}, Origin{Emit: true})
+	}
+	recs, err := x.Outbox(ctx, 0, 1)
+	if err != nil || len(recs) != 1 || recs[0].SessionUID != pushed.UID {
+		t.Fatalf("outbox: %+v %v", recs, err)
+	}
+	if err := x.AckOutbox(ctx, recs[0].Seq); err != nil {
+		t.Fatal(err)
+	}
+	x.SetPushPolicy(allowOwn)
+	if res, ran, err := x.Reconcile(ctx, ownHost, "fp-allow"); err != nil || !ran || res != (Reconciled{}) {
+		t.Fatalf("allow: %+v %v %v", res, ran, err)
+	}
+	x.SetPushPolicy(denyOwn)
+	res, ran, err := x.Reconcile(ctx, ownHost, "fp-deny")
+	if err != nil || !ran || res != (Reconciled{Stopped: 1, LocalOnly: 1}) {
+		t.Fatalf("deny: %+v %v %v", res, ran, err)
+	}
+	if ids, _ := x.OutboxIDs(ctx); len(ids) != 0 {
+		t.Fatalf("rows left: %v", ids)
+	}
+	if res, ran, err := x.Reconcile(ctx, ownHost, "fp-deny"); err != nil || ran || res != (Reconciled{}) {
+		t.Fatalf("same fingerprint again: %+v %v %v", res, ran, err)
+	}
+	x.SetPushPolicy(allowOwn)
+	res, ran, err = x.Reconcile(ctx, ownHost, "fp-allow")
+	if err != nil || !ran || res != (Reconciled{Releasable: 2}) {
+		t.Fatalf("loosened: %+v %v %v", res, ran, err)
+	}
+	if w, _ := pushState(t, x, fresh.UID); w != Withheld {
+		t.Fatal("loosening released a session")
+	}
+	if n, err := x.GetStateInt(ctx, StatePushReleasable); err != nil || n != 2 {
+		t.Fatalf("stored releasable %d %v", n, err)
+	}
+}

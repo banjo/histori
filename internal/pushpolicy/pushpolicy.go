@@ -38,12 +38,14 @@ func (p Policy) Allow(_ model.Session, parentWithheld bool) bool {
 	return p.PushDefault()
 }
 
-// Fingerprint identifies the policy's effect: two policies with the same
-// fingerprint withhold the same sessions.
-func (p Policy) Fingerprint() string {
+// Fingerprint identifies the policy's effect on the sessions of hostID:
+// the same fingerprint withholds the same sessions. The host ID is part
+// of it, so a new host ID counts as a policy change.
+func (p Policy) Fingerprint(hostID string) string {
 	b, _ := json.Marshal(struct {
-		Push bool `json:"push"`
-	}{p.PushDefault()})
+		Host string `json:"host"`
+		Push bool   `json:"push"`
+	}{hostID, p.PushDefault()})
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:])
 }

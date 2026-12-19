@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strconv"
 
 	"github.com/banjo/histori/internal/model"
 	"github.com/banjo/histori/internal/record"
@@ -141,4 +142,165 @@ func (x *Index) mayPush(ctx context.Context, tx *sql.Tx, uid string, forget bool
 		return ok, err
 	}
 	return false, withhold(ctx, tx, uid)
+}
+
+// sync_state keys of the push policy.
+const (
+	// StatePushPolicy is the fingerprint of the policy Reconcile last
+	// applied to stored sessions.
+	StatePushPolicy = "push_policy"
+	// StatePushPolicyService is the fingerprint the background service
+	// started with (status compares it with the config).
+	StatePushPolicyService = "push_policy_service"
+	// StatePushReleasable is how many withheld sessions the policy now
+	// allows (`sync backfill` would release them).
+	StatePushReleasable = "push_releasable"
+)
+
+// Reconciled is what Reconcile changed.
+type Reconciled struct {
+	// Stopped sessions were withheld now and had been pushed before:
+	// their copies stay on the server and on other machines.
+	Stopped int
+	// LocalOnly sessions were withheld now and never left this machine.
+	LocalOnly int
+	// Releasable withheld sessions the policy now allows.
+	Releasable int
+}
+
+// Withheld is how many sessions Reconcile withheld.
+func (r Reconciled) Withheld() int { return r.Stopped + r.LocalOnly }
+
+// Reconcile applies a changed push policy to the stored sessions of
+// hostID: sessions it no longer allows become withheld and lose their
+// pending rows. It does nothing when fingerprint is the one it last
+// applied; ran reports whether it ran. Withheld sessions the policy now
+// allows are only counted (see Backfill).
+func (x *Index) Reconcile(ctx context.Context, hostID, fingerprint string) (res Reconciled, ran bool, err error) {
+	if cur, err := x.GetState(ctx, StatePushPolicy); err != nil || cur == fingerprint {
+		return res, false, err
+	}
+	tx, err := x.db.BeginTx(ctx, nil)
+	if err != nil {
+		return res, false, err
+	}
+	defer tx.Rollback()
+	rows, err := tx.QueryContext(ctx, `SELECT `+sessionCols+`, pushed FROM sessions
+		WHERE host_id = ? AND withheld = ? ORDER BY started_at, id`, hostID, SyncOK)
+	if err != nil {
+		return res, false, err
+	}
+	type own struct {
+		s      model.Session
+		pushed bool
+	}
+	var sessions []own
+	for rows.Next() {
+		var o own
+		si, err := scanSession(scanPlus{rows, &o.pushed})
+		if err != nil {
+			rows.Close()
+			return res, false, err
+		}
+		o.s = si.Session
+		sessions = append(sessions, o)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return res, false, err
+	}
+	for _, o := range sessions {
+		ok, err := x.allows(ctx, tx, o.s)
+		if err != nil {
+			return res, false, err
+		}
+		if ok {
+			continue
+		}
+		if err := withhold(ctx, tx, o.s.UID); err != nil {
+			return res, false, err
+		}
+		if o.pushed {
+			res.Stopped++
+		} else {
+			res.LocalOnly++
+		}
+	}
+	if res.Releasable, err = x.releasable(ctx, tx, hostID, false); err != nil {
+		return res, false, err
+	}
+	for k, v := range map[string]string{StatePushPolicy: fingerprint, StatePushReleasable: strconv.Itoa(res.Releasable)} {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO sync_state (key, value) VALUES (?, ?)
+			ON CONFLICT (key) DO UPDATE SET value = excluded.value`, k, v); err != nil {
+			return res, false, err
+		}
+	}
+	return res, true, tx.Commit()
+}
+
+// scanPlus scans the session columns followed by extra columns.
+type scanPlus struct {
+	sc    interface{ Scan(...any) error }
+	extra any
+}
+
+func (s scanPlus) Scan(dest ...any) error { return s.sc.Scan(append(dest, s.extra)...) }
+
+// releasable counts (and with release, releases) the withheld sessions
+// of hostID that the policy now allows, parents before children: a child
+// is allowed once its parent is released.
+func (x *Index) releasable(ctx context.Context, tx *sql.Tx, hostID string, release bool) (int, error) {
+	if x.push == nil {
+		return 0, nil
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT `+sessionCols+` FROM sessions
+		WHERE host_id = ? AND withheld = ? ORDER BY started_at, id`, hostID, Withheld)
+	if err != nil {
+		return 0, err
+	}
+	var cand []model.Session
+	for rows.Next() {
+		si, err := scanSession(rows)
+		if err != nil {
+			rows.Close()
+			return 0, err
+		}
+		cand = append(cand, si.Session)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
+	released := map[string]bool{}
+	for _, s := range cand {
+		parentWithheld := false
+		if s.Parent != nil && s.Parent.UID != "" && !released[s.Parent.UID] {
+			var w int
+			err := tx.QueryRowContext(ctx, `SELECT withheld FROM sessions WHERE uid = ?`, s.Parent.UID).Scan(&w)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return 0, err
+			}
+			parentWithheld = w != SyncOK
+		}
+		if !x.push(s, parentWithheld) {
+			continue
+		}
+		released[s.UID] = true
+		if release {
+			if err := x.release(ctx, tx, s.UID); err != nil {
+				return 0, err
+			}
+		}
+	}
+	return len(released), nil
+}
+
+// release makes a withheld session sync again and queues a full replace
+// record set of its current content (a bare append would start a
+// truncated copy on the other machines).
+func (x *Index) release(ctx context.Context, tx *sql.Tx, uid string) error {
+	if _, err := tx.ExecContext(ctx, `UPDATE sessions SET withheld = ? WHERE uid = ? AND withheld = ?`, SyncOK, uid, Withheld); err != nil {
+		return err
+	}
+	return x.collapse(ctx, tx, uid)
 }

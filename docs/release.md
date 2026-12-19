@@ -15,7 +15,8 @@ sync server is deployed separately (see the end of this page).
    ```
 
    A manual run builds everything with version `dev-<sha>` and stores the
-   archives and `checksums.txt` as workflow artifacts (14 days). It never
+   archives, `install.sh` and `checksums.txt` as workflow artifacts
+   (14 days). It never
    creates a release.
 3. Tag the commit and push the tag:
 
@@ -26,7 +27,7 @@ sync server is deployed separately (see the end of this page).
 
 4. Watch the run (`gh run list --workflow release.yml --repo banjo/histori`)
    and check the release: `gh release view v0.2.0 --repo banjo/histori`
-   should list five archives and `checksums.txt`.
+   should list five archives, `install.sh` and `checksums.txt`.
 
 Tags are never moved or deleted once pushed. If a release is broken, fix
 `main` and tag the next patch version (`v0.2.1`). A tag with a hyphen
@@ -49,7 +50,12 @@ Tags are never moved or deleted once pushed. If a release is broken, fix
   (`.zip` for Windows; the version without the tag's `v`) holding
   `histori` (`histori.exe`), `README.md` and `LICENSE` if there is one,
   at the archive root, with fixed owners and timestamps.
-- **checksums**: `checksums.txt`, the `sha256sum` of the five archives.
+- **checksums**: copies [`scripts/install.sh`](../scripts/install.sh)
+  next to the archives and writes `checksums.txt`, the `sha256sum` of the
+  five archives and `install.sh`. So
+  `https://github.com/banjo/histori/releases/latest/download/install.sh`
+  always serves the installer of the latest release, and it can be
+  verified like the archives.
 - **release** (tag pushes only; the only job with `contents: write`):
   checks the checksums and runs `gh release create <tag> --generate-notes`
   with the archives and `checksums.txt`. For a stable tag (no hyphen) it

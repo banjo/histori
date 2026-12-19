@@ -1,8 +1,9 @@
 # Release builds for five targets (CGO off, pure Go): archives with the
-# binary and README, plus checksums.txt. A pushed v* tag publishes a GitHub
-# release with them and, for stable tags, bumps Formula/histori.rb in
-# banjo/homebrew-tap; a manual run (workflow_dispatch) only uploads them as
-# workflow artifacts and never publishes anything. See docs/release.md.
+# binary, README and LICENSE, plus install.sh and checksums.txt. A pushed
+# v* tag publishes a GitHub release with them and, for stable tags, bumps
+# Formula/histori.rb in banjo/homebrew-tap; a manual run (workflow_dispatch)
+# only uploads them as workflow artifacts and never publishes anything.
+# See docs/release.md.
 name: Release
 
 on:
@@ -110,6 +111,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts
       - uses: actions/download-artifact@v8
         with:
           pattern: histori_*
@@ -117,15 +121,18 @@ jobs:
           merge-multiple: true
       - name: checksums.txt
         run: |
+          cp scripts/install.sh dist/install.sh
           cd dist
           set -- histori_*
           if [ "$#" -ne 5 ]; then echo "::error::expected 5 archives, got $#"; ls -l; exit 1; fi
-          sha256sum histori_* > checksums.txt
+          sha256sum histori_* install.sh > checksums.txt
           cat checksums.txt
       - uses: actions/upload-artifact@v7
         with:
           name: checksums
-          path: dist/checksums.txt
+          path: |
+            dist/checksums.txt
+            dist/install.sh
           if-no-files-found: error
           retention-days: 14
 

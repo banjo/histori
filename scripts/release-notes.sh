@@ -1,0 +1,52 @@
+#!/bin/sh
+# Release notes for a tag from the conventional-commit subjects since the
+# previous tag (or the whole history for the first tag), as Markdown:
+#
+#   scripts/release-notes.sh v0.2.0 > notes.md
+#
+# feat → Features, fix → Fixes, perf/refactor/docs → Other (with a "!"
+# breaking marker kept); test, ci, chore, style and build are left out, as
+# are merge commits. "type(scope): text" becomes "**scope:** text (sha)".
+set -eu
+
+tag=${1:?usage: release-notes.sh <tag>}
+git rev-parse -q --verify "$tag^{commit}" > /dev/null || { echo "release-notes: no such tag $tag" >&2; exit 2; }
+if prev=$(git describe --tags --abbrev=0 "$tag^" 2> /dev/null); then
+  range="$prev..$tag"
+else
+  prev=""
+  range=$tag
+fi
+
+git log --no-merges --format='%h %s' "$range" | awk -v prev="$prev" '
+  {
+    sha = $1
+    subject = substr($0, length(sha) + 2)
+    # type, optional (scope), optional !, colon
+    if (!match(subject, /^[a-z]+(\([^)]*\))?!?: /)) { other[++no] = "- " subject " (" sha ")"; next }
+    head = substr(subject, 1, RLENGTH - 2)
+    text = substr(subject, RLENGTH + 1)
+    breaking = ""
+    if (head ~ /!$/) { breaking = "**breaking:** "; head = substr(head, 1, length(head) - 1) }
+    type = head; scope = ""
+    if ((i = index(head, "(")) > 0) { type = substr(head, 1, i - 1); scope = substr(head, i + 1, length(head) - i - 1) }
+    line = "- " breaking (scope != "" ? "**" scope ":** " : "") text " (" sha ")"
+    if (type == "feat") feat[++nf] = line
+    else if (type == "fix") fix[++nx] = line
+    else if (type == "perf" || type == "refactor" || type == "docs") other[++no] = line
+    else if (breaking != "") other[++no] = line
+  }
+  function section(title, arr, n,   k) {
+    if (n == 0) return
+    if (printed++) print ""
+    print "### " title
+    print ""
+    for (k = n; k >= 1; k--) print arr[k]   # oldest first
+  }
+  END {
+    section("Features", feat, nf)
+    section("Fixes", fix, nx)
+    section("Other", other, no)
+    if (printed && prev != "") { print ""; print "Changes since " prev "." }
+  }
+'

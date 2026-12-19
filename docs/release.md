@@ -1,5 +1,7 @@
 # Releases
 
+Versioning policy and the short checklist: [RELEASE.md](../RELEASE.md). Only patch versions (v0.1.x) for now.
+
 CLI binaries are published as GitHub releases by
 [`.github/workflows/release.yml`](../.github/workflows/release.yml). The
 sync server is deployed separately (see the end of this page).
@@ -15,22 +17,22 @@ sync server is deployed separately (see the end of this page).
    ```
 
    A manual run builds everything with version `dev-<sha>` and stores the
-   archives and `checksums.txt` as workflow artifacts (14 days). It never
-   creates a release.
+   archives, `install.sh` and `checksums.txt` as workflow artifacts
+   (14 days). It never creates a release.
 3. Tag the commit and push the tag:
 
    ```sh
-   git tag -a v0.2.0 -m "histori v0.2.0"
-   git push origin v0.2.0
+   git tag -a v0.1.1 -m "histori v0.1.1"
+   git push origin v0.1.1
    ```
 
 4. Watch the run (`gh run list --workflow release.yml --repo banjo/histori`)
-   and check the release: `gh release view v0.2.0 --repo banjo/histori`
-   should list five archives and `checksums.txt`.
+   and check the release: `gh release view v0.1.1 --repo banjo/histori`
+   should list five archives, `install.sh` and `checksums.txt`.
 
 Tags are never moved or deleted once pushed. If a release is broken, fix
-`main` and tag the next patch version (`v0.2.1`). A tag with a hyphen
-(`v0.3.0-rc.1`) becomes a pre-release.
+`main` and tag the next patch version (`v0.1.2`). A tag with a hyphen
+(`v0.1.2-rc.1`) becomes a pre-release (not used for now, see [RELEASE.md](../RELEASE.md)).
 
 ## What the workflow does
 
@@ -49,19 +51,72 @@ Tags are never moved or deleted once pushed. If a release is broken, fix
   (`.zip` for Windows; the version without the tag's `v`) holding
   `histori` (`histori.exe`), `README.md` and `LICENSE` if there is one,
   at the archive root, with fixed owners and timestamps.
-- **checksums**: `checksums.txt`, the `sha256sum` of the five archives.
-- **release** (tag pushes only; the only job with `contents: write`):
-  checks the checksums and runs `gh release create <tag> --generate-notes`
-  with the archives and `checksums.txt`.
+- **checksums**: copies [`scripts/install.sh`](../scripts/install.sh)
+  next to the archives and writes `checksums.txt`, the `sha256sum` of the
+  five archives and `install.sh`. So
+  `https://github.com/banjo/histori/releases/latest/download/install.sh`
+  always serves the installer of the latest release, and it can be
+  verified like the archives.
+- **release** (tag pushes only; the only job with `contents: write`,
+  plus `id-token`/`attestations: write` for the attestation): checks the
+  checksums, writes the release notes with
+  [`scripts/release-notes.sh`](../scripts/release-notes.sh) (the commits
+  since the previous tag grouped into Features, Fixes and Other by their
+  conventional-commit type; `test`, `ci`, `chore`, `style` and `build`
+  are left out), attests build provenance for the archives, `install.sh`
+  and `checksums.txt` (`actions/attest-build-provenance`; skipped with a
+  warning while the repository is private), and runs
+  `gh release create <tag> --notes-file … --generate-notes` with all of
+  them. Preview the notes before tagging:
+  `scripts/release-notes.sh HEAD`. For a stable tag (no hyphen) it
+  then bumps the Homebrew formula: it clones `banjo/homebrew-tap` with the
+  `HOMEBREW_TAP_TOKEN` secret and runs
+  `scripts/bump-formula.sh <version> --dist dist --tap <clone>`, which
+  checks the four darwin/linux archives against `checksums.txt`, renders
+  [`packaging/homebrew/histori.rb`](../packaging/homebrew/histori.rb) into
+  `Formula/histori.rb` and pushes it as `histori-release[bot]` with the
+  message `histori <version>`.
+
+### The Homebrew tap token
+
+`HOMEBREW_TAP_TOKEN` is a fine-grained personal access token with
+**contents: read and write on `banjo/homebrew-tap` only**, stored as an
+Actions secret on banjo/histori (`gh secret set HOMEBREW_TAP_TOKEN -R
+banjo/histori`); banjo/nota uses the same token for its cask. If the
+secret is missing the release still publishes and the run shows a
+warning. Fine-grained tokens expire (at most a year): **after each
+release, check that the tap got the commit**,
+
+```sh
+gh api repos/banjo/homebrew-tap/commits --jq '.[0].commit | .author.name + " | " + .message'
+# histori-release[bot] | histori 0.1.1
+```
+
+and if not, renew the token (on both repositories) and bump by hand from a
+checkout with push access to the tap:
+
+```sh
+scripts/bump-formula.sh 0.1.1                                 # downloads the release, clones the tap, pushes
+scripts/bump-formula.sh 0.1.1 --dry-run --out /tmp/histori.rb # only render and check
+```
 
 ## Downloading
 
-The repository is private, so use an authenticated `gh` (see the README):
+See the README's [Install](../README.md#install) section: Homebrew,
+`go install`, or the archives without any credentials:
 
 ```sh
-gh release download v0.1.0 -R banjo/histori -p 'histori_*_linux_amd64.tar.gz' -p checksums.txt
-grep linux_amd64 checksums.txt | sha256sum -c -
-tar -xzf histori_0.1.0_linux_amd64.tar.gz -C ~/.local/bin histori
+curl -fsSLO https://github.com/banjo/histori/releases/download/v0.1.1/histori_0.1.1_linux_amd64.tar.gz
+curl -fsSLO https://github.com/banjo/histori/releases/download/v0.1.1/checksums.txt
+grep ' histori_0.1.1_linux_amd64.tar.gz$' checksums.txt | sha256sum -c -
+tar -xzf histori_0.1.1_linux_amd64.tar.gz -C ~/.local/bin histori
+```
+
+Check where an archive came from (it was built by this repository's
+release workflow from the tagged commit):
+
+```sh
+gh attestation verify histori_0.1.1_linux_amd64.tar.gz -R banjo/histori
 ```
 
 There is no `histori upgrade` yet. After replacing the binary, run

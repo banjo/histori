@@ -1,0 +1,50 @@
+{
+  "source": {
+    "uid": "opencode/host-a/default/ses_v2a",
+    "harness": "opencode",
+    "platform": "cli",
+    "host_name": "mini",
+    "title": "Fix flaky parser test",
+    "cwd": "/home/dev/code/app",
+    "model": "deepseek-flash",
+    "started_at": "2026-12-18T07:46:41Z"
+  },
+  "preamble": "[histori] This session continues one from another harness, imported by histori.\nSource: opencode / cli on mini, started 2026-12-18 07:46 UTC: \"Fix flaky parser test\"\nSession: opencode/host-a/default/ses_v2a\nThis is a trimmed copy: secrets are masked and long tool output is shortened. Lines starting with ⚙ record tool calls that ran in that other harness and environment; call your own tools rather than imitating them, and expect paths there not to exist here.\nFull transcript: `histori show opencode/host-a/default/ses_v2a` (or the MCP tool threads_read).",
+  "turns": [
+    {
+      "role": "user",
+      "text": "the parser test is flaky, fix it",
+      "time": "2026-12-18T07:46:41Z"
+    },
+    {
+      "role": "assistant",
+      "text": "The test races on a shared map.",
+      "tools": [
+        {
+          "id": "call_1",
+          "name": "bash",
+          "input": "{\"command\":\"go test ./parser\"}",
+          "output": "FAIL parser_test.go:42",
+          "status": "completed"
+        },
+        {
+          "id": "call_2",
+          "name": "read",
+          "input": "{\"filePath\":\"missing.go\"}",
+          "output": "error: file not found",
+          "status": "error"
+        }
+      ],
+      "time": "2026-12-18T07:46:42Z",
+      "model": "deepseek-flash"
+    },
+    {
+      "role": "note",
+      "text": "[Summary of the earlier conversation]\nSummary: fixed the parser race.",
+      "time": "2026-12-18T07:46:48Z"
+    }
+  ],
+  "omitted": 0,
+  "est_tokens": 218,
+  "tools": "text"
+}

@@ -312,6 +312,10 @@ func (p *Policy) reasoning(s string) string {
 	}
 }
 
+// ApplyMode applies one storage mode to s, as the policy does to a tool
+// input or output (what names it in a drop marker: "input", "output").
+func ApplyMode(m Mode, what, s string) string { return apply(m, what, s) }
+
 func apply(m Mode, what, s string) string {
 	if s == "" {
 		return s

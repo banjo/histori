@@ -45,16 +45,16 @@ type commandsDoc struct {
 
 // Commands whose exit codes go beyond 0 and 1.
 var commandExitCodes = map[string][]int{
-	"service status": {0, 1, 3, 4},
-	"init":           {0, 1, 2},
-	"browse":         {0, 1, 2},
-	"settings":       {0, 1, 2},
-	"status":         {0, 1, 2},
+	"service status":  {0, 1, 3, 4},
+	"init":            {0, 1, 2},
+	"browse":          {0, 1, 2},
+	"settings":        {0, 1, 2},
+	"service install": {0, 1, 2},
 }
 
 // Commands that need a terminal or a person.
 var (
-	terminalCommands = map[string]bool{"browse": true, "settings": true}
+	terminalCommands = map[string]bool{"browse": true, "settings": true} // status --watch too (a flag)
 	humanCommands    = map[string]string{
 		"login": "approve the sign-in with a passkey in a browser",
 		"setup": "write down the 24-word recovery key (first machine) or type it (--recovery)",
@@ -99,7 +99,7 @@ func describeCommands(root *cobra.Command) commandsDoc {
 	doc := commandsDoc{Name: brand.Name, Version: version, ExitCodes: map[string]string{
 		"0": "success",
 		"1": "error",
-		"2": "bad flags for init, or a full-screen command without a terminal",
+		"2": "init: bad flags, or no terminal without --yes; browse and settings: no terminal; service install: unsupported OS",
 		"3": "service status: installed but not running",
 		"4": "service status: not installed",
 	}}

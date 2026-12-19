@@ -19,9 +19,9 @@ do with a plain command.
 
 `--json` output never has colors or extra lines. Errors go to stderr.
 
-Full-screen commands (`browse`, `settings`, `status --watch`) exit 2 with
-a hint when they have no terminal. They never fall back to a half-drawn
-UI.
+Full-screen commands never fall back to a half-drawn UI. Without a
+terminal, `browse` and `settings` exit 2 with a hint, and `status --watch`
+is a usage error (exit 1).
 
 ## Keys
 
@@ -109,7 +109,7 @@ Exit codes:
 |---|---|
 | 0 | success |
 | 1 | error (message on stderr); `browse --print` with nothing chosen |
-| 2 | bad flags for `init`, or a full-screen command without a terminal |
+| 2 | `init`: bad flags, or no terminal without `--yes`; `browse`, `settings`: no terminal; `service install`: unsupported OS |
 | 3 | `service status`: installed but not running |
 | 4 | `service status`: not installed |
 

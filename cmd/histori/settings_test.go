@@ -88,6 +88,25 @@ func TestSettingsBackend(t *testing.T) {
 	if err != nil || !strings.HasSuffix(res, "sessions updated") || strings.HasPrefix(res, "0 ") {
 		t.Fatalf("apply: %q %v", res, err)
 	}
+	// Tools: the index's tools with their rules, plus configured globs.
+	tools, err := b.Tools(ctx, "hermes")
+	if err != nil || len(tools) == 0 {
+		t.Fatalf("tools %v %v", tools, err)
+	}
+	if _, base, _ = b.Settings(ctx); true {
+		g := []config.Change{{Table: []string{"adapters", "hermes", "tools", "zz_custom_*"}, Key: "output", Value: "drop"}}
+		if _, err := b.Save(ctx, base, g); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tools, _ = b.Tools(ctx, "hermes")
+	found := false
+	for _, tr := range tools {
+		found = found || (tr.Name == "zz_custom_*" && tr.Output == "drop" && tr.Calls == 0)
+	}
+	if !found {
+		t.Fatalf("configured glob missing: %+v", tools)
+	}
 	if acts, note := b.ServiceActions(ctx); note == "" && (len(acts) != 1 || acts[0] != "install") {
 		t.Fatalf("service actions %v %q", acts, note)
 	}

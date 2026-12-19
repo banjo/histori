@@ -1,0 +1,30 @@
+histori settings
+────────────────────────────────────────────────────────────────────────────────────────────────────
+opencode tool policies  (tools seen in the index and configured entries)
+  tool                               calls input        output       rule
+>   bash                                 120 full         clip:2048    built-in
+    mcp__github                            7 full         full         default
+    mcp__linear                            2 full         summary      user (mcp__*)
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+enter edit tool   s save   esc back

@@ -96,6 +96,17 @@ func (f *fake) RunFollowup(_ context.Context, fu tui.Followup) (string, error) {
 	return "done " + fu.Kind + "\n", nil
 }
 
+func (f *fake) Tools(_ context.Context, adapter string) ([]tui.ToolRow, error) {
+	if adapter != "opencode" {
+		return nil, nil
+	}
+	return []tui.ToolRow{
+		{Name: "bash", Calls: 120, Input: "full", Output: "clip:2048", IndexInput: true, IndexOutput: true, Source: "built-in", Pattern: "bash"},
+		{Name: "mcp__github", Calls: 7, Input: "full", Output: "full", IndexInput: true, Source: "default"},
+		{Name: "mcp__linear", Calls: 2, Input: "full", Output: "summary", IndexInput: true, Source: "user", Pattern: "mcp__*"},
+	}, nil
+}
+
 func (f *fake) ServiceActions(context.Context) ([]string, string) { return f.actions, f.svcNote }
 
 func (f *fake) ServiceAction(_ context.Context, a string) (string, error) {

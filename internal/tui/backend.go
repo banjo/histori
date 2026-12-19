@@ -97,4 +97,22 @@ type SettingsBackend interface {
 	// this system, or a note saying why there are none.
 	ServiceActions(ctx context.Context) (actions []string, note string)
 	ServiceAction(ctx context.Context, action string) (string, error)
+	ToolsBackend
+}
+
+// ToolRow is one tool of an adapter with its effective storage policy.
+type ToolRow struct {
+	Name  string
+	Calls int64
+	// Input and Output are policy modes (full, clip:N, drop, summary).
+	Input, Output           string
+	IndexInput, IndexOutput bool
+	// Source is built-in, user, user+built-in or default; Pattern the
+	// matching entry's glob.
+	Source, Pattern string
+}
+
+// ToolsBackend lists an adapter's tools for the tool policy editor.
+type ToolsBackend interface {
+	Tools(ctx context.Context, adapter string) ([]ToolRow, error)
 }

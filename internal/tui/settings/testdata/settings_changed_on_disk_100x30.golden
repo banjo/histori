@@ -21,9 +21,9 @@ opencode
     adapters.opencode.db                                                       default
     adapters.opencode.reasoning                                                default
 Tool policies
+    edit hermes tool policies
+    edit opencode tool policies
     tools.default.input                                                        default
-    tools.default.output                                                       default
-    tools.default.index_input                                                  default
 
 config changed on disk; reload (R) and save again
 ────────────────────────────────────────────────────────────────────────────────────────────────────

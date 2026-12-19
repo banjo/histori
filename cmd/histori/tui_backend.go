@@ -12,6 +12,7 @@ import (
 	"github.com/banjo/histori/internal/config"
 	"github.com/banjo/histori/internal/index"
 	"github.com/banjo/histori/internal/model"
+	"github.com/banjo/histori/internal/policy"
 	"github.com/banjo/histori/internal/settings"
 	"github.com/banjo/histori/internal/status"
 	"github.com/banjo/histori/internal/transcript"
@@ -350,4 +351,42 @@ func (b tuiBackend) ServiceActions(ctx context.Context) ([]string, string) {
 		return []string{tui.ServiceRestart, tui.ServiceStop, tui.ServiceUninstall}, ""
 	}
 	return []string{tui.ServiceStart, tui.ServiceRestart, tui.ServiceUninstall}, ""
+}
+
+// Tools lists an adapter's tools as `histori tools --harness` does, plus
+// configured entries no session has used yet.
+func (b tuiBackend) Tools(ctx context.Context, adapter string) ([]tui.ToolRow, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	cfg, err := b.a.config()
+	if err != nil {
+		return nil, err
+	}
+	idx, err := b.a.index(ctx)
+	if err != nil {
+		return nil, err
+	}
+	usage, err := idx.ToolUsage(ctx, "session_uid IN (SELECT uid FROM sessions WHERE harness = ?)", []any{adapter})
+	if err != nil {
+		return nil, err
+	}
+	pol := cfg.Policy(adapter)
+	var out []tui.ToolRow
+	seen := map[string]bool{}
+	add := func(r ToolRow) {
+		seen[r.Name] = true
+		out = append(out, tui.ToolRow{Name: r.Name, Calls: r.Calls, Input: r.Input, Output: r.Output,
+			IndexInput: r.IndexInput, IndexOutput: r.IndexOutput, Source: r.Source, Pattern: r.Pattern})
+	}
+	for _, r := range toolRows(usage, func(string) *policy.Policy { return pol }) {
+		add(r)
+	}
+	for _, glob := range cfg.ToolPatterns(adapter) {
+		if seen[glob] {
+			continue
+		}
+		rows := toolRows([]index.ToolUsage{{Harness: adapter, Name: glob}}, func(string) *policy.Policy { return pol })
+		add(rows[0])
+	}
+	return out, nil
 }

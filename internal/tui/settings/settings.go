@@ -35,6 +35,8 @@ const (
 	screenDiff
 	screenFollow
 	screenDiscard
+	screenTools
+	screenToolFields
 )
 
 type itemKind int
@@ -44,6 +46,7 @@ const (
 	itemSetting
 	itemAction
 	itemNote
+	itemTools
 )
 
 type item struct {
@@ -99,8 +102,12 @@ type Model struct {
 	pending map[string]pending
 
 	editing reg.Setting
+	editRow tui.SettingRow
 	field   field
 	editErr error
+	back    screen // where the edit returns to
+
+	tools tools
 
 	diff       []string
 	diffOffset int
@@ -196,6 +203,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.screen = screenFollow
 		return m, m.load()
+	case toolsMsg:
+		if m.tools.adapter == msg.adapter {
+			m.tools.rows, m.tools.err, m.tools.loaded = msg.rows, msg.err, true
+		}
 	case resultMsg:
 		m.busy = ""
 		line := msg.what + ": " + lastLine(msg.out, "done")
@@ -225,6 +236,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.followKey(msg.String())
 		case screenDiscard:
 			return m.discardKey(msg.String())
+		case screenTools:
+			return m.toolsKey(msg.String())
+		case screenToolFields:
+			return m.toolFieldsKey(msg)
 		}
 		return m.listKey(msg.String())
 	}
@@ -255,6 +270,12 @@ func buildItems(rows []tui.SettingRow, actions []string, note string) []item {
 			continue
 		}
 		n := 0
+		if g == reg.GroupTools {
+			for _, a := range ToolAdapters {
+				items = append(items, item{kind: itemTools, text: "edit " + a + " tool policies", action: a})
+				n++
+			}
+		}
 		for _, r := range rows {
 			if r.Setting.Group == g {
 				items = append(items, item{kind: itemSetting, row: r})
@@ -268,7 +289,9 @@ func buildItems(rows []tui.SettingRow, actions []string, note string) []item {
 	return items
 }
 
-func selectable(it item) bool { return it.kind == itemSetting || it.kind == itemAction }
+func selectable(it item) bool {
+	return it.kind == itemSetting || it.kind == itemAction || it.kind == itemTools
+}
 
 // firstSelectable finds the nearest selectable item from i in direction d.
 func (m Model) firstSelectable(i, d int) int {
@@ -375,6 +398,12 @@ func (m Model) listKey(k string) (tea.Model, tea.Cmd) {
 	if !ok {
 		return m, nil
 	}
+	if it.kind == itemTools {
+		if k != "enter" {
+			return m, nil
+		}
+		return m.openTools(it.action)
+	}
 	if it.kind == itemAction {
 		if k != "enter" {
 			return m, nil
@@ -399,10 +428,10 @@ func (m Model) listKey(k string) (tea.Model, tea.Cmd) {
 			m.set(r, !b, false)
 			return m, nil
 		}
-		m.editing, m.editErr = r.Setting, nil
+		m.editing, m.editRow, m.editErr = r.Setting, r, nil
 		var cmd tea.Cmd
 		m.field, cmd = newField(r.Setting, cur, m.width)
-		m.screen = screenEdit
+		m.back, m.screen = screenList, screenEdit
 		return m, cmd
 	case "u":
 		if r.ReadOnly != "" {
@@ -457,7 +486,7 @@ func maps2(m map[string]pending) map[string]pending {
 
 func (m Model) editKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if msg.String() == "esc" {
-		m.screen = screenList
+		m.screen = m.back
 		return m, nil
 	}
 	f, done, cmd := m.field.key(msg)
@@ -471,12 +500,8 @@ func (m Model) editKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.editErr = err
 		return m, nil
 	}
-	for _, r := range m.rows {
-		if r.Setting.Path == m.editing.Path {
-			m.set(r, v, false)
-		}
-	}
-	m.screen = screenList
+	m.set(m.editRow, v, false)
+	m.screen = m.back
 	return m, nil
 }
 
@@ -557,6 +582,10 @@ func (m Model) render() string {
 		return f.Render(m.diffBody(), []tui.KeyHelp{{Key: "y", Desc: "save"}, {Key: "j/k", Desc: "scroll"}, {Key: "esc", Desc: "back"}}, status)
 	case screenFollow:
 		return f.Render(m.followBody(), m.followHelp(), status)
+	case screenTools:
+		return f.Render(m.toolsBody(), []tui.KeyHelp{{Key: "enter", Desc: "edit tool"}, {Key: "s", Desc: "save"}, {Key: "esc", Desc: "back"}}, status)
+	case screenToolFields:
+		return f.Render(m.toolFieldsBody(), []tui.KeyHelp{{Key: "enter", Desc: "edit"}, {Key: "d", Desc: "undo"}, {Key: "esc", Desc: "back"}}, status)
 	case screenDiscard:
 		return f.Render(fmt.Sprintf("Discard %d unsaved changes? [y/N]", len(m.order)), []tui.KeyHelp{{Key: "y", Desc: "discard"}, {Key: "n", Desc: "keep editing"}}, "")
 	}
@@ -600,6 +629,8 @@ func (m Model) listHelp() []tui.KeyHelp {
 	h := []tui.KeyHelp{{Key: "enter", Desc: "edit"}}
 	if it, ok := m.current(); ok && it.kind == itemAction {
 		h = []tui.KeyHelp{{Key: "enter", Desc: "run"}}
+	} else if ok && it.kind == itemTools {
+		h = []tui.KeyHelp{{Key: "enter", Desc: "open"}}
 	}
 	return append(h, tui.KeyHelp{Key: "u", Desc: "unset"}, tui.KeyHelp{Key: "d", Desc: "undo"},
 		tui.KeyHelp{Key: "s", Desc: "save"}, tui.KeyHelp{Key: "R", Desc: "reload"}, tui.KeyHelp{Key: "esc", Desc: m.o.Back})
@@ -622,7 +653,7 @@ func (m Model) listBody() string {
 		}
 		var line string
 		mark := "  "
-		if it.kind == itemAction {
+		if it.kind == itemAction || it.kind == itemTools {
 			line = it.text
 		} else {
 			r := it.row

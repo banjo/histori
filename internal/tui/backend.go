@@ -36,4 +36,13 @@ type BrowseBackend interface {
 	// Transcript loads a session with messages[offset:offset+limit]
 	// (limit 0: all).
 	Transcript(ctx context.Context, uid string, offset, limit int) (transcript.Transcript, error)
+	// TagCounts counts sessions per tag (Host: this machine's).
+	TagCounts(ctx context.Context) ([]index.TagCount, error)
+	// Hosts and Platforms are the distinct values in the index.
+	Hosts(ctx context.Context) ([]string, error)
+	Platforms(ctx context.Context) ([]string, error)
+	// EditTags adds and removes (normalized) tags on one session, as
+	// `tag add/rm` does (sync push included), and returns the session's
+	// tags afterwards and a note (e.g. "queued for the next sync").
+	EditTags(ctx context.Context, uid string, add, remove []string) (tags []string, note string, err error)
 }

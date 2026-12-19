@@ -6,6 +6,7 @@ package browse
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -96,6 +97,11 @@ type Model struct {
 	previews *lru
 	pending  map[string]bool
 
+	picker   picker
+	pager    pager
+	tags     tagEditor
+	showKeys bool
+
 	note          string
 	width, height int
 	chosen        string
@@ -179,8 +185,26 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 		m.input.SetWidth(max(10, m.width-len(m.input.Prompt)-1))
+		m.tags.input.SetWidth(max(10, m.width-len(m.tags.input.Prompt)-1))
+		m.pager.vp.SetWidth(m.width)
+		m.pager.vp.SetHeight(m.pagerHeight())
 		m.clampOffset()
 		return m, nil
+	case valuesMsg:
+		if m.picker.open && m.picker.kind == msg.kind {
+			m.picker.loading, m.picker.values, m.picker.err = false, msg.values, msg.err
+			m.picker.cursor = max(0, slices.IndexFunc(msg.values, func(v pickValue) bool { return v.on }))
+		}
+		return m, nil
+	case pagerMsg:
+		if m.pager.open && m.pager.uid == msg.uid {
+			m.pager.loading, m.pager.err = false, msg.err
+			m.pager.vp.SetContent(msg.text)
+		}
+		return m, nil
+	case tagsMsg:
+		m = m.applyTags(msg)
+		return m, m.loadPreview() // the preview shows the tags
 	case queryMsg:
 		if msg.seq != m.seq {
 			return m, nil
@@ -210,6 +234,37 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m Model) key(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	k := msg.String()
+	switch {
+	case m.tags.open:
+		return m.tagsKey(msg)
+	case m.picker.open:
+		if k == "ctrl+c" {
+			m.quit = true
+			return m, tea.Quit
+		}
+		return m.pickerKey(k)
+	case m.pager.open:
+		return m.pagerKey(msg)
+	case m.showKeys:
+		m.showKeys = false
+		if k != "ctrl+c" {
+			return m, nil
+		}
+	}
+	m.note = ""
+	switch k {
+	case "ctrl+t":
+		return m.openPicker(pickTag)
+	case "ctrl+h":
+		return m.openPicker(pickHarness)
+	case "ctrl+p":
+		return m.openPicker(pickPlatform)
+	case "ctrl+o":
+		return m.openPicker(pickHost)
+	case "ctrl+a":
+		m.filter.All = !m.filter.All
+		return m.requery(false)
+	}
 	switch k {
 	case "ctrl+c":
 		m.quit = true
@@ -255,6 +310,16 @@ func (m Model) key(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		case "/":
 			m.focus = focusQuery
 			return m, m.input.Focus()
+		case "y":
+			if r, ok := m.selected(); ok {
+				return m.copyUID(r.UID)
+			}
+		case "t":
+			if r, ok := m.selected(); ok {
+				return m.openTags(r)
+			}
+		case "?":
+			m.showKeys = true
 		}
 		return m, nil
 	}
@@ -278,7 +343,7 @@ func (m Model) open() (tea.Model, tea.Cmd) {
 		m.chosen = r.UID
 		return m, tea.Quit
 	}
-	return m, nil
+	return m.openPager(r)
 }
 
 func (m Model) selected() (Row, bool) {
@@ -369,6 +434,22 @@ func (m Model) render() string {
 	if tui.TooSmall(m.width, m.height) {
 		return f.Render("", nil, "")
 	}
+	switch {
+	case m.pager.open:
+		f.Title = brand.Name + " show " + m.pager.uid
+		return f.Render(m.pagerBody(), []tui.KeyHelp{{Key: "j/k", Desc: "scroll"}, {Key: "space/b", Desc: "page"},
+			{Key: "y", Desc: "copy uid"}, {Key: "t", Desc: "tags"}, {Key: "esc", Desc: "back"}}, m.noteOr(m.pagerStatus()))
+	case m.tags.open:
+		return f.Render(strings.Join(m.tagsBody(), "\n"), []tui.KeyHelp{{Key: "enter", Desc: "save"}, {Key: "esc", Desc: "cancel"}}, "")
+	}
+	head := m.input.View() + "\n" + m.chipLine() + "\n"
+	switch {
+	case m.picker.open:
+		return f.Render(head+strings.Join(m.pickerBody(), "\n"), []tui.KeyHelp{{Key: "j/k", Desc: "move"},
+			{Key: "enter", Desc: "toggle"}, {Key: "esc", Desc: "close"}}, m.statusLine())
+	case m.showKeys:
+		return f.Render(head+keyHelp, []tui.KeyHelp{{Key: "any key", Desc: "close"}}, m.statusLine())
+	}
 	lay := m.layout()
 	list := m.listLines(lay.listW, lay.listH)
 	var panes []string
@@ -386,7 +467,7 @@ func (m Model) render() string {
 		panes = append(panes, t.Border.Render(strings.Repeat("─", m.width)))
 		panes = append(panes, m.previewLines(lay.prevW, lay.prevH)...)
 	}
-	body := m.input.View() + "\n" + m.chipLine() + "\n" + strings.Join(panes, "\n")
+	body := head + strings.Join(panes, "\n")
 	return f.Render(body, m.help(), m.statusLine())
 }
 
@@ -483,6 +564,14 @@ func (m Model) previewLines(w, h int) []string {
 	return out
 }
 
+// noteOr is the action note, or s when there is none.
+func (m Model) noteOr(s string) string {
+	if m.note != "" {
+		return m.o.Theme.OK.Render(m.note)
+	}
+	return s
+}
+
 func (m Model) statusLine() string {
 	t := m.o.Theme
 	switch {
@@ -511,8 +600,24 @@ func (m Model) help() []tui.KeyHelp {
 	}
 	if m.focus == focusQuery {
 		return []tui.KeyHelp{{Key: "up/down", Desc: "move"}, {Key: "enter", Desc: enter},
-			{Key: "tab", Desc: "list keys"}, {Key: "esc", Desc: m.o.Back}}
+			{Key: "tab", Desc: "list keys"}, {Key: "ctrl+t", Desc: "tag"}, {Key: "esc", Desc: m.o.Back}}
 	}
-	return []tui.KeyHelp{{Key: "j/k", Desc: "move"}, {Key: "enter", Desc: enter},
-		{Key: "p", Desc: "preview"}, {Key: "/", Desc: "search"}, {Key: "esc", Desc: m.o.Back}, {Key: "q", Desc: "quit"}}
+	return []tui.KeyHelp{{Key: "j/k", Desc: "move"}, {Key: "enter", Desc: enter}, {Key: "?", Desc: "keys"},
+		{Key: "y", Desc: "copy"}, {Key: "t", Desc: "tags"}, {Key: "p", Desc: "preview"}, {Key: "/", Desc: "search"},
+		{Key: "esc", Desc: m.o.Back}}
 }
+
+const keyHelp = `keys
+  up/down, ctrl+j/k   move (j/k, g/G in the list)
+  enter               open the transcript (--print: choose)
+  tab                 switch between the query and the list
+  /                   back to the query (list)
+  y                   copy the session UID (list, transcript)
+  t                   edit the session's tags (list, transcript)
+  p                   show or hide the preview (list)
+  ctrl+t              filter by tag
+  ctrl+h              filter by harness
+  ctrl+p              filter by platform
+  ctrl+o              filter by host
+  ctrl+a              include or hide cron sessions
+  esc                 back; q quits from the list`

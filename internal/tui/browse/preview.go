@@ -2,6 +2,7 @@ package browse
 
 import (
 	"bytes"
+	"slices"
 	"strings"
 
 	"github.com/banjo/histori/internal/transcript"
@@ -56,6 +57,14 @@ func (c *lru) touch(k string) {
 		}
 	}
 	c.keys = append(c.keys, k)
+}
+
+func (c *lru) drop(k string) {
+	if _, ok := c.m[k]; !ok {
+		return
+	}
+	delete(c.m, k)
+	c.keys = slices.DeleteFunc(c.keys, func(x string) bool { return x == k })
 }
 
 func (c *lru) len() int { return len(c.m) }

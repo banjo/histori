@@ -179,7 +179,7 @@ func TestTUIBackend(t *testing.T) {
 	configSandbox(t)
 	var out, errOut bytes.Buffer
 	a := &app{stdin: strings.NewReader(""), out: &out, errOut: &errOut}
-	b := tuiBackend{a}
+	b := newTUIBackend(a)
 	r := b.Status(context.Background(), true)
 	if r.Sync.State != "local" || r.Index.Exists {
 		t.Fatalf("report %+v", r)

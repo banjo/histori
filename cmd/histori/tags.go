@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"io"
 	"slices"
 	"strings"
 	"text/tabwriter"
@@ -262,6 +263,11 @@ func reportTagEdit(a *app, res index.TagResult) {
 
 // pushTags sends queued tag records right away when sync is set up.
 func (a *app) pushTags(ctx context.Context, res index.TagResult) error {
+	return a.pushTagsTo(ctx, res, a.errOut)
+}
+
+// pushTagsTo is pushTags with the "queued" warning going to w.
+func (a *app) pushTagsTo(ctx context.Context, res index.TagResult, w io.Writer) error {
 	if res.Changed == 0 {
 		return nil
 	}
@@ -270,7 +276,7 @@ func (a *app) pushTags(ctx context.Context, res index.TagResult) error {
 		return err
 	}
 	if err := eng.Push(ctx, new(syncclient.Stats)); err != nil {
-		fmt.Fprintf(a.errOut, "%s: the tag changes are queued; `%s sync` will send them (%v)\n", brand.Name, brand.Name, err)
+		fmt.Fprintf(w, "%s: the tag changes are queued; `%s sync` will send them (%v)\n", brand.Name, brand.Name, err)
 	}
 	return nil
 }

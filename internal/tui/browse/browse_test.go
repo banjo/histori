@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -47,6 +48,7 @@ type fakeBackend struct {
 	sessions    []index.SessionInfo
 	calls       []call
 	transcripts []string
+	edits       []string
 	searchErr   error
 }
 
@@ -87,6 +89,38 @@ func (f *fakeBackend) Transcript(_ context.Context, uid string, offset, limit in
 		}
 	}
 	return transcript.Transcript{}, model.ErrNoSession
+}
+
+func (f *fakeBackend) TagCounts(context.Context) ([]index.TagCount, error) {
+	return []index.TagCount{{Tag: "ci", Host: 0, Total: 1}, {Tag: "work", Host: 1, Total: 2}}, nil
+}
+
+func (f *fakeBackend) Hosts(context.Context) ([]string, error) {
+	return []string{"laptop", "mini"}, nil
+}
+
+func (f *fakeBackend) Platforms(context.Context) ([]string, error) {
+	return []string{"cli", "discord", "telegram"}, nil
+}
+
+func (f *fakeBackend) EditTags(_ context.Context, uid string, add, remove []string) ([]string, string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.edits = append(f.edits, fmt.Sprintf("%s +%v -%v", uid, add, remove))
+	for i := range f.sessions {
+		if f.sessions[i].UID == uid {
+			s := &f.sessions[i]
+			var tags []string
+			for _, t := range s.Tags {
+				if !slices.Contains(remove, t) {
+					tags = append(tags, t)
+				}
+			}
+			s.Tags = append(tags, add...)
+			return s.Tags, "", nil
+		}
+	}
+	return nil, "", model.ErrNoSession
 }
 
 // start builds the browser at w×h and runs its first query and preview.

@@ -1,0 +1,24 @@
+histori status
+────────────────────────────────────────────────────────────────────────────────
+service:   installed, running (systemd /units/histori.service)
+binary:    /bin/histori
+sync:      configured (https://sync.example, key set up)
+last sync: never
+outbox:    2 pending
+index:     42 sessions, 3.0 MB (/data/index.db)
+devices:   laptop (this machine), desktop
+
+updated 15:04:05, every 1h0m0s
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────
+s sync now   r restart service   u refresh   esc back   q quit

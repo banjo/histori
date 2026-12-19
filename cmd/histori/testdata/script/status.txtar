@@ -28,6 +28,12 @@ stdout '^last sync: never$'
 exec histori status --short
 stdout '^histori: (not installed|running|stopped)?,? ?local only$'
 
+# --watch needs a terminal; it is never on in scripts.
+! exec histori status --watch
+stderr '--watch needs a terminal'
+! exec histori status --watch --json
+stderr 'none of the others can be'
+
 # A config that does not load is the only failure.
 cp bad.toml home/.config/histori/config.toml
 ! exec histori status --short

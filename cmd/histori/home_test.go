@@ -172,3 +172,26 @@ func TestHomeExecArgs(t *testing.T) {
 		t.Fatal("waitEnter did not see the newline")
 	}
 }
+
+// TestTUIBackend checks the dashboard backend: the report comes from the
+// collector, commands run plain with captured output.
+func TestTUIBackend(t *testing.T) {
+	configSandbox(t)
+	var out, errOut bytes.Buffer
+	a := &app{stdin: strings.NewReader(""), out: &out, errOut: &errOut}
+	b := tuiBackend{a}
+	r := b.Status(context.Background(), true)
+	if r.Sync.State != "local" || r.Index.Exists {
+		t.Fatalf("report %+v", r)
+	}
+	got, err := b.run(context.Background(), "config", "path")
+	if err != nil || !strings.HasSuffix(strings.TrimSpace(got), "config.toml") {
+		t.Fatalf("config path: %q %v", got, err)
+	}
+	if _, err := b.run(context.Background(), "show"); err == nil || !strings.HasPrefix(err.Error(), "accepts 1 arg") {
+		t.Fatalf("show: %v", err)
+	}
+	if out.Len() != 0 || errOut.Len() != 0 {
+		t.Fatalf("leaked output: %q %q", out.String(), errOut.String())
+	}
+}

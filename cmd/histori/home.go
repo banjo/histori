@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,6 +17,7 @@ import (
 	"github.com/banjo/histori/internal/brand"
 	"github.com/banjo/histori/internal/tui"
 	"github.com/banjo/histori/internal/tui/home"
+	"github.com/banjo/histori/internal/ui"
 )
 
 // runHome shows the menu until the user quits. Each chosen action runs
@@ -30,6 +32,16 @@ func (a *app) runHome(ctx context.Context, root *cobra.Command) error {
 		act := m.(home.Model).Chosen()
 		if act.Kind == home.Quit || ctx.Err() != nil {
 			return nil
+		}
+		if act.Kind == home.Status {
+			quit, err := a.statusWatch(ctx, "back")
+			if err != nil {
+				return err
+			}
+			if quit {
+				return nil
+			}
+			continue
 		}
 		if !a.dispatchHome(ctx, root, act) {
 			continue
@@ -164,19 +176,24 @@ func (a *app) dispatchHome(ctx context.Context, root *cobra.Command, act home.Ac
 // execArgs runs one command line through the normal Execute path, with
 // a fresh tree and state but this invocation's streams and mode.
 func (a *app) execArgs(ctx context.Context, args []string) int {
-	b := &app{stdin: a.stdin, out: a.out, errOut: a.errOut, mode: a.mode, sleep: a.sleep}
+	return a.execWith(ctx, args, a.stdin, a.out, a.errOut, a.mode)
+}
+
+// execWith is execArgs with other streams and mode.
+func (a *app) execWith(ctx context.Context, args []string, in io.Reader, out, errOut io.Writer, mode ui.Mode) int {
+	b := &app{stdin: in, out: out, errOut: errOut, mode: mode, sleep: a.sleep}
 	defer b.close()
 	root := newRoot(b)
 	b.cfgPath = a.cfgPath // newRoot's flag definition reset it
 	root.SetArgs(args)
-	root.SetIn(a.stdin)
-	root.SetOut(a.out)
-	root.SetErr(a.errOut)
+	root.SetIn(in)
+	root.SetOut(out)
+	root.SetErr(errOut)
 	if b.mode.Styled {
 		installStyledHelp(ctx, root, b.mode)
 	}
 	if err := root.ExecuteContext(ctx); err != nil {
-		printError(b.mode, a.errOut, err)
+		printError(b.mode, errOut, err)
 		var ee *exitError
 		if errors.As(err, &ee) {
 			return ee.code

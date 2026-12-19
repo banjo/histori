@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/banjo/histori/internal/brand"
@@ -338,4 +339,64 @@ func RenderService(w io.Writer, s Service) {
 	if s.LogPath != "" {
 		fmt.Fprintf(w, "log:       %s\n", s.LogPath)
 	}
+}
+
+// Render prints the status block of `histori status`.
+func Render(w io.Writer, r Report) {
+	s := r.Service
+	switch {
+	case !s.Supported:
+		fmt.Fprintf(w, "service:   %s\n", firstNonEmpty(s.Error, "not supported on this system"))
+	case s.Error != "":
+		fmt.Fprintf(w, "service:   unknown (%s)\n", s.Error)
+	default:
+		RenderService(w, s)
+	}
+	RenderSync(w, r)
+	if r.Index.Exists {
+		fmt.Fprintf(w, "index:     %d sessions, %s (%s)\n", r.Index.Sessions, HumanBytes(r.Index.Bytes), r.Index.Path)
+	}
+	if d := r.Devices; d != nil {
+		switch {
+		case d.Skipped != "":
+			fmt.Fprintf(w, "devices:   - (%s)\n", d.Skipped)
+		case d.Error != "":
+			fmt.Fprintf(w, "devices:   unavailable (%s)\n", d.Error)
+		case len(d.List) == 0:
+			fmt.Fprintln(w, "devices:   none")
+		default:
+			var names []string
+			for _, dev := range d.List {
+				n := dev.Name
+				if dev.Current {
+					n += " (this machine)"
+				}
+				names = append(names, n)
+			}
+			fmt.Fprintf(w, "devices:   %s\n", strings.Join(names, ", "))
+		}
+	}
+}
+
+// HumanBytes formats a byte count with binary units ("12.3 MB").
+func HumanBytes(n int64) string {
+	const unit = 1024
+	if n < unit {
+		return fmt.Sprintf("%d B", n)
+	}
+	div, exp := int64(unit), 0
+	for m := n / unit; m >= unit; m /= unit {
+		div *= unit
+		exp++
+	}
+	return fmt.Sprintf("%.1f %cB", float64(n)/float64(div), "KMGTPE"[exp])
+}
+
+func firstNonEmpty(s ...string) string {
+	for _, v := range s {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
 }

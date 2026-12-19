@@ -423,3 +423,34 @@ func TestPushReconcile(t *testing.T) {
 		t.Fatalf("stored releasable %d %v", n, err)
 	}
 }
+
+// TestPushLineage: a child ingested before its withheld parent was queued
+// (its parent was unknown); the outbox guard withholds it at push time.
+func TestPushLineage(t *testing.T) {
+	ctx := context.Background()
+	x := open(t)
+	x.SetPushPolicy(denyTag("jobb"))
+	parent := sess("lp", "discord", "work parent")
+	parent.Tags = []string{"jobb"}
+	child := sess("lc", "discord", "subagent")
+	child.Parent = &model.Relation{UID: parent.UID, Kind: model.RelSubagent}
+	mustApply(t, x, Change{Session: child, Replace: true, Messages: []model.Message{msg("m1", model.RoleUser, "a", 0)}}, Origin{Emit: true})
+	if n := outboxRows(t, x, child.UID); n != 1 {
+		t.Fatalf("child rows before the parent: %d", n)
+	}
+	mustApply(t, x, Change{Session: parent, Replace: true, Messages: []model.Message{msg("m1", model.RoleUser, "b", 0)}}, Origin{Emit: true})
+	recs, err := x.Outbox(ctx, 0, 10)
+	if err != nil || len(recs) != 0 {
+		t.Fatalf("outbox: %+v %v", recs, err)
+	}
+	if w, _ := pushState(t, x, child.UID); w != Withheld {
+		t.Fatalf("child withheld = %d", w)
+	}
+	// A child that arrives after its withheld parent is withheld at once.
+	late := sess("lc2", "discord", "later subagent")
+	late.Parent = &model.Relation{UID: parent.UID, Kind: model.RelSubagent}
+	mustApply(t, x, Change{Session: late, Replace: true, Messages: []model.Message{msg("m1", model.RoleUser, "c", 0)}}, Origin{Emit: true})
+	if n := outboxRows(t, x, late.UID); n != 0 {
+		t.Fatalf("late child rows: %d", n)
+	}
+}

@@ -121,6 +121,9 @@ func Parse(b []byte, path string) (*Config, error) {
 		if len(k) > 0 && k[0] == "adapters" {
 			continue
 		}
+		if len(k) == 3 && k[0] == "sync" && k[1] == "rules" {
+			return nil, fmt.Errorf("%s: %s: unknown key %q", path, pushpolicy.RuleName(ruleOf(md, k)), k[2])
+		}
 		return nil, fmt.Errorf("%s: unknown key %q", path, k.String())
 	}
 	tags, err := model.NormalizeTags(c.Host.Tags)
@@ -263,7 +266,18 @@ func (c *Config) Describe(adapters []adapter.Adapter) string {
 	fmt.Fprintf(&b, "redact_patterns = %s\n", TOMLStrings(c.RedactPatterns))
 	fmt.Fprintf(&b, "\n[server]\nurl = %q\n", c.ServerURL())
 	fmt.Fprintf(&b, "\n[host]\ntags = %s\n", TOMLStrings(c.Host.Tags))
-	fmt.Fprintf(&b, "\n# push = false keeps this machine's sessions local (pull-only).\n[sync]\npush = %v\n", c.Sync.PushDefault())
+	fmt.Fprintf(&b, "\n# push = false keeps this machine's sessions local (pull-only); the first matching [[sync.rules]] wins.\n[sync]\npush = %v\n", c.Sync.PushDefault())
+	for _, r := range c.Sync.Rules {
+		fmt.Fprintf(&b, "[[sync.rules]]\npush = %v\n", r.Push == nil || *r.Push)
+		for _, l := range []struct {
+			key  string
+			vals []string
+		}{{"harness", r.Harness}, {"platform", r.Platform}, {"profile", r.Profile}, {"tags", r.Tags}, {"paths", r.Paths}} {
+			if len(l.vals) > 0 {
+				fmt.Fprintf(&b, "%s = %s\n", l.key, TOMLStrings(l.vals))
+			}
+		}
+	}
 	def := c.Policy("")
 	fmt.Fprintf(&b, "\n# Tool policy fallback; per-adapter [adapters.<name>.tools.<glob>] entries override it.\n")
 	fmt.Fprintf(&b, "[tools.default]\n")
@@ -334,3 +348,18 @@ func (c *Config) Defined(path ...string) bool { return c.md.IsDefined(path...) }
 // ToolPatterns lists the [adapters.<name>.tools.<glob>] entries of the
 // file, in file order.
 func (c *Config) ToolPatterns(name string) []string { return c.toolOrder(name) }
+
+// ruleOf finds which [[sync.rules]] entry (0-based) holds key k: the
+// decoder lists each entry's table key before the entry's keys.
+func ruleOf(md toml.MetaData, k toml.Key) int {
+	n := -1
+	for _, key := range md.Keys() {
+		switch {
+		case len(key) == 2 && key[0] == "sync" && key[1] == "rules":
+			n++
+		case key.String() == k.String():
+			return max(n, 0)
+		}
+	}
+	return max(n, 0)
+}

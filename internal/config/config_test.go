@@ -163,3 +163,31 @@ func TestLoadSync(t *testing.T) {
 		t.Fatal("push = \"no\" accepted")
 	}
 }
+
+func TestLoadSyncRules(t *testing.T) {
+	c, err := Load(write(t, "[sync]\npush = false\n[[sync.rules]]\npush = true\nharness = [\"hermes\"]\n[[sync.rules]]\npush = false\ntags = [\"Jobb\"]\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Sync.RuleCount() != 2 || c.Sync.Rules[1].Tags[0] != "jobb" {
+		t.Fatalf("rules: %+v", c.Sync.Rules)
+	}
+	d := c.Describe(nil)
+	if !strings.Contains(d, "[sync]\npush = false\n[[sync.rules]]\npush = true\nharness = [\"hermes\"]\n[[sync.rules]]\npush = false\ntags = [\"jobb\"]\n") {
+		t.Fatalf("describe:\n%s", d)
+	}
+	// Describe's output loads back to the same policy.
+	back, err := Parse([]byte(d[strings.Index(d, "\n")+1:]), "described")
+	if err != nil || back.Sync.Fingerprint("h") != c.Sync.Fingerprint("h") {
+		t.Fatalf("round trip: %v", err)
+	}
+	for _, bad := range []struct{ toml, want string }{
+		{"[[sync.rules]]\npush = false\ntags = [\"a\"]\n[[sync.rules]]\npush = true\n", `[[sync.rules]] #2: no conditions`},
+		{"[[sync.rules]]\npush = false\ntags = [\"a\"]\n[[sync.rules]]\npush = true\ntag = [\"b\"]\n", `[[sync.rules]] #2: unknown key "tag"`},
+		{"[[sync.rules]]\npush = false\ntags = [\"no way\"]\n", `[[sync.rules]] #1: tags:`},
+	} {
+		if _, err := Load(write(t, bad.toml)); err == nil || !strings.Contains(err.Error(), bad.want) {
+			t.Errorf("%q: %v, want %q", bad.toml, err, bad.want)
+		}
+	}
+}

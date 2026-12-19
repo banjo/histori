@@ -159,7 +159,7 @@ func TestBumpFormula(t *testing.T) {
 		t.Fatal(err)
 	}
 	f := string(b)
-	for _, want := range []string{`version "0.2.0"`, `license "MIT"`, `homepage "https://github.com/banjo/histori"`,
+	for _, want := range []string{`license "MIT"`, `homepage "https://github.com/banjo/histori"`,
 		"shell_parameter_format: :cobra", "histori service install", "histori service restart",
 		`assert_match "histori v#{version} (", shell_output("#{bin}/histori version")`, "class Histori < Formula"} {
 		if !strings.Contains(f, want) {
@@ -173,7 +173,7 @@ func TestBumpFormula(t *testing.T) {
 		goos, arch, _ := strings.Cut(tg, "_")
 		block := formulaBlock(t, f, goos, arch)
 		asset := "histori_0.2.0_" + tg + ".tar.gz"
-		url := `url "https://github.com/banjo/histori/releases/download/v#{version}/histori_#{version}_` + tg + `.tar.gz"`
+		url := `url "https://github.com/banjo/histori/releases/download/v0.2.0/` + asset + `"`
 		if !strings.Contains(block, url) || !strings.Contains(block, `sha256 "`+sums[asset]+`"`) {
 			t.Errorf("%s block has the wrong url or sha (want %s):\n%s", tg, sums[asset], block)
 		}
@@ -190,7 +190,7 @@ func TestBumpFormulaRepo(t *testing.T) {
 		t.Fatalf("exit %d:\n%s", code, log)
 	}
 	b, _ := os.ReadFile(out)
-	if n := strings.Count(string(b), "https://github.com/banjo/histori-releases/releases/download/v#{version}/"); n != 4 ||
+	if n := strings.Count(string(b), "https://github.com/banjo/histori-releases/releases/download/v0.2.0/histori_0.2.0_"); n != 4 ||
 		strings.Contains(string(b), "banjo/histori/") {
 		t.Errorf("want 4 URLs on banjo/histori-releases, got %d:\n%s", n, b)
 	}

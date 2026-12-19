@@ -47,6 +47,9 @@ func TestHelpTree(t *testing.T) {
 				if f.Name != name {
 					continue
 				}
+				if c.Name() == "init" && name == "tag" {
+					continue // init --tag sets host tags, a different flag that AC19b names --tag
+				}
 				if u, ok := usage[name]; ok && u != f.Usage {
 					t.Errorf("--%s: %q on %s, %q on %s", name, f.Usage, c.CommandPath(), u, where[name])
 				}

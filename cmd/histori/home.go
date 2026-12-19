@@ -87,7 +87,7 @@ func (a *app) runProgramOn(ctx context.Context, m tea.Model, w io.Writer, opts .
 	}
 	base := []tea.ProgramOption{tea.WithContext(ctx), tea.WithInput(a.stdin), tea.WithOutput(w),
 		tea.WithColorProfile(profile), tea.WithoutSignalHandler()}
-	p := tea.NewProgram(m, append(base, opts...)...)
+	p := tea.NewProgram(m, append(append(base, a.programOpts...), opts...)...)
 	final, err := p.Run()
 	if errors.Is(err, tea.ErrInterrupted) || errors.Is(err, tea.ErrProgramKilled) {
 		return final, nil

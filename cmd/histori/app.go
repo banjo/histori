@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
 	"golang.org/x/term"
 
 	"github.com/banjo/histori/internal/adapter"
@@ -37,6 +38,10 @@ type app struct {
 	idx      *index.Index
 
 	lines *bufio.Reader
+
+	// programOpts are added to every full-screen program (tests give a
+	// window size, which a non-terminal output does not report).
+	programOpts []tea.ProgramOption
 
 	// sleep waits between device-code polls; tests make it instant.
 	sleep func(context.Context, time.Duration) error

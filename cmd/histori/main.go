@@ -112,7 +112,7 @@ func newRoot(a *app) *cobra.Command {
 	})
 	root.AddCommand(ingestCmd(a), watchCmd(a), listCmd(a), searchCmd(a), browseCmd(a), showCmd(a), mcpCmd(a), configCmd(a), serveCmd(a),
 		loginCmd(a), logoutCmd(a), devicesCmd(a), setupCmd(a), deviceCmd(a), syncCmd(a), forgetCmd(a), statsCmd(a),
-		hostCmd(a), tagCmd(a), toolsCmd(a), serviceCmd(a), statusCmd(a), settingsCmd(a), manCmd())
+		hostCmd(a), tagCmd(a), toolsCmd(a), serviceCmd(a), statusCmd(a), settingsCmd(a), initCmd(a), manCmd())
 	// --version is our own flag: cobra's Version support goes through
 	// text/template, which keeps every exported method in the binary
 	// (+3 MB).

@@ -1,6 +1,6 @@
 ---
 name: histori
-description: histori, the user's searchable history of past AI agent sessions (CLI and MCP). Use when the user refers to something from an earlier agent session, or asks to set up, sync, check or configure histori.
+description: histori, searchable history of past AI agent sessions (opencode, Hermes) via CLI and MCP (threads_search, threads_list, threads_read). Use when the user refers to something from an earlier session or conversation ("what did we decide about X", "that command from last week"), or asks to set up, sync, check, tag or configure histori.
 ---
 
 histori keeps a local SQLite full-text index of the user's agent sessions

@@ -419,6 +419,9 @@ How the repository was prepared for publication:
 
 ## Development
 
+Changing commands, flags, config keys or MCP tools also means updating
+[`skills/histori/`](skills/histori/SKILL.md); see [AGENTS.md](AGENTS.md).
+
 ```sh
 sh scripts/gate.sh            # gofmt + go vet + go test
 go test -race ./...

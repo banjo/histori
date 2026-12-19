@@ -1,0 +1,5 @@
+# gitleaks false positives, by fingerprint (<commit>:<file>:<rule>:<line>).
+# Package comment in internal/crypto that mentions an API key.
+b52dc766c6e32ec4bc8ec43f9b7b02ea809f210a:internal/crypto/keys.go:generic-api-key:2
+# Synthetic fake("xoxb-…") input in the redaction tests.
+502243830b5fadbed05c56f7e420820130699edb:internal/redact/redact_test.go:slack-bot-token:43

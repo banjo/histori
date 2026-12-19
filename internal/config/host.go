@@ -83,3 +83,6 @@ func DevIDKey(dataDir string) ([]byte, error) {
 	}
 	return k, os.WriteFile(p, []byte(hex.EncodeToString(k)), 0o600)
 }
+
+// HostPath is the host file in dataDir (it may not exist yet).
+func HostPath(dataDir string) string { return filepath.Join(dataDir, hostFile) }

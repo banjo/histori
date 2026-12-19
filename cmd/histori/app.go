@@ -223,3 +223,20 @@ func writeJSON(w io.Writer, v any) error {
 // unpushHint is the command that removes server copies of sessions that
 // stopped syncing.
 var unpushHint = brand.Name + " forget <uid>"
+
+// knownHostID is this machine's host ID if it has one already; unlike
+// hostInfo it never creates the host file (status must not write).
+func (a *app) knownHostID() (string, bool) {
+	if a.host != nil {
+		return a.host.ID, true
+	}
+	dir, err := a.dataDir()
+	if err != nil {
+		return "", false
+	}
+	if _, err := os.Stat(config.HostPath(dir)); err != nil {
+		return "", false
+	}
+	h, err := a.hostInfo()
+	return h.ID, err == nil
+}

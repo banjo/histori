@@ -7,6 +7,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/banjo/histori/internal/index"
 	"github.com/banjo/histori/internal/ingest"
 )
 
@@ -23,6 +24,13 @@ func watchCmd(a *app) *cobra.Command {
 			eng, err := a.engine(ctx)
 			if err != nil {
 				return err
+			}
+			// The watcher keeps the policy it starts with; status compares
+			// this with the config to say when a restart is due.
+			if id, ok := a.knownHostID(); ok {
+				if err := eng.Index.PutState(ctx, index.StatePushPolicyService, a.cfg.Sync.Fingerprint(id)); err != nil {
+					return err
+				}
 			}
 			w := &ingest.Watcher{Engine: eng, Only: only, Debounce: debounce, Poll: poll}
 			w.AfterRun = func(ctx context.Context, st ingest.Stats, err error) {

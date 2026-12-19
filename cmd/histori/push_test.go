@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -424,5 +425,70 @@ func TestPullOnlyNeverUploads(t *testing.T) {
 	}
 	if out := mac.must("list", "--json", "--tag", "fromwork"); !strings.Contains(out, macSessions[0].UID) {
 		t.Fatalf("mac did not get the tag: %s", out)
+	}
+}
+
+// TestPullOnlyStatus: `sync push off` withholds the machine's sessions
+// at once; sync status, list markers, --local-only and the JSON sync
+// field show them. Turning push back on releases nothing.
+func TestPullOnlyStatus(t *testing.T) {
+	work := newMachine(t, "work")
+	work.withHermes()
+	work.must("ingest")
+	if out := work.must("list"); strings.Contains(out, "[local-only]") {
+		t.Fatalf("default list has a marker: %s", out)
+	}
+	out, errOut, code := work.run("", "sync", "push", "off")
+	if code != 0 || !strings.Contains(out, "sync.push = false") || !strings.Contains(errOut, "stopped syncing (none of them was on the server)") {
+		t.Fatalf("sync push off: %d\n%s%s", code, out, errOut)
+	}
+	if out := work.must("sync", "push"); out != "push: off (pull-only)\n" {
+		t.Fatalf("sync push: %q", out)
+	}
+	if out := work.must("config", "show"); !strings.Contains(out, "[sync]\npush = false\n") {
+		t.Fatalf("config show: %s", out)
+	}
+	all := work.must("list", "--json", "--limit", "100")
+	var sessions, local []struct {
+		UID  string `json:"uid"`
+		Sync string `json:"sync"`
+	}
+	if err := json.Unmarshal([]byte(all), &sessions); err != nil || len(sessions) == 0 {
+		t.Fatalf("list --json: %v %s", err, all)
+	}
+	if err := json.Unmarshal([]byte(work.must("list", "--local-only", "--json", "--limit", "100")), &local); err != nil {
+		t.Fatal(err)
+	}
+	if len(local) != len(sessions) {
+		t.Fatalf("--local-only: %d of %d sessions", len(local), len(sessions))
+	}
+	for _, s := range local {
+		if s.Sync != "local-only" {
+			t.Fatalf("%s: sync %q", s.UID, s.Sync)
+		}
+	}
+	if out := work.must("list"); !strings.Contains(out, "[local-only]") {
+		t.Fatalf("list marker: %s", out)
+	}
+	if out := work.must("search", "atuin", "--local-only"); !strings.Contains(out, "Installera atuin") {
+		t.Fatalf("search --local-only: %s", out)
+	}
+	want := "withheld:  " + strconv.Itoa(len(sessions)) + " local-only, 0 stopped\n"
+	st := work.must("sync", "status")
+	if !strings.Contains(st, "push:      off (pull-only)") || !strings.Contains(st, want) {
+		t.Fatalf("sync status: %s", st)
+	}
+	if js := work.must("sync", "status", "--json"); !strings.Contains(js, `"mode": "off"`) || !strings.Contains(js, `"local_only": `+strconv.Itoa(len(sessions))) {
+		t.Fatalf("sync status --json: %s", js)
+	}
+
+	// On again: new sessions would sync, the withheld ones stay local.
+	work.must("sync", "push", "on")
+	st = work.must("sync", "status")
+	if !strings.Contains(st, "push:      all") || !strings.Contains(st, want) {
+		t.Fatalf("sync status after on: %s", st)
+	}
+	if _, errOut, code := work.run("", "sync", "push", "maybe"); code == 0 || !strings.Contains(errOut, "want on or off") {
+		t.Fatalf("sync push maybe: %d %s", code, errOut)
 	}
 }

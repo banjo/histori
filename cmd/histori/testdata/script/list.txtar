@@ -12,6 +12,7 @@ stdout '"platform": "discord"'
 exec histori list --platform discord
 stdout -count=6 'discord'
 stdout 'Research subtask'
+! stdout '\[local-only\]'
 
 # message_count equals displayable rows (4 of 9 in the discord thread).
 exec histori list --platform discord --json --limit 50

@@ -115,12 +115,7 @@ func (x *Index) mayPush(ctx context.Context, tx *sql.Tx, uid string, forget bool
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return false, err
 	}
-	var withheld int
-	if exists {
-		if err := tx.QueryRowContext(ctx, `SELECT withheld FROM sessions WHERE uid = ?`, uid).Scan(&withheld); err != nil {
-			return false, err
-		}
-	}
+	withheld := si.withheld
 	if forget {
 		if exists {
 			return withheld != Withheld, nil
@@ -185,39 +180,33 @@ func (x *Index) Reconcile(ctx context.Context, hostID, fingerprint string) (res 
 		return res, false, err
 	}
 	defer tx.Rollback()
-	rows, err := tx.QueryContext(ctx, `SELECT `+sessionCols+`, pushed FROM sessions
+	rows, err := tx.QueryContext(ctx, `SELECT `+sessionCols+` FROM sessions
 		WHERE host_id = ? AND withheld = ? ORDER BY started_at, id`, hostID, SyncOK)
 	if err != nil {
 		return res, false, err
 	}
-	type own struct {
-		s      model.Session
-		pushed bool
-	}
-	var sessions []own
+	var sessions []SessionInfo
 	for rows.Next() {
-		var o own
-		si, err := scanSession(scanPlus{rows, &o.pushed})
+		si, err := scanSession(rows)
 		if err != nil {
 			rows.Close()
 			return res, false, err
 		}
-		o.s = si.Session
-		sessions = append(sessions, o)
+		sessions = append(sessions, si)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return res, false, err
 	}
 	for _, o := range sessions {
-		ok, err := x.allows(ctx, tx, o.s)
+		ok, err := x.allows(ctx, tx, o.Session)
 		if err != nil {
 			return res, false, err
 		}
 		if ok {
 			continue
 		}
-		if err := withhold(ctx, tx, o.s.UID); err != nil {
+		if err := withhold(ctx, tx, o.UID); err != nil {
 			return res, false, err
 		}
 		if o.pushed {
@@ -237,14 +226,6 @@ func (x *Index) Reconcile(ctx context.Context, hostID, fingerprint string) (res 
 	}
 	return res, true, tx.Commit()
 }
-
-// scanPlus scans the session columns followed by extra columns.
-type scanPlus struct {
-	sc    interface{ Scan(...any) error }
-	extra any
-}
-
-func (s scanPlus) Scan(dest ...any) error { return s.sc.Scan(append(dest, s.extra)...) }
 
 // releasable counts (and with release, releases) the withheld sessions
 // of hostID that the policy now allows, parents before children: a child
@@ -303,4 +284,23 @@ func (x *Index) release(ctx context.Context, tx *sql.Tx, uid string) error {
 		return err
 	}
 	return x.collapse(ctx, tx, uid)
+}
+
+// PushCounts counts withheld sessions by kind.
+type PushCounts struct {
+	LocalOnly int `json:"local_only"`
+	Stopped   int `json:"stopped"`
+	Unpushed  int `json:"unpushed"`
+}
+
+// Total is every withheld or unpushed session.
+func (c PushCounts) Total() int { return c.LocalOnly + c.Stopped + c.Unpushed }
+
+// PushCounts counts the sessions the push policy keeps on this machine.
+func (x *Index) PushCounts(ctx context.Context) (PushCounts, error) {
+	var c PushCounts
+	err := x.db.QueryRowContext(ctx, `SELECT
+		COALESCE(SUM(withheld = 1 AND pushed = 0), 0), COALESCE(SUM(withheld = 1 AND pushed = 1), 0),
+		COALESCE(SUM(withheld = 2), 0) FROM sessions WHERE withheld != 0`).Scan(&c.LocalOnly, &c.Stopped, &c.Unpushed)
+	return c, err
 }

@@ -152,3 +152,44 @@ func TestCollectSyncAndIndex(t *testing.T) {
 		}
 	}
 }
+
+// TestRenderPush: the push lines show only when [sync] withholds
+// something; RenderPush always prints them.
+func TestRenderPush(t *testing.T) {
+	base := Report{Sync: Sync{State: SyncLocal}}
+	for _, c := range []struct {
+		name string
+		push *Push
+		want []string
+		not  []string
+	}{
+		{"not collected", nil, nil, []string{"push:"}},
+		{"default", &Push{Mode: "all"}, nil, []string{"push:", "withheld:"}},
+		{"pull-only", &Push{Mode: "off", PushCounts: index.PushCounts{LocalOnly: 3}},
+			[]string{"push:      off (pull-only): this machine's sessions stay local\n", "withheld:  3 local-only, 0 stopped\n"}, []string{"restart"}},
+		{"sticky", &Push{Mode: "all", PushCounts: index.PushCounts{Stopped: 1, Unpushed: 2}},
+			[]string{"push:      all\n", "withheld:  0 local-only, 1 stopped, 2 unpushed\n"}, nil},
+		{"stale service", &Push{Mode: "rules", Rules: 2, ServiceStale: true},
+			[]string{"push:      by rules (2)\n", "push rules changed; restart the service"}, nil},
+	} {
+		r := base
+		r.Push = c.push
+		var b strings.Builder
+		RenderSync(&b, r)
+		for _, w := range c.want {
+			if !strings.Contains(b.String(), w) {
+				t.Errorf("%s: no %q in\n%s", c.name, w, b.String())
+			}
+		}
+		for _, n := range c.not {
+			if strings.Contains(b.String(), n) {
+				t.Errorf("%s: %q in\n%s", c.name, n, b.String())
+			}
+		}
+	}
+	var b strings.Builder
+	RenderPush(&b, Report{Push: &Push{Mode: "all"}})
+	if b.String() != "push:      all\nwithheld:  0 local-only, 0 stopped\n" {
+		t.Fatalf("RenderPush: %q", b.String())
+	}
+}

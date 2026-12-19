@@ -312,6 +312,11 @@ func (a *app) statusDeps() status.Deps {
 	}
 	if dir, err := a.dataDir(); err == nil {
 		d.IndexPath = filepath.Join(dir, "index.db")
+		pol := a.cfg.Sync
+		d.Push = &status.PushConfig{Mode: pol.Mode(), Rules: pol.RuleCount()}
+		if id, ok := a.knownHostID(); ok {
+			d.Push.Fingerprint = pol.Fingerprint(id)
+		}
 	}
 	m, err := a.serviceManager()
 	if err != nil {

@@ -38,6 +38,8 @@ type Report struct {
 	Outbox   *int64    `json:"outbox"`
 	Index    Index     `json:"index"`
 	Devices  *Devices  `json:"devices,omitempty"`
+	// Push is the push policy and what it withholds (nil: not collected).
+	Push *Push `json:"push,omitempty"`
 	// At is when the report was collected.
 	At time.Time `json:"at"`
 }
@@ -84,6 +86,29 @@ type Index struct {
 	Error    string `json:"error,omitempty"`
 }
 
+// Push is what this machine uploads ([sync] in the config) and what the
+// index keeps local.
+type Push struct {
+	// Mode is "all", "off" (pull-only) or "rules".
+	Mode  string `json:"mode"`
+	Rules int    `json:"rules,omitempty"`
+	index.PushCounts
+	// Releasable withheld sessions the current rules allow (`sync
+	// backfill` pushes them).
+	Releasable int `json:"releasable"`
+	// ServiceStale: the running service started with another policy.
+	ServiceStale bool `json:"service_restart_needed,omitempty"`
+}
+
+// PushConfig is the configured push policy (Deps.Push).
+type PushConfig struct {
+	Mode  string
+	Rules int
+	// Fingerprint of the policy for this host ("" if the host ID is not
+	// known yet).
+	Fingerprint string
+}
+
 // Device is one signed-in machine.
 type Device struct {
 	ID       int64      `json:"id"`
@@ -117,6 +142,8 @@ type Deps struct {
 	// Devices lists the account's devices (network).
 	Devices func(ctx context.Context) ([]Device, error)
 	Now     func() time.Time
+	// Push is the configured push policy (nil: not reported).
+	Push *PushConfig
 }
 
 // Options choose what Collect may touch.
@@ -143,7 +170,10 @@ func Collect(ctx context.Context, d Deps, o Options) Report {
 	}
 	r.Sync = collectSync(d, o)
 	r.Index.Path = d.IndexPath
-	collectIndex(ctx, d.IndexPath, now(), &r)
+	if d.Push != nil {
+		r.Push = &Push{Mode: d.Push.Mode, Rules: d.Push.Rules}
+	}
+	collectIndex(ctx, d, now(), &r)
 	switch {
 	case o.Offline:
 		r.Devices = &Devices{Skipped: "offline"}
@@ -227,7 +257,8 @@ func collectSync(d Deps, o Options) Sync {
 	}
 }
 
-func collectIndex(ctx context.Context, path string, now time.Time, r *Report) {
+func collectIndex(ctx context.Context, d Deps, now time.Time, r *Report) {
+	path := d.IndexPath
 	if path == "" {
 		return
 	}
@@ -262,11 +293,55 @@ func collectIndex(ctx context.Context, path string, now time.Time, r *Report) {
 	if n, err := idx.OutboxCount(ctx); err == nil {
 		r.Outbox = &n
 	}
+	if p := r.Push; p != nil {
+		// An index older than this build has no push state: no counts.
+		if c, err := idx.PushCounts(ctx); err == nil {
+			p.PushCounts = c
+		}
+		if n, err := idx.GetStateInt(ctx, index.StatePushReleasable); err == nil {
+			p.Releasable = int(n)
+		}
+		svc, err := idx.GetState(ctx, index.StatePushPolicyService)
+		p.ServiceStale = err == nil && r.Service.Running && svc != "" && d.Push.Fingerprint != "" && svc != d.Push.Fingerprint
+	}
 }
 
 // RenderSync prints the sync, last sync and outbox lines of `service
-// status` (the text predates this package and is kept byte for byte).
+// status` (the text predates this package and is kept byte for byte),
+// then the push lines when the policy withholds anything.
 func RenderSync(w io.Writer, r Report) {
+	RenderSyncState(w, r)
+	if p := r.Push; p != nil && (p.Mode != "all" || p.Total() > 0 || p.ServiceStale) {
+		RenderPush(w, r)
+	}
+}
+
+// RenderPush prints the push and withheld lines.
+func RenderPush(w io.Writer, r Report) {
+	p := r.Push
+	if p == nil {
+		return
+	}
+	switch p.Mode {
+	case "off":
+		fmt.Fprintln(w, "push:      off (pull-only): this machine's sessions stay local")
+	case "rules":
+		fmt.Fprintf(w, "push:      by rules (%d)\n", p.Rules)
+	default:
+		fmt.Fprintln(w, "push:      all")
+	}
+	line := fmt.Sprintf("withheld:  %d local-only, %d stopped", p.LocalOnly, p.Stopped)
+	if p.Unpushed > 0 {
+		line += fmt.Sprintf(", %d unpushed", p.Unpushed)
+	}
+	fmt.Fprintln(w, line)
+	if p.ServiceStale {
+		fmt.Fprintf(w, "           push rules changed; restart the service (`%s service restart`)\n", brand.Name)
+	}
+}
+
+// RenderSyncState prints the sync, last sync and outbox lines.
+func RenderSyncState(w io.Writer, r Report) {
 	s := r.Sync
 	switch s.State {
 	case SyncUnknown:

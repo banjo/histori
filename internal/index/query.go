@@ -23,6 +23,34 @@ type SessionInfo struct {
 	model.Session
 	MessageCount int       `json:"message_count"`
 	LastAt       time.Time `json:"last_at"`
+	// Sync is "" for a session that syncs normally, else SyncLocalOnly,
+	// SyncStopped or SyncUnpushed.
+	Sync string `json:"sync,omitempty"`
+
+	withheld int
+	pushed   bool
+}
+
+// Sync labels of withheld sessions (SessionInfo.Sync).
+const (
+	// SyncLocalOnly: withheld, never pushed.
+	SyncLocalOnly = "local-only"
+	// SyncStopped: withheld now; an earlier copy is on the server.
+	SyncStopped = "stopped"
+	// SyncUnpushed: removed from the server with `sync unpush`.
+	SyncUnpushed = "unpushed"
+)
+
+func syncLabel(withheld int, pushed bool) string {
+	switch {
+	case withheld == Unpushed:
+		return SyncUnpushed
+	case withheld == Withheld && pushed:
+		return SyncStopped
+	case withheld == Withheld:
+		return SyncLocalOnly
+	}
+	return ""
 }
 
 // MarshalJSON always includes "tags" (an empty list when untagged), which
@@ -40,7 +68,8 @@ func (s SessionInfo) MarshalJSON() ([]byte, error) {
 }
 
 const sessionCols = `uid, harness, host_id, host_name, profile, native_id, platform, title, cwd, git_repo, model,
-	started_at, ended_at, parent_uid, parent_kind, meta, source_deleted, msg_count, last_at, tags, tags_updated_at`
+	started_at, ended_at, parent_uid, parent_kind, meta, source_deleted, msg_count, last_at, tags, tags_updated_at,
+	withheld, pushed`
 
 func scanSession(sc interface{ Scan(...any) error }) (SessionInfo, error) {
 	var s SessionInfo
@@ -51,10 +80,11 @@ func scanSession(sc interface{ Scan(...any) error }) (SessionInfo, error) {
 	var tagsAt int64
 	err := sc.Scan(&s.UID, &s.Harness, &s.HostID, &s.HostName, &s.Profile, &s.NativeID, &s.Platform, &s.Title,
 		&s.Cwd, &s.GitRepo, &s.Model, &started, &ended, &puid, &pkind, &meta, &s.SourceDeleted, &s.MessageCount, &last,
-		&tags, &tagsAt)
+		&tags, &tagsAt, &s.withheld, &s.pushed)
 	if err != nil {
 		return s, err
 	}
+	s.Sync = syncLabel(s.withheld, s.pushed)
 	s.Tags, s.TagsUpdatedAt = splitTags(tags), tagsTime(tagsAt)
 	s.StartedAt, s.LastAt = fromUS(started), fromUS(last)
 	if ended.Valid {
@@ -81,6 +111,9 @@ type Filter struct {
 	All bool
 	// Tags must all be on a session; AnyTags at least one; NotTags none.
 	Tags, AnyTags, NotTags []string
+	// LocalOnly keeps only sessions the push policy withholds (or that
+	// were unpushed).
+	LocalOnly bool
 }
 
 // NormalizeTags normalizes the tag filters (lowercase, validated).
@@ -134,6 +167,9 @@ func (f Filter) where(alias string) (string, []any) {
 		for _, t := range f.NotTags {
 			args = append(args, t)
 		}
+	}
+	if f.LocalOnly {
+		conds = append(conds, alias+".withheld != 0")
 	}
 	if len(conds) == 0 {
 		return "1", nil

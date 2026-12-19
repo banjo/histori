@@ -24,9 +24,11 @@ const (
 	usageTag      = "only sessions with this tag (repeat: all of them)"
 	usageAnyTag   = "only sessions with at least one of these tags (repeatable)"
 	usageNotTag   = "skip sessions with this tag (repeatable)"
+	usageLocal    = "only sessions this machine keeps local ([sync] push rules)"
 )
 
 type filterFlags struct {
+	localOnly                      bool
 	harness, platform, host, since string
 	limit                          int
 	all                            bool
@@ -53,11 +55,12 @@ func (f *filterFlags) register(cmd *cobra.Command, defLimit int) {
 	cmd.Flags().StringVar(&f.since, "since", "", usageSince)
 	cmd.Flags().IntVar(&f.limit, "limit", defLimit, usageLimit)
 	cmd.Flags().BoolVar(&f.all, "all", false, "include cron sessions")
+	cmd.Flags().BoolVar(&f.localOnly, "local-only", false, usageLocal)
 }
 
 func (f *filterFlags) filter(now time.Time) (index.Filter, error) {
 	out := index.Filter{Harness: f.harness, Platform: f.platform, Host: f.host, Limit: f.limit, All: f.all,
-		Tags: f.tags, AnyTags: f.anyTags, NotTags: f.notTags}
+		Tags: f.tags, AnyTags: f.anyTags, NotTags: f.notTags, LocalOnly: f.localOnly}
 	if err := out.NormalizeTags(); err != nil {
 		return out, err
 	}
@@ -104,6 +107,9 @@ func listCmd(a *app) *cobra.Command {
 				tags := ""
 				if len(s.Tags) > 0 {
 					tags = "#" + strings.Join(s.Tags, " #")
+				}
+				if s.Sync != "" {
+					tags = strings.TrimSpace(tags + " [" + s.Sync + "]")
 				}
 				fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%d\t%s\t%s\t%s\n", fmtTime(s.LastAt), s.Platform, s.Harness, s.HostName,
 					s.MessageCount, transcript.OneLine(s.Title, 60), tags, s.UID)

@@ -60,3 +60,6 @@ func (p Policy) Mode() string {
 	}
 	return "all"
 }
+
+// RuleCount is the number of [[sync.rules]].
+func (p Policy) RuleCount() int { return 0 }

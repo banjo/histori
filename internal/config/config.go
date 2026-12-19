@@ -320,3 +320,10 @@ func TOMLStrings(s []string) string {
 	}
 	return "[" + strings.Join(q, ", ") + "]"
 }
+
+// Defined reports whether the config file sets the key path.
+func (c *Config) Defined(path ...string) bool { return c.md.IsDefined(path...) }
+
+// ToolPatterns lists the [adapters.<name>.tools.<glob>] entries of the
+// file, in file order.
+func (c *Config) ToolPatterns(name string) []string { return c.toolOrder(name) }

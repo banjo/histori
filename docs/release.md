@@ -70,9 +70,8 @@ There is no `histori upgrade` yet. After replacing the binary, run
 
 ## The server is deployed separately
 
-Releases do not deploy anything. The server at histori.banjoanton.com is
-built by Coolify from the `Dockerfile` on the `build/v1` branch; updating
-it means fast-forwarding that branch to a tested `main` commit, as
-described in [deploy.md](deploy.md#updating). A release tag and the
+Releases do not deploy anything. The server is deployed separately, see
+[deploy.md](deploy.md) (with Coolify: fast-forward the deploy branch to a
+tested `main` commit, [deploy.md](deploy.md#updating)). A release tag and the
 deployed server can point at different commits; the sync protocol
 version (`Histori-Protocol`) is what has to match.

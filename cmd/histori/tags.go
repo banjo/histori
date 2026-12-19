@@ -107,6 +107,7 @@ func hostTagEditCmd(a *app, add bool) *cobra.Command {
 				return err
 			}
 			reportTagEdit(a, res)
+			reportWithheld(a, res)
 			return a.pushTags(ctx, res)
 		},
 	}
@@ -259,7 +260,12 @@ func tagCmd(a *app) *cobra.Command {
 				if err != nil {
 					return err
 				}
-				fmt.Fprintf(a.out, "%s: %s\n", uid, tagList(s.Tags))
+				note := ""
+				if s.Sync != "" {
+					note = " (local only: not synced)"
+				}
+				fmt.Fprintf(a.out, "%s: %s%s\n", uid, tagList(s.Tags), note)
+				reportWithheld(a, res)
 				return a.pushTags(ctx, res)
 			},
 		})
@@ -271,6 +277,14 @@ func reportTagEdit(a *app, res index.TagResult) {
 	fmt.Fprintf(a.out, "%d sessions updated\n", res.Changed)
 	if res.Full > 0 {
 		fmt.Fprintf(a.errOut, "%d sessions skipped: they already have %d tags\n", res.Full, model.MaxTags)
+	}
+}
+
+// reportWithheld says when a tag edit made push rules withhold sessions.
+func reportWithheld(a *app, res index.TagResult) {
+	if res.Withheld > 0 {
+		fmt.Fprintf(a.errOut, "%d sessions now kept on this machine by your push rules; copies already on the server stay (`%s sync unpush`)\n",
+			res.Withheld, brand.Name)
 	}
 }
 

@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -19,6 +20,7 @@ import (
 	"github.com/banjo/histori/internal/config"
 	"github.com/banjo/histori/internal/crypto"
 	"github.com/banjo/histori/internal/index"
+	"github.com/banjo/histori/internal/model"
 	"github.com/banjo/histori/internal/protocol"
 	"github.com/banjo/histori/internal/record"
 	"github.com/banjo/histori/internal/syncclient"
@@ -661,4 +663,142 @@ func TestUnpushCLI(t *testing.T) {
 	if _, errOut, code := work.run("", "sync", "unpush", uid, "--yes"); code == 0 || !strings.Contains(errOut, "already removed") {
 		t.Fatalf("unpush twice: %d %s", code, errOut)
 	}
+}
+
+// TestTagEditWithholds: tagging a session with a tag a rule withholds
+// says so, and a withheld session's tag line is marked local-only.
+func TestTagEditWithholds(t *testing.T) {
+	work := newMachine(t, "work")
+	work.withHermes()
+	work.appendConfig("[[sync.rules]]\npush = false\ntags = [\"jobb\"]")
+	work.must("ingest")
+	const native = "20261218_101500_cli00001"
+	out, errOut, code := work.run("", "tag", "add", native, "jobb")
+	if code != 0 || !strings.Contains(out, "jobb (local only: not synced)") ||
+		!strings.Contains(errOut, "1 sessions now kept on this machine by your push rules") {
+		t.Fatalf("tag add jobb: %d\n%s%s", code, out, errOut)
+	}
+	if out := work.must("tag", "add", native, "more"); !strings.Contains(out, "(local only: not synced)") {
+		t.Fatalf("tag add on a withheld session: %s", out)
+	}
+	out, errOut, code = work.run("", "host", "tag", "add", "jobb", "--apply-existing")
+	if code != 0 || !strings.Contains(errOut, "sessions now kept on this machine by your push rules") {
+		t.Fatalf("host tag add jobb: %d\n%s%s", code, out, errOut)
+	}
+	var all []struct {
+		UID  string `json:"uid"`
+		Sync string `json:"sync"`
+	}
+	if err := json.Unmarshal([]byte(work.must("list", "--json", "--all", "--limit", "100")), &all); err != nil || len(all) == 0 {
+		t.Fatal(err)
+	}
+	for _, x := range all {
+		if x.Sync != "local-only" {
+			t.Fatalf("host tag jobb left %s syncing (%q)", x.UID, x.Sync)
+		}
+	}
+}
+
+// TestRulesNeverUpload: a machine that pushes, with a tag rule and a
+// paths rule, uploads only its other sessions: nothing about the
+// withheld ones reaches the server, and every pushed record decrypts to
+// an allowed session. A tag pulled from another machine stops a session.
+func TestRulesNeverUpload(t *testing.T) {
+	s := newTestServer(t)
+	mac, work := newMachine(t, "mac"), newMachine(t, "work")
+	mac.withHermes()
+	wdb := work.withHermes()
+	workDir := filepath.Join(work.home, "work")
+	const tagged, pathed, free = "20261218_100500_tele0001", "20261218_101000_slac0001", "20261218_101500_cli00001"
+	if _, err := wdb.Exec(`UPDATE sessions SET cwd = ? WHERE id = ?`, filepath.Join(workDir, "acme", "repo"), pathed); err != nil {
+		t.Fatal(err)
+	}
+	for i, native := range []string{tagged, pathed} {
+		if err := hermestest.AddMessage(wdb, native, "secret-"+strconv.Itoa(i), "user", "rule says no: "+workCanary, 1797588400+float64(i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	work.appendConfig("[[sync.rules]]\npush = false\ntags = [\"jobb\"]\n[[sync.rules]]\npush = false\npaths = [\"" + workDir + "\"]")
+	work.must("ingest")
+	work.must("tag", "add", tagged, "jobb")
+	pair(t, s, mac, work)
+	keys, workToken := work.keys(s)
+	workHost := work.hostID()
+
+	mac.must("sync")
+	if out := work.must("sync"); strings.Contains(out, "sync: pushed 0,") {
+		t.Fatalf("work pushed nothing: %s", out)
+	}
+	own := work.sessions(workHost)
+	sec := newSecrets(keys, workCanary)
+	allowed := map[string]bool{}
+	var withheld []string
+	for _, x := range own {
+		if x.Withheld != 0 {
+			sec.add(x)
+			withheld = append(withheld, x.Native)
+			continue
+		}
+		allowed[x.UID] = true
+	}
+	// The tagged session, its fork, and the session under the path.
+	for _, n := range []string{tagged, "20261218_103500_fork0001", pathed} {
+		if !slices.Contains(withheld, n) {
+			t.Fatalf("%s not withheld (withheld: %v)", n, withheld)
+		}
+	}
+	if !allowed[model.SessionUID(model.HarnessHermes, workHost, "default", free)] {
+		t.Fatalf("free session not allowed: %+v", own)
+	}
+	for _, x := range work.sessions(mac.hostID()) {
+		allowed[x.UID] = true
+	}
+	// A new message in a withheld session and in a free one.
+	if err := hermestest.AddMessage(wdb, pathed, "secret-late", "user", "later: "+workCanary, 1797588500); err != nil {
+		t.Fatal(err)
+	}
+	if err := hermestest.AddMessage(wdb, free, "free-late", "user", "this one may go", 1797589005); err != nil {
+		t.Fatal(err)
+	}
+	if out := work.must("sync"); !strings.Contains(out, "pushed 1,") {
+		t.Fatalf("work second sync: %s", out)
+	}
+	work.must("ingest", "--rebuild")
+	work.must("sync")
+
+	reqs := s.requests()
+	posts, recs := pushes(t, reqs, workToken)
+	if posts == 0 || len(recs) == 0 {
+		t.Fatal("work pushed nothing")
+	}
+	for _, r := range recs {
+		if p := openRecord(t, keys, r); !allowed[p.SessionUID] {
+			t.Fatalf("pushed a record of %s", p.SessionUID)
+		}
+	}
+	delete(sec.m, workHost)
+	sec.assertNotSent(t, reqs)
+	assertNoPlaintext(t, s, mac, workCanary)
+
+	// The mac tags work's free session jobb: on work it becomes stopped
+	// and its next change is not pushed.
+	freeUID := model.SessionUID(model.HarnessHermes, workHost, "default", free)
+	mac.must("sync")
+	mac.must("tag", "add", freeUID, "jobb")
+	work.must("sync")
+	if out := work.must("show", freeUID, "--json"); !strings.Contains(out, `"sync": "stopped"`) || !strings.Contains(out, `"jobb"`) {
+		t.Fatalf("free session after the pulled tag: %s", out)
+	}
+	mark := len(s.requests())
+	if err := hermestest.AddMessage(wdb, free, "free-later", "user", "after the jobb tag: "+workCanary, 1797589010); err != nil {
+		t.Fatal(err)
+	}
+	if out := work.must("sync"); !strings.Contains(out, "pushed 0,") {
+		t.Fatalf("stopped session pushed: %s", out)
+	}
+	_, recs = pushes(t, s.requests()[mark:], workToken)
+	if len(recs) != 0 {
+		t.Fatalf("%d records pushed after the session stopped", len(recs))
+	}
+	assertNoPlaintext(t, s, mac, workCanary)
 }

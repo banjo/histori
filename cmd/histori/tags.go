@@ -76,51 +76,34 @@ func hostTagEditCmd(a *app, add bool) *cobra.Command {
 			}
 			fmt.Fprintf(a.out, "host tags: %s\n", tagList(next))
 
-			idx, err := a.index(ctx)
-			if err != nil {
-				return err
-			}
-			host, err := a.hostInfo()
-			if err != nil {
-				return err
-			}
 			var addT, rmT []string
 			if add {
 				addT = tags
 			} else {
 				rmT = tags
 			}
-			n, err := idx.CountTagEdit(ctx, host.ID, addT, rmT)
-			if err != nil || n == 0 {
-				return err
-			}
 			verb := "Apply to"
 			if !add {
 				verb = "Remove from"
 			}
-			switch {
-			case skip:
-				return nil
-			case apply:
-			case a.interactive():
-				ans, err := a.readLine(fmt.Sprintf("%s %d existing sessions from this machine? [y/N] ", verb, n))
-				if err != nil {
-					return err
+			res, applied, err := a.applyHostTags(ctx, addT, rmT, func(n int) (bool, error) {
+				switch {
+				case skip:
+					return false, nil
+				case apply:
+					return true, nil
+				case a.interactive():
+					ans, err := a.readLine(fmt.Sprintf("%s %d existing sessions from this machine? [y/N] ", verb, n))
+					if err != nil {
+						return false, err
+					}
+					return strings.EqualFold(ans, "y") || strings.EqualFold(ans, "yes"), nil
 				}
-				if !strings.EqualFold(ans, "y") && !strings.EqualFold(ans, "yes") {
-					return nil
-				}
-			default:
 				fmt.Fprintf(a.errOut, "%d existing sessions from this machine were left as they are; run `%s host tag %s %s --%s` to change them too\n",
 					n, brand.Name, use, strings.Join(tags, " "), yesFlag)
-				return nil
-			}
-			uids, err := idx.HostSessions(ctx, host.ID)
-			if err != nil {
-				return err
-			}
-			res, err := idx.EditTags(ctx, uids, addT, rmT, true)
-			if err != nil {
+				return false, nil
+			})
+			if err != nil || !applied {
 				return err
 			}
 			reportTagEdit(a, res)
@@ -130,6 +113,36 @@ func hostTagEditCmd(a *app, add bool) *cobra.Command {
 	cmd.Flags().BoolVar(&apply, yesFlag, false, yesHelp)
 	cmd.Flags().BoolVar(&skip, noFlag, false, noHelp)
 	return cmd
+}
+
+// applyHostTags offers a host tag change to the sessions this machine
+// already has. decide gets how many sessions would change (it is not
+// called when none would) and says whether to edit them; applied is
+// false when nothing was edited. The CLI and the settings editor share
+// it, so both ask the same question about the same sessions.
+func (a *app) applyHostTags(ctx context.Context, add, remove []string, decide func(n int) (bool, error)) (res index.TagResult, applied bool, err error) {
+	idx, err := a.index(ctx)
+	if err != nil {
+		return res, false, err
+	}
+	host, err := a.hostInfo()
+	if err != nil {
+		return res, false, err
+	}
+	n, err := idx.CountTagEdit(ctx, host.ID, add, remove)
+	if err != nil || n == 0 {
+		return res, false, err
+	}
+	ok, err := decide(n)
+	if err != nil || !ok {
+		return res, false, err
+	}
+	uids, err := idx.HostSessions(ctx, host.ID)
+	if err != nil {
+		return res, false, err
+	}
+	res, err = idx.EditTags(ctx, uids, add, remove, true)
+	return res, err == nil, err
 }
 
 func hostTagLsCmd(a *app) *cobra.Command {

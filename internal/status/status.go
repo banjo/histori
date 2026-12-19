@@ -1,0 +1,341 @@
+// Package status collects what `histori status`, `service status` and the
+// status dashboard show: the background service, sync, the last sync, the
+// outbox, the index and the devices. Every source is injected, so the
+// collector runs in tests without systemd, a keyring or a server.
+package status
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"time"
+
+	"github.com/banjo/histori/internal/brand"
+	"github.com/banjo/histori/internal/index"
+	"github.com/banjo/histori/internal/service"
+	"github.com/banjo/histori/internal/syncclient"
+)
+
+// DevicesTimeout bounds the device list fetch.
+const DevicesTimeout = 3 * time.Second
+
+// Sync states.
+const (
+	SyncLocal      = "local"      // no server configured
+	SyncSignedOut  = "signed-out" // a server but no token
+	SyncNoKey      = "no-key"     // signed in, no account key
+	SyncConfigured = "configured" // signed in with the account key
+	SyncUnknown    = "unknown"    // the keyring could not be read
+)
+
+// Report is everything status shows.
+type Report struct {
+	Service  Service   `json:"service"`
+	Sync     Sync      `json:"sync"`
+	LastSync *LastSync `json:"last_sync"`
+	Outbox   *int64    `json:"outbox"`
+	Index    Index     `json:"index"`
+	Devices  *Devices  `json:"devices,omitempty"`
+	// At is when the report was collected.
+	At time.Time `json:"at"`
+}
+
+// Service is the background service's state.
+type Service struct {
+	Supported    bool   `json:"supported"`
+	Installed    bool   `json:"installed"`
+	Running      bool   `json:"running"`
+	Kind         string `json:"kind,omitempty"`
+	Path         string `json:"path,omitempty"`
+	Detail       string `json:"detail,omitempty"`
+	Binary       string `json:"binary,omitempty"`
+	BinaryExists bool   `json:"binary_exists"`
+	// Current is the binary running now; Installed services point at
+	// Binary, which may differ.
+	Current string   `json:"current_binary,omitempty"`
+	LogPath string   `json:"log_path,omitempty"`
+	Error   string   `json:"error,omitempty"`
+	Warning []string `json:"warnings,omitempty"`
+}
+
+// Sync is whether this machine syncs.
+type Sync struct {
+	State  string `json:"state"`
+	Server string `json:"server,omitempty"`
+	KeySet bool   `json:"key_set_up"`
+	Error  string `json:"error,omitempty"`
+}
+
+// LastSync is the last successful sync.
+type LastSync struct {
+	Never bool          `json:"never"`
+	At    *time.Time    `json:"at,omitempty"`
+	Ago   time.Duration `json:"-"`
+}
+
+// Index is the local index.
+type Index struct {
+	Path     string `json:"path"`
+	Exists   bool   `json:"exists"`
+	Sessions int64  `json:"sessions"`
+	Bytes    int64  `json:"bytes"`
+	Error    string `json:"error,omitempty"`
+}
+
+// Device is one signed-in machine.
+type Device struct {
+	ID       int64      `json:"id"`
+	Name     string     `json:"name"`
+	LastUsed *time.Time `json:"last_used,omitempty"`
+	Current  bool       `json:"current"`
+}
+
+// Devices is the account's device list.
+type Devices struct {
+	List    []Device `json:"list"`
+	Skipped string   `json:"skipped,omitempty"` // why the list was not fetched
+	Error   string   `json:"error,omitempty"`
+}
+
+// Deps are the collector's sources.
+type Deps struct {
+	// Service describes this user's service (nil: unsupported, see
+	// ServiceErr).
+	Service    *service.Manager
+	ServiceErr error
+	// IndexPath is the index file; it is opened read-only, never created.
+	IndexPath string
+	// Keys reports the server and whether the account key is set up; it
+	// reads the OS keyring.
+	Keys func() (server string, keyOK bool, err error)
+	// SignedIn reports whether a device token exists for server (keyring).
+	SignedIn func(server string) bool
+	// Account reports the server from the account file only (no keyring).
+	Account func() (server string, ok bool)
+	// Devices lists the account's devices (network).
+	Devices func(ctx context.Context) ([]Device, error)
+	Now     func() time.Time
+}
+
+// Options choose what Collect may touch.
+type Options struct {
+	// Offline skips the device list (no network).
+	Offline bool
+	// NoKeyring skips everything that reads the keyring; sync state comes
+	// from the account file alone.
+	NoKeyring bool
+	// NoService skips the service manager (no systemctl/launchctl).
+	NoService bool
+}
+
+// Collect gathers a report. It only reads, and records what it cannot
+// read instead of failing.
+func Collect(ctx context.Context, d Deps, o Options) Report {
+	now := time.Now
+	if d.Now != nil {
+		now = d.Now
+	}
+	r := Report{At: now()}
+	if !o.NoService {
+		r.Service = collectService(ctx, d)
+	}
+	r.Sync = collectSync(d, o)
+	r.Index.Path = d.IndexPath
+	collectIndex(ctx, d.IndexPath, now(), &r)
+	switch {
+	case o.Offline:
+		r.Devices = &Devices{Skipped: "offline"}
+	case r.Sync.State != SyncConfigured && r.Sync.State != SyncNoKey:
+		r.Devices = &Devices{Skipped: "not signed in"}
+	case d.Devices != nil:
+		dctx, cancel := context.WithTimeout(ctx, DevicesTimeout)
+		list, err := d.Devices(dctx)
+		cancel()
+		r.Devices = &Devices{List: list}
+		if err != nil {
+			r.Devices.Error = err.Error()
+		}
+		if r.Devices.List == nil {
+			r.Devices.List = []Device{}
+		}
+	}
+	return r
+}
+
+func collectService(ctx context.Context, d Deps) Service {
+	if d.Service == nil {
+		s := Service{}
+		if d.ServiceErr != nil {
+			s.Error = d.ServiceErr.Error()
+		}
+		return s
+	}
+	m := d.Service
+	s := Service{Supported: true, Kind: m.Kind(), Path: m.Path(), Current: m.Binary}
+	if m.GOOS == "darwin" {
+		s.LogPath = m.LogPath()
+	}
+	st, err := m.Status(ctx)
+	if err != nil {
+		s.Error = err.Error()
+		return s
+	}
+	s.Installed, s.Running, s.Detail = st.Installed, st.Running, st.Detail
+	s.Binary, s.BinaryExists = st.Binary, st.BinaryExists
+	if st.Path != "" {
+		s.Path = st.Path
+	}
+	if st.Installed {
+		switch {
+		case st.Binary == "":
+			s.Warning = append(s.Warning, fmt.Sprintf("cannot read the binary from %s; run `%s service install` again", st.Path, brand.Name))
+		case !st.BinaryExists:
+			s.Warning = append(s.Warning, fmt.Sprintf("this file no longer exists (moved or upgraded?); run `%s service install` again", brand.Name))
+		}
+	}
+	return s
+}
+
+func collectSync(d Deps, o Options) Sync {
+	if o.NoKeyring {
+		if d.Account == nil {
+			return Sync{State: SyncLocal}
+		}
+		if u, ok := d.Account(); ok {
+			// Signed in once; whether the key is set up needs the keyring.
+			return Sync{State: SyncConfigured, Server: u}
+		}
+		return Sync{State: SyncLocal}
+	}
+	if d.Keys == nil {
+		return Sync{State: SyncLocal}
+	}
+	u, keyOK, err := d.Keys()
+	switch {
+	case err != nil:
+		return Sync{State: SyncUnknown, Server: u, Error: err.Error()}
+	case keyOK:
+		return Sync{State: SyncConfigured, Server: u, KeySet: true}
+	case u == "":
+		return Sync{State: SyncLocal}
+	case d.SignedIn != nil && d.SignedIn(u):
+		return Sync{State: SyncNoKey, Server: u}
+	default:
+		return Sync{State: SyncSignedOut, Server: u}
+	}
+}
+
+func collectIndex(ctx context.Context, path string, now time.Time, r *Report) {
+	if path == "" {
+		return
+	}
+	st, err := os.Stat(path)
+	if err != nil {
+		return
+	}
+	r.Index.Exists = true
+	r.Index.Bytes = st.Size()
+	if wal, err := os.Stat(path + "-wal"); err == nil {
+		r.Index.Bytes += wal.Size()
+	}
+	idx, err := index.OpenReadOnly(ctx, path)
+	if err != nil {
+		r.Index.Error = err.Error()
+		return
+	}
+	defer idx.Close()
+	if n, err := idx.SessionCount(ctx); err == nil {
+		r.Index.Sessions = n
+	} else {
+		r.Index.Error = err.Error()
+	}
+	if last, err := idx.GetStateInt(ctx, syncclient.StateLastSync); err == nil {
+		if last == 0 {
+			r.LastSync = &LastSync{Never: true}
+		} else {
+			t := time.Unix(last, 0)
+			r.LastSync = &LastSync{At: &t, Ago: now.Sub(t).Round(time.Second)}
+		}
+	}
+	if n, err := idx.OutboxCount(ctx); err == nil {
+		r.Outbox = &n
+	}
+}
+
+// RenderSync prints the sync, last sync and outbox lines of `service
+// status` (the text predates this package and is kept byte for byte).
+func RenderSync(w io.Writer, r Report) {
+	s := r.Sync
+	switch s.State {
+	case SyncUnknown:
+		fmt.Fprintf(w, "sync:      unknown (%s)\n", s.Error)
+	case SyncConfigured:
+		fmt.Fprintf(w, "sync:      configured (%s, key set up)\n", s.Server)
+	case SyncSignedOut:
+		fmt.Fprintf(w, "sync:      not configured: run `%s login %s` and `%s setup`\n", brand.Name, s.Server, brand.Name)
+	case SyncNoKey:
+		fmt.Fprintf(w, "sync:      signed in to %s but no account key: run `%s setup`\n", s.Server, brand.Name)
+	default:
+		fmt.Fprintf(w, "sync:      not configured (local only): run `%s login <server>` and `%s setup`\n", brand.Name, brand.Name)
+	}
+	if r.Index.Path == "" {
+		return
+	}
+	if !r.Index.Exists {
+		fmt.Fprintln(w, "index:     none yet")
+		return
+	}
+	if r.Index.Error != "" && r.LastSync == nil && r.Outbox == nil {
+		fmt.Fprintf(w, "index:     unreadable (%s)\n", r.Index.Error)
+		return
+	}
+	if l := r.LastSync; l != nil {
+		if l.Never {
+			fmt.Fprintln(w, "last sync: never")
+		} else {
+			fmt.Fprintf(w, "last sync: %s (%s ago)\n", l.At.Local().Format(time.DateTime), l.Ago)
+		}
+	}
+	if r.Outbox != nil {
+		fmt.Fprintf(w, "outbox:    %d pending\n", *r.Outbox)
+	}
+}
+
+// ExitCode is `service status`'s exit code for the report: 0 running,
+// 3 stopped, 4 not installed.
+func (s Service) ExitCode() int {
+	switch {
+	case !s.Installed:
+		return 4
+	case s.Running:
+		return 0
+	}
+	return 3
+}
+
+// RenderService prints the service lines of `service status` (text kept
+// byte for byte from before this package).
+func RenderService(w io.Writer, s Service) {
+	switch {
+	case !s.Installed:
+		fmt.Fprintf(w, "service:   not installed (run `%s service install`)\n", brand.Name)
+	case s.Running:
+		fmt.Fprintf(w, "service:   installed, running (%s %s)\n", s.Kind, s.Path)
+	default:
+		fmt.Fprintf(w, "service:   installed, stopped: %s (%s %s)\n", s.Detail, s.Kind, s.Path)
+	}
+	if !s.Installed {
+		return
+	}
+	fmt.Fprintf(w, "binary:    %s\n", s.Binary)
+	for _, warn := range s.Warning {
+		fmt.Fprintf(w, "           warning: %s\n", warn)
+	}
+	if s.Binary != "" && s.BinaryExists && s.Binary != s.Current {
+		fmt.Fprintf(w, "           note: you are running %s; `%s service install` points the service at it\n", s.Current, brand.Name)
+	}
+	if s.LogPath != "" {
+		fmt.Fprintf(w, "log:       %s\n", s.LogPath)
+	}
+}

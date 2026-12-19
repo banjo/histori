@@ -77,3 +77,10 @@ func (x *Index) Recent(ctx context.Context, prefix string, limit int) ([]Session
 	}
 	return out, rows.Err()
 }
+
+// SessionCount is the number of sessions in the index.
+func (x *Index) SessionCount(ctx context.Context) (int64, error) {
+	var n int64
+	err := x.db.QueryRowContext(ctx, `SELECT count(*) FROM sessions`).Scan(&n)
+	return n, err
+}

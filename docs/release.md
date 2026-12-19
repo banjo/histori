@@ -86,12 +86,14 @@ scripts/bump-formula.sh 0.2.0 --dry-run --out /tmp/histori.rb # only render and 
 
 ## Downloading
 
-The repository is private, so use an authenticated `gh` (see the README):
+See the README's [Install](../README.md#install) section: Homebrew,
+`go install`, or the archives without any credentials:
 
 ```sh
-gh release download v0.1.0 -R banjo/histori -p 'histori_*_linux_amd64.tar.gz' -p checksums.txt
-grep linux_amd64 checksums.txt | sha256sum -c -
-tar -xzf histori_0.1.0_linux_amd64.tar.gz -C ~/.local/bin histori
+curl -fsSLO https://github.com/banjo/histori/releases/download/v0.2.0/histori_0.2.0_linux_amd64.tar.gz
+curl -fsSLO https://github.com/banjo/histori/releases/download/v0.2.0/checksums.txt
+grep ' histori_0.2.0_linux_amd64.tar.gz$' checksums.txt | sha256sum -c -
+tar -xzf histori_0.2.0_linux_amd64.tar.gz -C ~/.local/bin histori
 ```
 
 There is no `histori upgrade` yet. After replacing the binary, run

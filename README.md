@@ -31,32 +31,61 @@ $ histori show 20261218_164033
 
 ## Install
 
-Prebuilt binaries for Linux and macOS (amd64, arm64) and Windows (amd64)
-are on the [releases page](https://github.com/banjo/histori/releases). The
-repository is private, so download with an authenticated `gh`:
+Linux and macOS (amd64, arm64). Pick one:
+
+### Homebrew
 
 ```sh
-cd "$(mktemp -d)"
-gh release download -R banjo/histori -p 'histori_*_darwin_arm64.tar.gz' -p checksums.txt   # latest release
-grep darwin_arm64 checksums.txt | shasum -a 256 -c -    # Linux: sha256sum -c -
-mkdir -p ~/.local/bin && tar -xzf histori_*_darwin_arm64.tar.gz -C ~/.local/bin histori
-histori version     # histori v0.1.0 (commit …, …, go1.27.3 darwin/arm64)
+brew install banjo/tap/histori
+histori service install      # optional: run `histori watch` in the background
 ```
 
-Pick your platform in the pattern (`linux_amd64`, `linux_arm64`,
-`darwin_amd64`, `darwin_arm64`, `windows_amd64.zip`); add a tag
-(`gh release download v0.1.0 …`) for a specific version. There is no
-`histori upgrade` yet: download the new archive the same way and, if the
-background service runs, `histori service restart` (or `service install`
-if the binary moved). How releases are made: [docs/release.md](docs/release.md).
+Upgrade with `brew upgrade histori && histori service restart`. Use
+histori's own `histori service` (a systemd user unit or LaunchAgent that
+follows `$(brew --prefix)/opt/histori`, so it survives upgrades), not
+`brew services`. Completions for bash, zsh and fish come with the
+formula.
 
-From source (Go 1.27, pinned in `.go-version`; no cgo):
+### Go
 
 ```sh
 go install github.com/banjo/histori/cmd/histori@latest
-# or from a checkout:
-CGO_ENABLED=0 go build -o ~/.local/bin/histori ./cmd/histori
 ```
+
+Needs Go 1.27.3 (`go.mod`); an older `go` downloads it with the default
+`GOTOOLCHAIN=auto`, or fails if that is off. No cgo. `histori version`
+prints the module version. From a checkout:
+`CGO_ENABLED=0 go build -o ~/.local/bin/histori ./cmd/histori`.
+
+### Manual download
+
+Archives for Linux, macOS and Windows (amd64) are on the
+[releases page](https://github.com/banjo/histori/releases), with
+`checksums.txt`:
+
+```sh
+cd "$(mktemp -d)"
+base=https://github.com/banjo/histori/releases/latest/download
+curl -fsSLO "$base/checksums.txt"
+asset=$(grep -o 'histori_.*_darwin_arm64.tar.gz' checksums.txt)   # or linux_amd64, linux_arm64, darwin_amd64
+curl -fsSLO "$base/$asset"
+grep " $asset\$" checksums.txt | shasum -a 256 -c -    # Linux: sha256sum -c -
+mkdir -p ~/.local/bin && tar -xzf "$asset" -C ~/.local/bin histori
+histori version     # histori v0.2.0 (commit …, …, go1.27.3 darwin/arm64)
+```
+
+To upgrade, repeat it and run `histori service restart` if the service
+is installed (or `histori service install` if the binary moved). There is
+no `histori upgrade`.
+
+macOS: `curl` and Homebrew don't quarantine what they download, so the
+binary just runs. An archive downloaded with a **browser** is
+quarantined, and macOS refuses the unsigned binary ("Apple could not
+verify…"); remove the flag with
+`xattr -d com.apple.quarantine ~/.local/bin/histori` (or System Settings →
+Privacy & Security → Open Anyway).
+
+How releases are made: [docs/release.md](docs/release.md).
 
 ## Quickstart (local only)
 

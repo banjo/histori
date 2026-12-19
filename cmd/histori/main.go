@@ -113,8 +113,18 @@ func newRoot(a *app) *cobra.Command {
 	root.AddCommand(ingestCmd(a), watchCmd(a), listCmd(a), searchCmd(a), showCmd(a), mcpCmd(a), configCmd(a), serveCmd(a),
 		loginCmd(a), logoutCmd(a), devicesCmd(a), setupCmd(a), deviceCmd(a), syncCmd(a), forgetCmd(a), statsCmd(a),
 		hostCmd(a), tagCmd(a), toolsCmd(a), serviceCmd(a), manCmd())
-	root.Version = versionLine()
-	root.SetVersionTemplate("{{.Version}}\n")
+	// --version is our own flag: cobra's Version support goes through
+	// text/template, which keeps every exported method in the binary
+	// (+3 MB).
+	var showVersion bool
+	root.Flags().BoolVar(&showVersion, "version", false, "print the version (same as `"+brand.Name+" version`)")
+	root.RunE = func(cmd *cobra.Command, _ []string) error {
+		if showVersion {
+			fmt.Fprintln(cmd.OutOrStdout(), versionLine())
+			return nil
+		}
+		return cmd.Help()
+	}
 	// Both the plain and the styled path get the same completion command
 	// (cobra would otherwise add it lazily on Execute).
 	root.SetCompletionCommandGroupID(groupSetup)

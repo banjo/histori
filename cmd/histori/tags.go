@@ -196,7 +196,7 @@ func hostTagLsCmd(a *app) *cobra.Command {
 			return tw.Flush()
 		},
 	}
-	cmd.Flags().BoolVar(&asJSON, "json", false, "print JSON")
+	cmd.Flags().BoolVar(&asJSON, "json", false, usageJSON)
 	return cmd
 }
 

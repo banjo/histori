@@ -44,11 +44,9 @@ func statsCmd(a *app) *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().BoolVar(&asJSON, "json", false, "print as JSON")
+	cmd.Flags().BoolVar(&asJSON, "json", false, usageJSON)
 	cmd.Flags().IntVar(&top, "top", 15, "number of tools to list (0 = all)")
-	cmd.Flags().StringVar(&ff.harness, "harness", "", "only sessions of this harness")
-	cmd.Flags().StringVar(&ff.platform, "platform", "", "only sessions of this platform")
-	cmd.Flags().StringVar(&ff.host, "host", "", "only sessions of this host (name or ID)")
+	ff.registerSource(cmd)
 	ff.registerTags(cmd)
 	return cmd
 }

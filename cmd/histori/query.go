@@ -14,6 +14,20 @@ import (
 	"github.com/banjo/histori/internal/model"
 )
 
+// Usage strings of the flags several commands share; every command uses
+// these so the help reads the same everywhere.
+const (
+	usageJSON     = "print JSON"
+	usageHarness  = "only this harness (hermes, opencode)"
+	usagePlatform = "only this platform (discord, telegram, slack, cli, cron, ...)"
+	usageHost     = "only this host (name or ID)"
+	usageSince    = "only activity since (e.g. 7d, 12h, 2026-12-01)"
+	usageLimit    = "maximum results"
+	usageTag      = "only sessions with this tag (repeat: all of them)"
+	usageAnyTag   = "only sessions with at least one of these tags (repeatable)"
+	usageNotTag   = "skip sessions with this tag (repeatable)"
+)
+
 type filterFlags struct {
 	harness, platform, host, since string
 	limit                          int
@@ -23,18 +37,23 @@ type filterFlags struct {
 
 // registerTags adds the tag and host filters (shared with stats).
 func (f *filterFlags) registerTags(cmd *cobra.Command) {
-	cmd.Flags().StringArrayVar(&f.tags, "tag", nil, "only sessions with this tag (repeat: all of them)")
-	cmd.Flags().StringArrayVar(&f.anyTags, "any-tag", nil, "only sessions with at least one of these tags (repeatable)")
-	cmd.Flags().StringArrayVar(&f.notTags, "not-tag", nil, "skip sessions with this tag (repeatable)")
+	cmd.Flags().StringArrayVar(&f.tags, "tag", nil, usageTag)
+	cmd.Flags().StringArrayVar(&f.anyTags, "any-tag", nil, usageAnyTag)
+	cmd.Flags().StringArrayVar(&f.notTags, "not-tag", nil, usageNotTag)
+}
+
+// registerSource adds --harness, --platform and --host (shared with stats).
+func (f *filterFlags) registerSource(cmd *cobra.Command) {
+	cmd.Flags().StringVar(&f.harness, "harness", "", usageHarness)
+	cmd.Flags().StringVar(&f.platform, "platform", "", usagePlatform)
+	cmd.Flags().StringVar(&f.host, "host", "", usageHost)
 }
 
 func (f *filterFlags) register(cmd *cobra.Command, defLimit int) {
 	f.registerTags(cmd)
-	cmd.Flags().StringVar(&f.harness, "harness", "", "only this harness (hermes, opencode)")
-	cmd.Flags().StringVar(&f.platform, "platform", "", "only this platform (discord, telegram, slack, cli, cron, ...)")
-	cmd.Flags().StringVar(&f.host, "host", "", "only this host (name or ID)")
-	cmd.Flags().StringVar(&f.since, "since", "", "only activity since (e.g. 7d, 12h, 2026-12-01)")
-	cmd.Flags().IntVar(&f.limit, "limit", defLimit, "maximum results")
+	f.registerSource(cmd)
+	cmd.Flags().StringVar(&f.since, "since", "", usageSince)
+	cmd.Flags().IntVar(&f.limit, "limit", defLimit, usageLimit)
 	cmd.Flags().BoolVar(&f.all, "all", false, "include cron sessions")
 }
 
@@ -95,7 +114,7 @@ func listCmd(a *app) *cobra.Command {
 		},
 	}
 	ff.register(cmd, 50)
-	cmd.Flags().BoolVar(&asJSON, "json", false, "print JSON")
+	cmd.Flags().BoolVar(&asJSON, "json", false, usageJSON)
 	return cmd
 }
 
@@ -136,7 +155,7 @@ func searchCmd(a *app) *cobra.Command {
 		},
 	}
 	ff.register(cmd, 20)
-	cmd.Flags().BoolVar(&asJSON, "json", false, "print JSON")
+	cmd.Flags().BoolVar(&asJSON, "json", false, usageJSON)
 	return cmd
 }
 
@@ -205,7 +224,7 @@ func showCmd(a *app) *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().BoolVar(&asJSON, "json", false, "print the normalized model as JSON")
+	cmd.Flags().BoolVar(&asJSON, "json", false, usageJSON)
 	cmd.Flags().BoolVar(&full, "full", false, "do not shorten tool output")
 	return cmd
 }

@@ -115,5 +115,6 @@ func newRoot(a *app) *cobra.Command {
 		hostCmd(a), tagCmd(a), toolsCmd(a), serviceCmd(a))
 	root.SetFlagErrorFunc(flagError)
 	wrapArgs(root)
+	decorateHelp(root)
 	return root
 }

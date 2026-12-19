@@ -1,0 +1,25 @@
+# histori man writes a roff page for the whole tree to stdout.
+exec histori man
+stdout '^\.TH HISTORI 1'
+stdout 'histori\\-search|histori search|SEARCH'
+! stderr .
+
+# --version prints the same line as `histori version`.
+exec histori version
+cp stdout version.txt
+exec histori --version
+cmp stdout version.txt
+stdout '^histori '
+
+# The completion command exists on the plain path too.
+exec histori completion bash
+stdout '__histori_debug'
+exec histori completion zsh
+stdout '#compdef histori'
+exec histori completion fish
+stdout 'complete -c histori'
+exec histori completion powershell
+stdout 'Register-ArgumentCompleter'
+exec histori --help
+stdout '^  completion '
+stdout '^  man '

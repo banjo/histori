@@ -12,6 +12,7 @@ import (
 	"github.com/banjo/histori/internal/index"
 	"github.com/banjo/histori/internal/model"
 	"github.com/banjo/histori/internal/policy"
+	"github.com/banjo/histori/internal/transcript"
 )
 
 // TestShowPolicyStubs: with the built-in Hermes policy, show prints a
@@ -36,7 +37,7 @@ func TestShowPolicyStubs(t *testing.T) {
 	}
 	pol.Apply(msgs, nil)
 	var out bytes.Buffer
-	renderTranscript(&out, Transcript{Session: index.SessionInfo{Session: model.Session{UID: "u", Title: "t"}}, Messages: msgs}, false)
+	transcript.Render(&out, transcript.Transcript{Session: index.SessionInfo{Session: model.Session{UID: "u", Title: "t"}}, Messages: msgs}, false)
 	got := out.String()
 	for _, re := range []string{
 		`⚙ skill_view \[completed\] \{"name":"atuin"\}\n +↳ \[output dropped by policy: 19\.1 KB sha256:[0-9a-f]{64}\]\n`,

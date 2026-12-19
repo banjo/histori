@@ -3,11 +3,9 @@ package main
 import (
 	"bufio"
 	"context"
-	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
-	"math/big"
 	"strings"
 	"time"
 
@@ -85,85 +83,11 @@ On every other machine, run "` + brand.Name + ` device add" on one that is set u
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			ctx := cmd.Context()
-			c, u, err := a.client("")
+			res, err := a.setupFlow(ctx, setupMode{Code: code, Recovery: recovery}, plainSetup{a: a, out: cmd.OutOrStdout()})
 			if err != nil {
 				return err
 			}
-			if _, err := syncclient.LoadKey(u); err == nil {
-				return fmt.Errorf("this machine is already set up for %s", u)
-			}
-			keys, err := c.Keys(ctx)
-			if err != nil {
-				return err
-			}
-			var amk crypto.AMK
-			var version int
-			switch {
-			case code != "":
-				if keys.Current == 0 {
-					return fmt.Errorf("the account has no key yet: run `%s setup` without --code first", brand.Name)
-				}
-				p, err := crypto.ParsePairing(code)
-				if err != nil {
-					return err
-				}
-				claim, err := c.ClaimPairing(ctx, p.ID())
-				if err != nil {
-					return err
-				}
-				if amk, version, err = p.Unwrap(claim.Nonce, claim.Wrapped); err != nil {
-					return errors.New("the pairing code does not open the offered key; check the code")
-				}
-				if err := verifyKey(keys, amk, version); err != nil {
-					return err
-				}
-			case recovery:
-				if keys.Current == 0 {
-					return fmt.Errorf("the account has no key yet: run `%s setup` without --recovery first", brand.Name)
-				}
-				words, err := a.readLine("Recovery key (24 words): ")
-				if err != nil {
-					return err
-				}
-				if amk, err = crypto.ParseMnemonic(words); err != nil {
-					return err
-				}
-				version = keys.Current
-				if err := verifyKey(keys, amk, version); err != nil {
-					return err
-				}
-			default:
-				if keys.Current != 0 {
-					return fmt.Errorf("the account key is already set up on another machine: run `%s device add` there and `%s setup --code <code>` here, or `%s setup --recovery`",
-						brand.Name, brand.Name, brand.Name)
-				}
-				if amk, err = crypto.NewAMK(); err != nil {
-					return err
-				}
-				version = 1
-				if err := a.confirmMnemonic(cmd.OutOrStdout(), amk); err != nil {
-					return err
-				}
-				nonce, check, err := crypto.KeyCheck(crypto.Subkeys(amk, version))
-				if err != nil {
-					return err
-				}
-				err = c.PutKey(ctx, protocol.KeyCheck{Version: version, Nonce: nonce, Check: check})
-				if syncclient.IsCode(err, protocol.CodeExists) {
-					return fmt.Errorf("another machine set up the account key meanwhile: use `%s setup --code` or `--recovery`", brand.Name)
-				}
-				if err != nil {
-					return err
-				}
-			}
-			if _, _, err := syncclient.SaveKey(u, syncclient.AccountKey{Version: version, Key: amk[:]}); err != nil {
-				return err
-			}
-			n, err := a.rekey(ctx)
-			if err != nil {
-				return err
-			}
-			fmt.Fprintf(cmd.OutOrStdout(), "end-to-end encryption is set up (key version %d); %d local sessions queued for sync\n", version, n)
+			fmt.Fprintf(cmd.OutOrStdout(), "end-to-end encryption is set up (key version %d); %d local sessions queued for sync\n", res.Version, res.Queued)
 			a.offerService(ctx, cmd.OutOrStdout())
 			return nil
 		},
@@ -186,32 +110,6 @@ func verifyKey(keys protocol.KeysResponse, amk crypto.AMK, version int) error {
 		}
 	}
 	return fmt.Errorf("the server has no key check for version %d", version)
-}
-
-// confirmMnemonic shows the recovery key and asks for two of its words.
-func (a *app) confirmMnemonic(out io.Writer, amk crypto.AMK) error {
-	words := strings.Fields(crypto.Mnemonic(amk))
-	fmt.Fprintln(out, "Your recovery key (write it down and keep it safe; it is shown once):")
-	fmt.Fprintln(out)
-	for i := 0; i < len(words); i += 6 {
-		for j := i; j < i+6; j++ {
-			fmt.Fprintf(out, "%2d. %-10s", j+1, words[j])
-		}
-		fmt.Fprintln(out)
-	}
-	fmt.Fprintln(out)
-	first, _ := rand.Int(rand.Reader, big.NewInt(12))
-	second, _ := rand.Int(rand.Reader, big.NewInt(12))
-	for _, i := range []int{int(first.Int64()), 12 + int(second.Int64())} {
-		w, err := a.readLine(fmt.Sprintf("To confirm, type word #%d: ", i+1))
-		if err != nil {
-			return err
-		}
-		if !strings.EqualFold(w, words[i]) {
-			return fmt.Errorf("word #%d does not match; nothing was saved, run `%s setup` again", i+1, brand.Name)
-		}
-	}
-	return nil
 }
 
 // rekey switches the index to the account's record ID key and re-queues

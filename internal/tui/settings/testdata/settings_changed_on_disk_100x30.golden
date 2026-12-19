@@ -1,0 +1,30 @@
+histori settings
+────────────────────────────────────────────────────────────────────────────────────────────────────
+General
+    host_name                                box                               file
+    data_dir                                 /data                             default, read-only
+    clip_bytes                                                                 default
+    redact_patterns                                                            default
+Host
+    host.tags                                ["work"]                          file
+Sync
+    server.url                                                                 default
+Hermes
+    adapters.hermes.enabled                                                    default
+    adapters.hermes.home                                                       default
+    adapters.hermes.sources                  ["discord", "telegram"]           default
+> * adapters.hermes.include_cron             true                              unsaved
+    adapters.hermes.profiles                                                   default
+    adapters.hermes.reasoning                marker                            default
+opencode
+    adapters.opencode.enabled                                                  default
+    adapters.opencode.db                                                       default
+    adapters.opencode.reasoning                                                default
+Tool policies
+    edit hermes tool policies
+    edit opencode tool policies
+    tools.default.input                                                        default
+
+config changed on disk; reload (R) and save again
+────────────────────────────────────────────────────────────────────────────────────────────────────
+enter edit   u unset   d undo   s save   R reload   esc back

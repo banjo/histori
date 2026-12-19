@@ -1,0 +1,24 @@
+histori
+────────────────────────────────────────────────────────────────────────────────
+> Get started         set up histori on this machine (histori init)
+  Search & browse     full-text search with a preview
+  Recent sessions     the latest sessions
+  Status              service, sync, outbox and index
+  Sync now            ingest, then push and pull
+  Settings            change config.toml, validated
+  Tags                tags and how many sessions carry them
+  Devices             the machines on your account
+  Background service  keep the index synced without a terminal
+  Tools & storage     tool policies and stored sizes
+  Help                histori --help
+  All commands        every command, with a form for its arguments
+  Quit
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────
+j/k move   enter open   ? keys   q quit

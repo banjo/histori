@@ -1,0 +1,30 @@
+histori settings
+────────────────────────────────────────────────────────────────────────────────────────────────────
+opencode tool mcp__github
+rule: default; saving writes [adapters.opencode.tools.mcp__github]
+
+    input          full
+  * output         clip:4096
+> * index_input    false
+    index_output   false
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+enter edit   d undo   esc back

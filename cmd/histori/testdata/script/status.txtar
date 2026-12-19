@@ -1,0 +1,49 @@
+# status --short in a fresh HOME: one line, exit 0, nothing created.
+exec histori status --short
+stdout '^histori: '
+stdout 'local only'
+! stdout '·'
+! stderr .
+! exists home/.local/share/histori
+
+# The full block without an index, offline.
+exec histori status --offline
+stdout '^sync: +not configured \(local only\)'
+stdout '^index: +none yet$'
+stdout '^devices: +- \(offline\)$'
+! exists home/.local/share/histori/index.db
+
+# After an ingest: --json has the outbox, last sync and index fields.
+mkhermes hermes
+exec histori ingest --only hermes
+exec histori status --json
+stdout '"outbox": \d+'
+stdout '"last_sync": \{'
+stdout '"never": true'
+stdout '"sessions": 11'
+stdout '"state": "local"'
+exec histori status
+stdout '^index: +11 sessions, '
+stdout '^last sync: never$'
+exec histori status --short
+stdout '^histori: (not installed|running|stopped)?,? ?local only$'
+
+# --watch needs a terminal; it is never on in scripts.
+! exec histori status --watch
+stderr '--watch needs a terminal'
+! exec histori status --watch --json
+stderr 'none of the others can be'
+
+# A config that does not load is the only failure.
+cp bad.toml home/.config/histori/config.toml
+! exec histori status --short
+stderr 'unknown key'
+
+-- home/.config/histori/config.toml --
+host_name = "testbox"
+[adapters.hermes]
+home = "$WORK/hermes"
+[adapters.opencode]
+enabled = false
+-- bad.toml --
+nope = 1

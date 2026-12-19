@@ -1,0 +1,27 @@
+# histori config, hand-written.
+host_name = "mini"   # shown on other machines
+clip_bytes = 1000
+redact_patterns = ["sk-[a-z]+"]
+
+[server]
+# the sync server
+
+[host]
+tags = ["work"]
+
+[adapters.hermes]
+reasoning = "drop"
+enabled = true
+sources = ["discord", "telegram"] # gateway + terminal
+include_cron = true
+
+# per-tool overrides
+[adapters.opencode.tools."mcp__*"]
+output = "clip:8192"
+
+[adapters.opencode.tools.bash]
+index_output = true
+input = "full"
+
+[adapters.opencode.tools.mcp__github]
+output = "drop"

@@ -1,0 +1,35 @@
+# init --yes never prompts: config, first ingest, summary, exit 0.
+exec histori init --yes --host-name h --adapters opencode --tag t --no-service
+! stderr .
+stdout '^config:  wrote '
+stdout '^ingest:  0 sessions changed'
+stdout '^service: not installed'
+grep '^host_name = "h"$' home/.config/histori/config.toml
+grep '^tags = \["t"\]$' home/.config/histori/config.toml
+grep '^enabled = true$' home/.config/histori/config.toml
+
+# A second run keeps the config and only changes what flags say.
+exec histori init --yes --tag u --no-ingest --json
+stdout '"config_written": true'
+stdout '"ingest": "skipped"'
+grep '^tags = \["u"\]$' home/.config/histori/config.toml
+grep '^host_name = "h"$' home/.config/histori/config.toml
+
+# Sync is never set up unattended: the next commands are printed.
+exec histori init --yes --no-ingest --server https://sync.example.com
+stdout 'histori login https://sync.example.com'
+stdout 'histori setup --code'
+! stdout 'recovery key:'
+
+# Without --yes and without a terminal: exit 2 and the hint.
+! exec histori init
+stderr 'init --yes'
+! stdout .
+
+# Bad flags: exit 2 (testscript checks the failure, the Go test the code).
+! exec histori init --yes --adapters bogus
+stderr 'unknown agent "bogus"'
+! exec histori init --yes --bogus
+stderr 'init --help'
+
+-- home/.keep --

@@ -1,0 +1,10 @@
+# settings is full-screen only; scripts get exit 2 and the config set hint.
+! exec histori settings
+! stdout .
+stderr 'settings needs a terminal'
+stderr 'config set'
+! exec histori settings --plain
+stderr 'settings needs a terminal'
+
+-- home/.config/histori/config.toml --
+host_name = "testbox"

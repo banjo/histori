@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -111,52 +110,12 @@ config directory without one, or with ` + brand.Env("KEYRING") + `=file).
 Then run "` + brand.Name + ` setup" (first machine) or "` + brand.Name + ` setup --code" (others).`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			u, err := a.serverURL(firstArg(args))
+			res, err := a.loginFlow(cmd.Context(), firstArg(args), device, noBrowser, plainLogin{cmd.ErrOrStderr()})
 			if err != nil {
 				return err
 			}
-			if device == "" {
-				h, err := a.hostInfo()
-				if err != nil {
-					return err
-				}
-				device = h.Name
-			}
-			ctx := cmd.Context()
-			c := &syncclient.Client{BaseURL: u, UserAgent: brand.Name + "/" + version}
-			da, err := c.StartDeviceAuth(ctx, device)
-			if err != nil {
-				return err
-			}
-			link := da.VerificationURIComplete
-			if link == "" {
-				link = da.VerificationURI
-			}
-			fmt.Fprintf(cmd.ErrOrStderr(), "To sign in %s to %s, open\n\n  %s\n\nand check that it shows the code %s. Waiting for approval (Ctrl-C to cancel)...\n",
-				device, u, link, da.UserCode)
-			if !noBrowser {
-				openBrowser(link)
-			}
-			res, err := c.PollDeviceToken(ctx, da, a.sleep)
-			if err != nil {
-				if errors.Is(err, context.Canceled) {
-					return errors.New("sign-in canceled")
-				}
-				return err
-			}
-			store, why, err := syncclient.SaveToken(u, res.Token)
-			if err != nil {
-				return err
-			}
-			if store == syncclient.StoreFile && why != syncclient.EnvKeyring+"=file" {
-				p, _ := syncclient.CredentialsPath()
-				fmt.Fprintf(cmd.ErrOrStderr(), "%s: no OS keyring (%s); the token is stored in %s (mode 0600)\n", brand.Name, why, p)
-			}
-			if err := a.saveAccount(accountState{Server: u, Email: res.Email, Device: res.Device}); err != nil {
-				return err
-			}
-			fmt.Fprintf(cmd.OutOrStdout(), "signed in to %s as %s (device %s)\n", u, res.Email, res.Device)
-			if _, err := syncclient.LoadKey(u); err != nil {
+			fmt.Fprintf(cmd.OutOrStdout(), "signed in to %s as %s (device %s)\n", res.Server, res.Email, res.Device)
+			if res.NeedsSetup {
 				fmt.Fprintf(cmd.OutOrStdout(), "next: %s setup (first machine) or %s setup --code <code> (from `%s device add` on another machine)\n",
 					brand.Name, brand.Name, brand.Name)
 			}

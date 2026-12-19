@@ -180,11 +180,35 @@ For opencode, in `opencode.json`:
 200 KB per call). `threads_list` and `threads_search` filter by `tags`
 (all of), `any_tags` and `not_tags`, and return each session's `tags`.
 
+## Interactive use
+
+Run `histori` with no arguments on a terminal for the home menu. "Get
+started" (always first) runs `histori init`, a short wizard: machine name,
+which harnesses and Hermes sources to read, host tags, the first index,
+sign-in and the background service. Nothing starts on its own; the menu
+only runs what you pick, and every item shows the command it runs.
+
+```sh
+histori                      # home menu: status, browse, tags, devices, settings, all commands
+histori init                 # the setup wizard (init --yes for scripts; see docs/cli.md)
+histori browse               # search as you type, preview, tag, copy the UID
+histori browse --print       # pick a session and print its UID: histori show "$(histori browse --print)"
+histori settings             # edit the config with a diff before saving
+histori status --watch       # live status dashboard
+```
+
+Without a terminal, with `--plain` or `HISTORI_PLAIN=1`, histori prints
+plain text and never draws menus; scripts, pipes, `--json` and MCP behave
+as they always did. Keys, modes and notes for agents:
+[docs/cli.md](docs/cli.md).
+
 ## Configuration
 
 `~/.config/histori/config.toml` (or `$HISTORI_CONFIG`, or `--config`).
 Every key is optional; `histori config show` prints the effective
-configuration as valid TOML.
+configuration as valid TOML. `histori config set <key> <value>` changes
+one key and keeps your comments; `histori settings` does the same on a
+terminal, with a diff before it writes.
 
 ```toml
 data_dir = "~/.local/share/histori"   # $HISTORI_DATA overrides
@@ -251,7 +275,16 @@ to the model: [docs/hermes-mapping.md](docs/hermes-mapping.md).
 
 Environment: `HISTORI_CONFIG`, `HISTORI_CONFIG_DIR`, `HISTORI_DATA`,
 `HISTORI_SERVER_URL`, `HISTORI_KEYRING=file` (skip the OS keyring),
-`HISTORI_TOKEN` (device token override), `HERMES_HOME`, `OPENCODE_DB`.
+`HISTORI_TOKEN` (device token override), `HISTORI_PLAIN=1` (plain
+output), `NO_COLOR`, `HERMES_HOME`, `OPENCODE_DB`.
+
+**Shell completion** covers commands, flags, session UIDs, tags and hosts:
+
+```sh
+histori completion bash > ~/.local/share/bash-completion/completions/histori
+histori completion zsh > "${fpath[1]}/_histori"
+histori completion fish > ~/.config/fish/completions/histori.fish
+```
 
 ## Sync between machines
 

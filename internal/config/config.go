@@ -91,14 +91,20 @@ func DefaultPath() string {
 
 // Load reads the config file at path. A missing file gives defaults.
 func Load(path string) (*Config, error) {
-	c := &Config{ClipBytes: DefaultClipBytes}
 	b, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return c, nil
+		return &Config{ClipBytes: DefaultClipBytes}, nil
 	}
 	if err != nil {
 		return nil, err
 	}
+	return Parse(b, path)
+}
+
+// Parse parses config file content; path names the file in errors and
+// becomes Config.Path.
+func Parse(b []byte, path string) (*Config, error) {
+	c := &Config{ClipBytes: DefaultClipBytes}
 	md, err := toml.Decode(string(b), c)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
@@ -314,3 +320,10 @@ func TOMLStrings(s []string) string {
 	}
 	return "[" + strings.Join(q, ", ") + "]"
 }
+
+// Defined reports whether the config file sets the key path.
+func (c *Config) Defined(path ...string) bool { return c.md.IsDefined(path...) }
+
+// ToolPatterns lists the [adapters.<name>.tools.<glob>] entries of the
+// file, in file order.
+func (c *Config) ToolPatterns(name string) []string { return c.toolOrder(name) }

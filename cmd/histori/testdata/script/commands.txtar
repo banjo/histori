@@ -1,0 +1,17 @@
+# commands lists the tree for scripts and agents.
+exec histori commands --json
+stdout '"name": "histori"'
+stdout '"path": "search"'
+stdout '"path": "config set"'
+stdout '"path": "init"'
+stdout '"needs_terminal": true'
+stdout '"path": "service status"'
+! stdout '"path": "help"'
+! stderr .
+
+exec histori commands
+stdout '^histori config set '
+stdout '--json \(bool\)'
+
+! exec histori commands extra
+stderr 'unknown command|accepts 0 arg'

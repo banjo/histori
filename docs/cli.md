@@ -1,0 +1,125 @@
+# The histori command line
+
+histori has two faces on one command tree. On a terminal it offers a
+home menu, a setup wizard and full-screen views. In scripts, pipes, MCP
+and with `--json`, it prints exactly what it always printed. Every screen
+shows the command it stands for. Anything you do in a view, you can also
+do with a plain command.
+
+## Modes
+
+| Situation | What you get |
+|---|---|
+| stdout is a terminal | colors, the home menu (`histori` with no arguments), full-screen views |
+| stdout is a pipe or file | plain text; `histori` with no arguments prints help |
+| `--plain` or `HISTORI_PLAIN=1` | plain text, no menus, no full-screen views; prompts are line by line |
+| `ACCESSIBLE=1` | line-by-line prompts (for screen readers) instead of full-screen forms |
+| `--no-color` or `NO_COLOR` | styled layout without colors |
+| `TERM=dumb` | plain text |
+
+`--json` output never has colors or extra lines. Errors go to stderr.
+
+Full-screen commands never fall back to a half-drawn UI. Without a
+terminal, `browse` and `settings` exit 2 with a hint, and `status --watch`
+is a usage error (exit 1).
+
+## Keys
+
+Arrow keys work everywhere that `j`/`k` do. `?` lists the keys of the
+current screen. `ctrl+c` always quits.
+
+**Home menu**: `j`/`k` move, `g`/`G` first/last, `enter` open,
+`esc` back, `q` quit. "All commands" lists every command. Picking one
+opens a form built from its flags, and the form shows the command line
+before it runs.
+
+**browse**: typing searches (debounced). `tab` switches between the
+query and the list.
+
+- In the list: `j`/`k` move, `enter` opens the transcript (with
+  `--print`: chooses the session), `p` toggles the preview, `y` copies
+  the UID, `t` edits the session's tags, `/` goes back to the query.
+- Filters: `ctrl+t` tag, `ctrl+h` harness, `ctrl+p` platform, `ctrl+o`
+  host, `ctrl+a` include or hide cron runs.
+- Transcript pager: `j`/`k` scroll, `space`/`b` page, `g`/`G` top/end,
+  `y` copy the UID, `t` tags, `esc` back.
+
+**settings**: `enter` edits a key, `u` resets it to the default, `d`
+shows the diff, `s` saves (after a diff and a confirmation), `R` shows
+the follow-up actions, `esc`/`q` leave (unsaved changes are asked
+about). After a save, settings offers what the change needs: applying
+host tags to existing sessions, rebuilding the index for a tool policy,
+or restarting the service. You choose each one.
+
+**status --watch**: `s` sync now, `r` restart the service (when it is
+installed), `u` refresh, `esc` back, `q` quit.
+
+**Recovery words** (`init`, first machine): shown once in a full-screen
+view that leaves no scrollback. They are never copied to the clipboard.
+`enter` continues, and then you type two of the words back to show you
+wrote them down.
+
+## Environment
+
+| Variable | Effect |
+|---|---|
+| `HISTORI_PLAIN=1` | same as `--plain` |
+| `NO_COLOR` | same as `--no-color` |
+| `ACCESSIBLE=1` | line-by-line prompts |
+| `HISTORI_CONFIG`, `HISTORI_CONFIG_DIR` | config file or its directory |
+| `HISTORI_DATA` | data directory (index, keys) |
+| `HISTORI_SERVER_URL` | sync server |
+| `HISTORI_KEYRING=file` | keep secrets in a file instead of the OS keyring |
+| `HISTORI_TOKEN` | device token override |
+| `HERMES_HOME`, `OPENCODE_DB` | where the harness data lives |
+
+## Using histori from an agent
+
+An agent, CI job or script should:
+
+- **Run in plain mode.** Set `HISTORI_PLAIN=1` (or pass `--plain`). The
+  output is not a terminal anyway, but plain mode makes sure that no
+  prompt or menu ever waits for a key.
+- **Read `--json`.** `list`, `search`, `show`, `stats`, `tools`,
+  `status`, `config list`, `init --yes` and `commands` take `--json`.
+  The shapes are stable. New fields may appear, and existing ones keep
+  their names.
+- **Discover the tree with `histori commands --json`.** It gives every
+  command with its flags (name, type, default, usage), its exit codes,
+  and whether it needs a terminal or a person. It is generated from the
+  same definitions as `--help`.
+- **Set up with `init --yes`.** It never prompts:
+
+  ```sh
+  histori init --yes --host-name ci-box --adapters hermes,opencode \
+    --hermes-sources discord,cli --tag work --no-service --json
+  ```
+
+  The first run writes the config and runs the first ingest (skip that
+  with `--no-ingest`). Later runs keep the config and change only what
+  the flags say. With `--server`, it saves the URL and prints the next
+  commands; it never signs in.
+- **Change one setting with `config set <key> <value>`.** It validates
+  the value and keeps comments. `config list --json` shows every key
+  with its value and where that value came from.
+
+Exit codes:
+
+| Code | Meaning |
+|---|---|
+| 0 | success |
+| 1 | error (message on stderr); `browse --print` with nothing chosen |
+| 2 | `init`: bad flags, or no terminal without `--yes`; `browse`, `settings`: no terminal; `service install`: unsupported OS |
+| 3 | `service status`: installed but not running |
+| 4 | `service status`: not installed |
+
+**What needs a person.** These steps are deliberately not automatable:
+
+- `login`: approving the sign-in with a passkey in a browser.
+- `setup` on the first machine: writing down the 24-word recovery key.
+- `setup --recovery`: typing the recovery key.
+
+`setup --code` with a pairing code from `histori device add` (run on a
+machine that is already set up) works without the recovery key, but it
+still needs the account sign-in from `login`. The recovery words never
+appear in logs, errors, config or files.

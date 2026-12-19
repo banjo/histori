@@ -10,13 +10,12 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
-	"time"
 
 	"github.com/spf13/cobra"
 
 	"github.com/banjo/histori/internal/brand"
-	"github.com/banjo/histori/internal/index"
 	"github.com/banjo/histori/internal/service"
+	"github.com/banjo/histori/internal/status"
 	"github.com/banjo/histori/internal/syncclient"
 )
 
@@ -275,39 +274,16 @@ func serviceStatusCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			ctx := cmd.Context()
-			st, err := m.Status(ctx)
-			if err != nil {
-				return err
+			deps := a.statusDeps()
+			deps.Service, deps.ServiceErr = m, nil
+			r := status.Collect(cmd.Context(), deps, status.Options{Offline: true})
+			if r.Service.Error != "" {
+				return errors.New(r.Service.Error)
 			}
 			out := cmd.OutOrStdout()
-			code := statusRunning
-			switch {
-			case !st.Installed:
-				fmt.Fprintf(out, "service:   not installed (run `%s service install`)\n", brand.Name)
-				code = statusNotInstalled
-			case st.Running:
-				fmt.Fprintf(out, "service:   installed, running (%s %s)\n", m.Kind(), st.Path)
-			default:
-				fmt.Fprintf(out, "service:   installed, stopped: %s (%s %s)\n", st.Detail, m.Kind(), st.Path)
-				code = statusStopped
-			}
-			if st.Installed {
-				fmt.Fprintf(out, "binary:    %s\n", st.Binary)
-				switch {
-				case st.Binary == "":
-					fmt.Fprintf(out, "           warning: cannot read the binary from %s; run `%s service install` again\n", st.Path, brand.Name)
-				case !st.BinaryExists:
-					fmt.Fprintf(out, "           warning: this file no longer exists (moved or upgraded?); run `%s service install` again\n", brand.Name)
-				case st.Binary != m.Binary:
-					fmt.Fprintf(out, "           note: you are running %s; `%s service install` points the service at it\n", m.Binary, brand.Name)
-				}
-				if m.GOOS == "darwin" {
-					fmt.Fprintf(out, "log:       %s\n", m.LogPath())
-				}
-			}
-			a.printSyncStatus(ctx, out)
-			if code != 0 {
+			status.RenderService(out, r.Service)
+			status.RenderSync(out, r)
+			if code := r.Service.ExitCode(); code != 0 {
 				return &exitError{code: code}
 			}
 			return nil
@@ -315,50 +291,56 @@ func serviceStatusCmd(a *app) *cobra.Command {
 	}
 }
 
-// printSyncStatus adds the last sync, the outbox and whether sync is set
-// up; it only reads, and skips what it cannot read.
-func (a *app) printSyncStatus(ctx context.Context, out io.Writer) {
-	_, u, keyOK, keyErr := a.accountKeys()
-	switch {
-	case keyErr != nil:
-		fmt.Fprintf(out, "sync:      unknown (%v)\n", keyErr)
-	case keyOK:
-		fmt.Fprintf(out, "sync:      configured (%s, key set up)\n", u)
-	case u != "":
-		if _, err := syncclient.LoadToken(u); err != nil {
-			fmt.Fprintf(out, "sync:      not configured: run `%s login %s` and `%s setup`\n", brand.Name, u, brand.Name)
-		} else {
-			fmt.Fprintf(out, "sync:      signed in to %s but no account key: run `%s setup`\n", u, brand.Name)
-		}
-	default:
-		fmt.Fprintf(out, "sync:      not configured (local only): run `%s login <server>` and `%s setup`\n", brand.Name, brand.Name)
+// statusDeps wires the status collector to this invocation: the service
+// manager (when the OS has one), the index file, the keyring, the
+// account file and the device list.
+func (a *app) statusDeps() status.Deps {
+	d := status.Deps{
+		Keys: func() (string, bool, error) {
+			_, u, ok, err := a.accountKeys()
+			return u, ok, err
+		},
+		SignedIn: func(u string) bool {
+			_, err := syncclient.LoadToken(u)
+			return err == nil
+		},
+		Account: func() (string, bool) {
+			s, ok, err := a.loadAccount()
+			return s.Server, ok && err == nil
+		},
+		Devices: a.statusDevices,
 	}
-	dir, err := a.dataDir()
+	if dir, err := a.dataDir(); err == nil {
+		d.IndexPath = filepath.Join(dir, "index.db")
+	}
+	m, err := a.serviceManager()
 	if err != nil {
-		return
-	}
-	path := filepath.Join(dir, "index.db")
-	if _, err := os.Stat(path); err != nil {
-		fmt.Fprintln(out, "index:     none yet")
-		return
-	}
-	idx, err := index.Open(ctx, path)
-	if err != nil {
-		fmt.Fprintf(out, "index:     unreadable (%v)\n", err)
-		return
-	}
-	defer idx.Close()
-	if last, err := idx.GetStateInt(ctx, syncclient.StateLastSync); err == nil {
-		if last == 0 {
-			fmt.Fprintln(out, "last sync: never")
-		} else {
-			t := time.Unix(last, 0)
-			fmt.Fprintf(out, "last sync: %s (%s ago)\n", t.Local().Format(time.DateTime), time.Since(t).Round(time.Second))
+		var ee *exitError
+		if errors.As(err, &ee) {
+			err = errors.New(ee.msg)
 		}
+		d.ServiceErr = err
+	} else {
+		d.Service = m
 	}
-	if n, err := idx.OutboxCount(ctx); err == nil {
-		fmt.Fprintf(out, "outbox:    %d pending\n", n)
+	return d
+}
+
+// statusDevices lists the account's devices for status.
+func (a *app) statusDevices(ctx context.Context) ([]status.Device, error) {
+	c, _, err := a.client("")
+	if err != nil {
+		return nil, err
 	}
+	ds, err := c.Devices(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]status.Device, 0, len(ds))
+	for _, d := range ds {
+		out = append(out, status.Device{ID: d.ID, Name: d.Device, LastUsed: d.LastUsedAt, Current: d.Current})
+	}
+	return out, nil
 }
 
 // offerService ends a successful setup: on a terminal it offers to

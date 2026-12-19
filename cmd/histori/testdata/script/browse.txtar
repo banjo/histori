@@ -1,0 +1,24 @@
+# browse is full-screen only; scripts get exit 2, a hint and no stdout.
+! exec histori browse --print
+! stdout .
+stderr 'needs a terminal'
+stderr 'search --json'
+
+! exec histori browse atuin
+! stdout .
+stderr 'browse needs a terminal'
+
+# Flags are validated before the terminal check.
+! exec histori browse --tag 'bad tag!'
+! stdout .
+
+# It is listed with the search commands.
+exec histori --help
+stdout 'browse'
+
+-- home/.config/histori/config.toml --
+host_name = "testbox"
+[adapters.hermes]
+home = "$WORK/hermes"
+[adapters.opencode]
+enabled = false

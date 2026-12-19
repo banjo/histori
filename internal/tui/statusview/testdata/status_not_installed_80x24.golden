@@ -1,0 +1,24 @@
+histori status
+────────────────────────────────────────────────────────────────────────────────
+service:   not installed (run `histori service install`)
+sync:      configured (https://sync.example, key set up)
+last sync: never
+outbox:    2 pending
+index:     42 sessions, 3.0 MB (/data/index.db)
+devices:   laptop (this machine), desktop
+
+updated 15:04:05, every 1h0m0s
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────
+s sync now   u refresh   esc back   q quit

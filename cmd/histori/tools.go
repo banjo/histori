@@ -90,8 +90,8 @@ actually use.`,
 			return tw.Flush()
 		},
 	}
-	cmd.Flags().StringVar(&harness, "harness", "", "only this harness (opencode, hermes)")
-	cmd.Flags().BoolVar(&asJSON, "json", false, "print JSON")
+	cmd.Flags().StringVar(&harness, "harness", "", usageHarness)
+	cmd.Flags().BoolVar(&asJSON, "json", false, usageJSON)
 	return cmd
 }
 

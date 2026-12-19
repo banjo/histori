@@ -1,0 +1,30 @@
+histori settings
+────────────────────────────────────────────────────────────────────────────────────────────────────
+save 5 changes to /cfg/config.toml?
+--- /cfg/config.toml
++++ /cfg/config.toml
+@@ -1,5 +1,9 @@
+ # my config
+-host_name = "box"
+
+ [host]
+-tags = ["work"]
++tags = ["home", "work"]
++
++[adapters.hermes]
++sources = ["telegram"]
++include_cron = true
++reasoning = "drop"
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+y save   j/k scroll   esc back

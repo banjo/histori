@@ -207,12 +207,11 @@ as they always did. Keys, modes and notes for agents:
 [`skills/histori/`](skills/histori/SKILL.md) is an agent skill that teaches
 an agent (Claude Code, opencode, Codex, Hermes, …) to search and read your
 history with histori and to check, sync, set up and configure it. Copy or
-symlink the directory into your agent's skills directory, e.g.:
+symlink the directory into your agent's skills directory, e.g. for Claude Code:
 
 ```sh
 git clone https://github.com/banjo/histori ~/src/histori
 ln -s ~/src/histori/skills/histori ~/.claude/skills/histori    # Claude Code
-ln -s ~/src/histori/skills/histori ~/.agents/skills/histori    # agents reading ~/.agents/skills
 ```
 
 ## Configuration

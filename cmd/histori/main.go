@@ -112,7 +112,13 @@ func newRoot(a *app) *cobra.Command {
 	})
 	root.AddCommand(ingestCmd(a), watchCmd(a), listCmd(a), searchCmd(a), showCmd(a), mcpCmd(a), configCmd(a), serveCmd(a),
 		loginCmd(a), logoutCmd(a), devicesCmd(a), setupCmd(a), deviceCmd(a), syncCmd(a), forgetCmd(a), statsCmd(a),
-		hostCmd(a), tagCmd(a), toolsCmd(a), serviceCmd(a))
+		hostCmd(a), tagCmd(a), toolsCmd(a), serviceCmd(a), manCmd())
+	root.Version = versionLine()
+	root.SetVersionTemplate("{{.Version}}\n")
+	// Both the plain and the styled path get the same completion command
+	// (cobra would otherwise add it lazily on Execute).
+	root.SetCompletionCommandGroupID(groupSetup)
+	root.InitDefaultCompletionCmd()
 	root.SetFlagErrorFunc(flagError)
 	wrapArgs(root)
 	decorateHelp(root)

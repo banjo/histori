@@ -469,3 +469,59 @@ func TestInstallScriptMissingPlatform(t *testing.T) {
 		t.Errorf("exit %d:\n%s", code, out)
 	}
 }
+
+func TestReleaseNotes(t *testing.T) {
+	need(t, "sh", "git", "awk")
+	script, err := filepath.Abs("release-notes.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := t.TempDir()
+	gitEnv := append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1",
+		"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com")
+	git := func(args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir, cmd.Env = repo, gitEnv
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	git("init", "-q", "-b", "main")
+	commit := func(subject string) string {
+		git("commit", "-q", "--allow-empty", "-m", subject)
+		return git("rev-parse", "--short", "HEAD")
+	}
+	first := commit("feat: the beginning")
+	git("tag", "-a", "v0.1.0", "-m", "v0.1.0")
+	a := commit("feat(a): x")
+	y := commit("fix: y")
+	commit("test: z")
+	w := commit("docs: w")
+	commit("chore(deps): bump")
+	commit("ci: faster")
+	b := commit("refactor(b)!: drop the old flag")
+	git("tag", "-a", "v0.2.0", "-m", "v0.2.0")
+	commit("feat: after the tag")
+
+	notes := func(tag string) string {
+		t.Helper()
+		cmd := exec.Command("sh", script, tag)
+		cmd.Dir, cmd.Env = repo, gitEnv
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("release-notes.sh %s: %v\n%s", tag, err, out)
+		}
+		return string(out)
+	}
+	want := "### Features\n\n- **a:** x (" + a + ")\n\n### Fixes\n\n- y (" + y + ")\n\n" +
+		"### Other\n\n- w (" + w + ")\n- **breaking:** **b:** drop the old flag (" + b + ")\n\nChanges since v0.1.0.\n"
+	if got := notes("v0.2.0"); got != want {
+		t.Errorf("v0.2.0 notes:\n%s\nwant:\n%s", got, want)
+	}
+	if got, want := notes("v0.1.0"), "### Features\n\n- the beginning ("+first+")\n"; got != want {
+		t.Errorf("first tag notes:\n%q\nwant:\n%q", got, want)
+	}
+}

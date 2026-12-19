@@ -144,6 +144,8 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: write
+      id-token: write       # build provenance attestations (Sigstore)
+      attestations: write
     steps:
       # The checkout provides scripts/ and packaging/ for the tap bump, and
       # the full history (tags) for the release notes.
@@ -156,6 +158,27 @@ jobs:
           merge-multiple: true
       - name: verify
         run: cd dist && sha256sum -c checksums.txt && ls -l
+      - name: release notes
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          # Commits since the previous tag grouped by conventional-commit
+          # type; --generate-notes appends GitHub's notes below them.
+          scripts/release-notes.sh "$TAG" > "$RUNNER_TEMP/notes.md"
+          cat "$RUNNER_TEMP/notes.md"
+      - name: attest build provenance
+        # Free on public repositories only; a private repository skips it
+        # (with a warning) instead of failing the release.
+        if: ${{ !github.event.repository.private }}
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: |
+            dist/histori_*
+            dist/install.sh
+            dist/checksums.txt
+      - name: no attestation on a private repository
+        if: ${{ github.event.repository.private }}
+        run: echo "::warning::the repository is private, so the release has no provenance attestation"
       - name: gh release create
         env:
           GH_TOKEN: ${{ github.token }}
@@ -164,7 +187,7 @@ jobs:
           pre=""
           case "$TAG" in *-*) pre="--prerelease" ;; esac
           gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --title "histori $TAG" --generate-notes $pre
+            --title "histori $TAG" --notes-file "$RUNNER_TEMP/notes.md" --generate-notes $pre
       - name: Bump the Homebrew formula
         # Formula/histori.rb in banjo/homebrew-tap is not touched by the
         # release itself; forgetting it leaves `brew upgrade` on the old

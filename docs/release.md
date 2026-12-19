@@ -16,8 +16,7 @@ sync server is deployed separately (see the end of this page).
 
    A manual run builds everything with version `dev-<sha>` and stores the
    archives, `install.sh` and `checksums.txt` as workflow artifacts
-   (14 days). It never
-   creates a release.
+   (14 days). It never creates a release.
 3. Tag the commit and push the tag:
 
    ```sh
@@ -56,9 +55,18 @@ Tags are never moved or deleted once pushed. If a release is broken, fix
   `https://github.com/banjo/histori/releases/latest/download/install.sh`
   always serves the installer of the latest release, and it can be
   verified like the archives.
-- **release** (tag pushes only; the only job with `contents: write`):
-  checks the checksums and runs `gh release create <tag> --generate-notes`
-  with the archives and `checksums.txt`. For a stable tag (no hyphen) it
+- **release** (tag pushes only; the only job with `contents: write`,
+  plus `id-token`/`attestations: write` for the attestation): checks the
+  checksums, writes the release notes with
+  [`scripts/release-notes.sh`](../scripts/release-notes.sh) (the commits
+  since the previous tag grouped into Features, Fixes and Other by their
+  conventional-commit type; `test`, `ci`, `chore`, `style` and `build`
+  are left out), attests build provenance for the archives, `install.sh`
+  and `checksums.txt` (`actions/attest-build-provenance`; skipped with a
+  warning while the repository is private), and runs
+  `gh release create <tag> --notes-file … --generate-notes` with all of
+  them. Preview the notes before tagging:
+  `scripts/release-notes.sh HEAD`. For a stable tag (no hyphen) it
   then bumps the Homebrew formula: it clones `banjo/homebrew-tap` with the
   `HOMEBREW_TAP_TOKEN` secret and runs
   `scripts/bump-formula.sh <version> --dist dist --tap <clone>`, which
@@ -100,6 +108,13 @@ curl -fsSLO https://github.com/banjo/histori/releases/download/v0.2.0/histori_0.
 curl -fsSLO https://github.com/banjo/histori/releases/download/v0.2.0/checksums.txt
 grep ' histori_0.2.0_linux_amd64.tar.gz$' checksums.txt | sha256sum -c -
 tar -xzf histori_0.2.0_linux_amd64.tar.gz -C ~/.local/bin histori
+```
+
+Check where an archive came from (it was built by this repository's
+release workflow from the tagged commit):
+
+```sh
+gh attestation verify histori_0.2.0_linux_amd64.tar.gz -R banjo/histori
 ```
 
 There is no `histori upgrade` yet. After replacing the binary, run

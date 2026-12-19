@@ -99,7 +99,12 @@ verify…"); remove the flag with
 `xattr -d com.apple.quarantine ~/.local/bin/histori` (or System Settings →
 Privacy & Security → Open Anyway).
 
-How releases are made: [docs/release.md](docs/release.md).
+Verify a download: `checksums.txt` proves the archive is intact; that
+it was built by this repository's release workflow, from the tagged
+commit, is checked with
+`gh attestation verify histori_<version>_<os>_<arch>.tar.gz -R banjo/histori`
+(releases after v0.1.0). How releases are made:
+[docs/release.md](docs/release.md).
 
 ## Quickstart (local only)
 

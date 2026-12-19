@@ -79,6 +79,9 @@ verdict in its exit code: 0 running, 3 stopped, 4 not installed.
   its path in the config (`adapters.hermes.home`, `adapters.opencode.db`);
   set it before `histori service install`.
 - `histori devices` lists signed-in machines; `histori logout` revokes this one.
+- A machine's own sessions missing on the others: check `histori sync status`
+  on it. `push: off (pull-only)` keeps them local on purpose; `histori list
+  --local-only` lists them. Changing that is the user's decision.
 
 ## Setup and configuration
 

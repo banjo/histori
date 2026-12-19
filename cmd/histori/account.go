@@ -88,6 +88,7 @@ On every other machine, run "` + brand.Name + ` device add" on one that is set u
 				return err
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "end-to-end encryption is set up (key version %d); %d local sessions queued for sync\n", res.Version, res.Queued)
+			a.pushHint(cmd.OutOrStdout())
 			a.offerService(ctx, cmd.OutOrStdout())
 			return nil
 		},

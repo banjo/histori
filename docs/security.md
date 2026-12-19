@@ -42,6 +42,11 @@ says what is protected, how, and what is not.
   host name, titles or timestamps inside sessions.
 - **A malicious server withholding or rolling back data.** It can delete
   records or refuse service; it cannot make clients accept altered ones.
+- **A pull-only setting that is switched off.** `[sync] push = false` is
+  enforced by the client. Anyone who can edit the config file (or
+  malware on the machine) can turn it off, and copies uploaded before it
+  was set stay on the server until `forget`. See
+  [Pull-only machines](#pull-only-machines-and-push-rules).
 
 ## Keys
 
@@ -108,6 +113,56 @@ A test (`TestServerHasNoPlaintext`, in both `internal/syncclient` and
 `cmd/histori`) writes a canary into a session, syncs it across machines
 and greps every server file for the canary, the session title, the
 session ID, tag strings and the key: none may appear.
+
+## Pull-only machines and push rules
+
+`[sync] push = false` in the config (or `histori sync push off`) makes a
+machine pull-only: it indexes its own sessions and pulls everyone
+else's, but uploads nothing of its own.
+
+**What is withheld.** Everything about the machine's own sessions:
+messages, titles and other metadata, session UIDs and native IDs, the
+opaque group and record IDs their records would carry, tags and tag
+edits, and tombstones. A tombstone (`forget`) goes out only for a
+session that may already be on the server. `TestPullOnlyNeverUploads`
+(`cmd/histori`) records every HTTP request a pull-only machine makes
+while it ingests, syncs, watches, re-keys, edits tags, rebuilds and
+forgets. It asserts that the machine sends no `POST /v1/records` and
+that no request carries any of those values.
+
+**How.** The decision is taken in the local index, in the same
+transaction that writes a session. A withheld session never gets an
+outbox row. A second check runs right before records are built for a
+push: it deletes any row of a withheld session and re-checks the policy.
+So a missed code path cannot reach the server either. Withheld is
+sticky: allowing a session again does not upload it on its own.
+
+**What still goes out from a pull-only machine.** Tag edits and
+`forget` of sessions that came from other machines. These records carry
+only those sessions, under the pulling machine's `host_id`, and once one
+is pushed that host ID is visible to the server. The server always sees
+the device token, the device name and when the machine pulls.
+
+**What it does not protect.**
+
+- It is a client-side setting. A careless config edit, a compromised
+  machine or a build without this feature uploads normally.
+- Switching an existing machine to pull-only does not delete its earlier
+  uploads. The CLI says how many sessions stopped syncing (`[stopped]` in
+  `histori list`); `histori forget <uid>` removes a copy everywhere.
+- The background service reads the config at start. After a change, run
+  `histori service restart`; `histori status` and `histori service status`
+  print `push rules changed; restart the service` until then. Any CLI
+  command that opens the index applies a stricter policy to the stored
+  sessions right away, and the running service honours that. Until the
+  restart, only sessions the service has not seen yet follow its old policy.
+- The withheld state lives in `index.db`. A deleted index works it out
+  again from the config, but no longer knows what was uploaded before:
+  such sessions show as `local-only`, and `forget` sends no tombstone for
+  them.
+
+Switch back with `histori sync push on` (or `push = true`). New sessions
+upload again; sessions withheld until then stay local.
 
 ## Redaction
 

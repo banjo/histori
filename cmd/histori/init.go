@@ -520,6 +520,7 @@ func (a *app) initSync(ctx context.Context) error {
 		return err
 	}
 	fmt.Fprintf(a.out, "end-to-end encryption is set up (key version %d); %d local sessions queued for sync\n", res.Version, res.Queued)
+	a.pushHint(a.out)
 	return nil
 }
 

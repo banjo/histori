@@ -15,8 +15,12 @@ Gotchas:
   `histori login <new-url>`.
 - `data_dir` needs `--force` and moves nothing: stop the service and move
   the old directory's contents (index and keys) yourself.
-- `sync.push` is printed by `config show` but not enforced yet: every
-  session still syncs. A pull-only machine needs a release that implements it.
+- `sync.push = false` (`histori sync push off`) makes the machine pull-only:
+  it indexes and searches its own sessions and pulls the others', but
+  uploads none of its own. Copies uploaded before stay on the server and
+  other machines (`[stopped]` in `histori list`). Turning it back on
+  uploads only new sessions. Check with `histori sync status`; restart the
+  service after a change.
 
 ## Which sessions are read
 

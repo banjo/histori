@@ -102,6 +102,10 @@ An agent, CI job or script should:
 - **Change one setting with `config set <key> <value>`.** It validates
   the value and keeps comments. `config list --json` shows every key
   with its value and where that value came from.
+- **Keep a machine's own sessions local with `sync push off`.** This is
+  the same as `config set sync.push false`. The machine still pulls
+  everything. `sync status --json` reports the policy and how many
+  sessions it withholds.
 
 Exit codes:
 

@@ -234,6 +234,9 @@ url = "https://histori.example.com"  # $HISTORI_SERVER_URL overrides
 [host]
 tags = ["jobb"]                       # stamped on new sessions from this machine (histori host tag)
 
+[sync]
+push = true                           # false = pull-only: this machine's sessions stay local (histori sync push off)
+
 [tools.default]                       # tool policy fallback for every adapter
 input  = "clip:65536"                 # full | clip:N | drop | summary
 output = "clip:65536"
@@ -318,6 +321,43 @@ On a terminal, `setup` ends with "Keep this machine in sync in the
 background? [Y/n]" and installs the background service; otherwise it
 prints the command. `histori login` alone installs nothing.
 
+### Pull-only machines
+
+A machine can receive every session from your other machines and index
+its own, without uploading any of its own: say, a work laptop whose
+sessions must stay on it.
+
+```sh
+histori sync push off        # same as: histori config set sync.push false
+histori sync status          # push: off (pull-only), withheld: N local-only, M stopped
+histori service restart      # if the background service runs (it reads the config at start)
+```
+
+or in `config.toml`:
+
+```toml
+[sync]
+push = false
+```
+
+- Its own sessions are indexed and searchable here (CLI, `browse`, MCP) as
+  before. `histori list` marks them `[local-only]`; `histori list --local-only`
+  and `histori search --local-only` show only them.
+- Nothing about them is queued or sent: no content, titles, session IDs,
+  groups, tags or tag edits, no tombstones (`forget` of a local-only
+  session stays local).
+- It still pulls everything. Tag edits and `forget` of sessions that came
+  from other machines are pushed as usual; they carry nothing from this
+  machine.
+- Turning it on for a machine that already synced does not delete what it
+  uploaded before. Those sessions are marked `[stopped]`: their earlier
+  copies stay on the server and your other machines, and the next command
+  says so once. `histori forget <uid>` removes one everywhere (and here).
+- `histori sync push on` switches back: new sessions are uploaded again,
+  sessions withheld so far stay local.
+- It is a setting on the client, not enforced by the server. What that
+  means: [docs/security.md](docs/security.md#pull-only-machines-and-push-rules).
+
 ### Background service
 
 `histori watch` (ingest on changes, push, pull) is a long-running
@@ -325,7 +365,7 @@ process. `histori service` keeps it running for you:
 
 ```sh
 histori service install      # systemd user unit (Linux) or LaunchAgent (macOS); starts it
-histori service status       # running?, binary, last sync, pending outbox, sync set up?
+histori service status       # running?, binary, last sync, pending outbox, sync set up?, push policy
 histori service logs -f      # journalctl --user -u histori / ~/.local/share/histori/watch.log
 histori service stop|start|restart
 histori service uninstall    # removes the service; keeps index, config and credentials

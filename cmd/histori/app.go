@@ -240,3 +240,16 @@ func (a *app) knownHostID() (string, bool) {
 	h, err := a.hostInfo()
 	return h.ID, err == nil
 }
+
+// pushHint ends setup with what this machine uploads and how to change it.
+func (a *app) pushHint(w io.Writer) {
+	cfg, err := a.config()
+	if err != nil {
+		return
+	}
+	if cfg.Sync.Mode() == "all" {
+		fmt.Fprintf(w, "this machine uploads its own sessions; `%s sync push off` keeps them local (pull-only)\n", brand.Name)
+		return
+	}
+	fmt.Fprintf(w, "this machine keeps sessions local by [sync] in %s; `%s sync status` shows what it uploads\n", a.configPath(), brand.Name)
+}

@@ -32,10 +32,11 @@ are built from the schemas (`hermestest`, `opencodetest`).
 ## 3. Private infrastructure in the docs
 
 ```sh
-git grep -n -E 'xqix9kye|anton-server|coolify-server|registry\.host\.banjoanton|mini-pc'; echo "exit=$?"   # exit=1
+git grep -n -E 'xqix9ky[e]|anton-serve[r]|coolify-serve[r]|registry\.host\.banjoanto[n]|mini-p[c]'; echo "exit=$?"   # exit=1
 ```
 
-Server uuids, internal host names and registries stay out of the tree
+(The `[e]`-style brackets keep this line from matching itself.) Server
+uuids, internal host names and registries stay out of the tree
 (`docs/deploy.md` uses placeholders). Old commits still contain the
 earlier deploy notes; that was accepted (they are identifiers, not
 credentials) instead of rewriting history.

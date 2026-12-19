@@ -318,3 +318,48 @@ func oldSearch(t *testing.T, x *Index, q string) ([]Hit, error) {
 	}()
 	return x.Search(context.Background(), q, Filter{})
 }
+
+// TestMigratePushState: version 6 adds the push state; sessions of an
+// index that ever synced count as pushed, others do not.
+func TestMigratePushState(t *testing.T) {
+	ctx := context.Background()
+	for _, synced := range []bool{false, true} {
+		path := filepath.Join(t.TempDir(), "index.db")
+		x, err := openAt(ctx, path, 5)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := sess("ps1", "discord", "before push state")
+		if _, err := x.Apply(ctx, Change{Session: s, Replace: true, Messages: []model.Message{msg("m1", model.RoleUser, "hi", 0)}}, Origin{}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := x.db.Exec(`INSERT INTO forgotten (session_uid, at) VALUES ('gone', 1)`); err != nil {
+			t.Fatal(err)
+		}
+		if synced {
+			if _, err := x.db.Exec(`INSERT INTO sync_state (key, value) VALUES ('last_sync', '1797588200')`); err != nil {
+				t.Fatal(err)
+			}
+		}
+		x.Close()
+		x, err = Open(ctx, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var withheld, pushed, localOnly int
+		if err := x.db.QueryRow(`SELECT withheld, pushed FROM sessions WHERE uid = ?`, s.UID).Scan(&withheld, &pushed); err != nil {
+			t.Fatal(err)
+		}
+		if err := x.db.QueryRow(`SELECT local_only FROM forgotten WHERE session_uid = 'gone'`).Scan(&localOnly); err != nil {
+			t.Fatal(err)
+		}
+		want := 0
+		if synced {
+			want = 1
+		}
+		if withheld != 0 || pushed != want || localOnly != 0 {
+			t.Errorf("synced=%v: withheld %d pushed %d local_only %d", synced, withheld, pushed, localOnly)
+		}
+		x.Close()
+	}
+}

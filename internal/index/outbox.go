@@ -113,6 +113,9 @@ const maxRestale = 8
 // Outbox returns up to limit pending records after seq, in order, with
 // their payloads built from the current messages.
 //
+// Rows the push policy does not allow are deleted first (see guard), so
+// no enqueue path that missed the policy can reach the server.
+//
 // A row whose content hash no longer matches its session (the session
 // changed again before the push, or the row predates payload-free rows)
 // cannot be rebuilt as it was. All pending rows of such a session are
@@ -125,9 +128,17 @@ func (x *Index) Outbox(ctx context.Context, after int64, limit int) ([]OutboxRec
 	}
 	defer tx.Rollback()
 	var rows []queued
-	for try := 0; ; try++ {
+	for try := 0; ; {
 		if rows, err = readQueue(ctx, tx, after, limit); err != nil {
 			return nil, err
+		}
+		// The guard deletes what it drops, so re-reading makes progress.
+		dropped, err := x.guard(ctx, tx, rows)
+		if err != nil {
+			return nil, err
+		}
+		if dropped {
+			continue
 		}
 		stale, err := staleSessions(ctx, tx, rows)
 		if err != nil {
@@ -139,6 +150,7 @@ func (x *Index) Outbox(ctx context.Context, after int64, limit int) ([]OutboxRec
 		if try == maxRestale {
 			return nil, fmt.Errorf("index: outbox keeps changing (%d stale sessions)", len(stale))
 		}
+		try++
 		for _, uid := range stale {
 			if err := x.collapse(ctx, tx, uid); err != nil {
 				return nil, err
@@ -347,11 +359,13 @@ func (x *Index) OutboxIDs(ctx context.Context) ([]string, error) {
 }
 
 // ReemitOwn clears the outbox and re-enqueues one replace record set per
-// session of hostID plus a tombstone per forgotten session of that host.
+// session of hostID that the push policy allows (withheld ones stay
+// local) plus a tombstone per forgotten session that may be on the
+// server.
 // It is used after the record ID key changes (setup) so every record is
 // re-keyed.
 func (x *Index) ReemitOwn(ctx context.Context, hostID string) (int, error) {
-	uids, err := x.sessionUIDs(ctx, `SELECT uid FROM sessions WHERE host_id = ? ORDER BY id`, hostID)
+	uids, err := x.sessionUIDs(ctx, `SELECT uid FROM sessions WHERE host_id = ? AND withheld = ? ORDER BY id`, hostID, SyncOK)
 	if err != nil {
 		return 0, err
 	}
@@ -363,7 +377,21 @@ func (x *Index) ReemitOwn(ctx context.Context, hostID string) (int, error) {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM outbox`); err != nil {
 		return 0, err
 	}
+	queued := 0
 	for _, uid := range uids {
+		si, err := scanSession(tx.QueryRowContext(ctx, `SELECT `+sessionCols+` FROM sessions WHERE uid = ?`, uid))
+		if err != nil {
+			return 0, err
+		}
+		if ok, err := x.allows(ctx, tx, si.Session); err != nil {
+			return 0, err
+		} else if !ok {
+			if err := withhold(ctx, tx, uid); err != nil {
+				return 0, err
+			}
+			continue
+		}
+		queued++
 		msgs, err := queryMessages(ctx, tx, `WHERE session_uid = ? ORDER BY ord`, uid)
 		if err != nil {
 			return 0, err
@@ -376,16 +404,22 @@ func (x *Index) ReemitOwn(ctx context.Context, hostID string) (int, error) {
 			return 0, err
 		}
 	}
-	forgot, err := x.sessionUIDs(ctx, `SELECT session_uid FROM forgotten ORDER BY at`)
+	// Tombstones: forgotten sessions that may be on the server, and own
+	// sessions removed from it with `sync unpush`.
+	forgot, err := x.sessionUIDs(ctx, `SELECT session_uid FROM forgotten WHERE local_only = 0 ORDER BY at`)
 	if err != nil {
 		return 0, err
 	}
-	for _, uid := range forgot {
+	unpushed, err := x.sessionUIDs(ctx, `SELECT uid FROM sessions WHERE host_id = ? AND withheld = ? ORDER BY id`, hostID, Unpushed)
+	if err != nil {
+		return 0, err
+	}
+	for _, uid := range append(forgot, unpushed...) {
 		if err := x.enqueue(ctx, tx, record.Payload{Kind: record.KindForget, SessionUID: uid}); err != nil {
 			return 0, err
 		}
 	}
-	return len(uids), tx.Commit()
+	return queued, tx.Commit()
 }
 
 func (x *Index) sessionUIDs(ctx context.Context, q string, args ...any) ([]string, error) {

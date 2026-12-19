@@ -254,3 +254,127 @@ func TestPushedFlag(t *testing.T) {
 		t.Fatal("pulled session not pushed")
 	}
 }
+
+// TestPushOutboxGuard: rows queued for a withheld session behind the
+// enqueue check (inserted directly) are never returned, and are deleted;
+// the guard also withholds a session the policy rejects only now.
+func TestPushOutboxGuard(t *testing.T) {
+	ctx := context.Background()
+	x := open(t)
+	x.SetIDKey([]byte("k"))
+	x.SetPushPolicy(denyOwn)
+	w := sess("g1", "discord", "withheld")
+	mustApply(t, x, Change{Session: w, Replace: true, Messages: []model.Message{msg("m1", model.RoleUser, "a", 0)}}, Origin{Emit: true})
+	h := contentHash(t, x, w.UID)
+	for i, kind := range []record.Kind{record.KindReplace, record.KindMeta, record.KindForget} {
+		if _, err := x.db.Exec(`INSERT INTO outbox (id, kind, session_uid, content_hash, part, parts, created_at)
+			VALUES (?, ?, ?, ?, 1, 1, 0)`, "sneak"+string(rune('a'+i)), string(kind), w.UID, h); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A session written before the policy existed, with its rows queued.
+	x.SetPushPolicy(nil)
+	late := sess("g2", "discord", "queued before the policy")
+	mustApply(t, x, Change{Session: late, Replace: true, Messages: []model.Message{msg("m1", model.RoleUser, "b", 0)}}, Origin{Emit: true})
+	x.SetPushPolicy(denyOwn)
+	// An allowed (pulled) session's tag edit still goes out.
+	r := remoteSess("r1", "mac")
+	mustApply(t, x, Change{Session: r, Replace: true, Messages: []model.Message{msg("m1", model.RoleUser, "c", 0)}}, Origin{Remote: true})
+	if _, err := x.EditTags(ctx, []string{r.UID}, []string{"x"}, nil, true); err != nil {
+		t.Fatal(err)
+	}
+	recs, err := x.Outbox(ctx, 0, 2)
+	if err != nil || len(recs) != 1 || recs[0].SessionUID != r.UID {
+		t.Fatalf("outbox: %+v %v", recs, err)
+	}
+	if n := outboxRows(t, x, w.UID) + outboxRows(t, x, late.UID); n != 0 {
+		t.Fatalf("%d withheld rows left", n)
+	}
+	if st, _ := pushState(t, x, late.UID); st != Withheld {
+		t.Fatalf("late session withheld = %d", st)
+	}
+}
+
+// TestPushForgetLocalOnly: forgetting a withheld session that was never
+// pushed queues nothing and is remembered as local-only; a pushed one
+// queues one tombstone, and so does an allowed one not pushed yet.
+func TestPushForgetLocalOnly(t *testing.T) {
+	ctx := context.Background()
+	x := open(t)
+	x.SetPushPolicy(denyOwn)
+	local := sess("f1", "discord", "never left")
+	mustApply(t, x, Change{Session: local, Replace: true, Messages: []model.Message{msg("m1", model.RoleUser, "a", 0)}}, Origin{Emit: true})
+	if err := x.Forget(ctx, local.UID, true); err != nil {
+		t.Fatal(err)
+	}
+	var lo int
+	if err := x.db.QueryRow(`SELECT local_only FROM forgotten WHERE session_uid = ?`, local.UID).Scan(&lo); err != nil || lo != 1 {
+		t.Fatalf("local_only = %d %v", lo, err)
+	}
+	if ids, _ := x.OutboxIDs(ctx); len(ids) != 0 {
+		t.Fatalf("tombstone queued for a local-only session: %v", ids)
+	}
+
+	// Stopped: withheld, but an earlier copy is on the server.
+	stopped := sess("f2", "discord", "pushed earlier")
+	mustApply(t, x, Change{Session: stopped, Replace: true, Messages: []model.Message{msg("m1", model.RoleUser, "a", 0)}}, Origin{Emit: true})
+	if _, err := x.db.Exec(`UPDATE sessions SET pushed = 1 WHERE uid = ?`, stopped.UID); err != nil {
+		t.Fatal(err)
+	}
+	if err := x.Forget(ctx, stopped.UID, true); err != nil {
+		t.Fatal(err)
+	}
+	recs, err := x.Outbox(ctx, 0, 10)
+	if err != nil || len(recs) != 1 || recs[0].Kind != record.KindForget || recs[0].SessionUID != stopped.UID {
+		t.Fatalf("outbox: %+v %v", recs, err)
+	}
+	if err := x.AckOutbox(ctx, recs[0].Seq); err != nil {
+		t.Fatal(err)
+	}
+
+	// Default policy: an allowed session gets its tombstone as before.
+	x.SetPushPolicy(nil)
+	ok := sess("f3", "discord", "allowed")
+	mustApply(t, x, Change{Session: ok, Replace: true, Messages: []model.Message{msg("m1", model.RoleUser, "a", 0)}}, Origin{Emit: true})
+	if err := x.Forget(ctx, ok.UID, true); err != nil {
+		t.Fatal(err)
+	}
+	recs, err = x.Outbox(ctx, 0, 10)
+	if err != nil || len(recs) != 1 || recs[0].Kind != record.KindForget || recs[0].SessionUID != ok.UID {
+		t.Fatalf("outbox: %+v %v", recs, err)
+	}
+}
+
+// TestPushReemitOwnSkipsWithheld: re-keying re-queues only sessions that
+// sync, and tombstones only forgotten sessions that may be on the server.
+func TestPushReemitOwnSkipsWithheld(t *testing.T) {
+	ctx := context.Background()
+	x := open(t)
+	x.SetPushPolicy(denyTag("jobb"))
+	free := sess("e1", "discord", "free")
+	work := sess("e2", "discord", "work")
+	work.Tags = []string{"jobb"}
+	gone := sess("e3", "discord", "forgotten local")
+	gone.Tags = []string{"jobb"}
+	for _, s := range []model.Session{free, work, gone} {
+		mustApply(t, x, Change{Session: s, Replace: true, Messages: []model.Message{msg("m1", model.RoleUser, "a", 0)}}, Origin{Emit: true})
+	}
+	if err := x.Forget(ctx, gone.UID, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := x.db.Exec(`INSERT INTO forgotten (session_uid, at) VALUES ('hermes/mac/default/old', 1)`); err != nil {
+		t.Fatal(err)
+	}
+	n, err := x.ReemitOwn(ctx, ownHost)
+	if err != nil || n != 1 {
+		t.Fatalf("reemit: %d %v", n, err)
+	}
+	recs, err := x.Outbox(ctx, 0, 10)
+	if err != nil || len(recs) != 2 {
+		t.Fatalf("outbox: %+v %v", recs, err)
+	}
+	if recs[0].SessionUID != free.UID || recs[0].Kind != record.KindReplace ||
+		recs[1].SessionUID != "hermes/mac/default/old" || recs[1].Kind != record.KindForget {
+		t.Fatalf("outbox: %+v", recs)
+	}
+}

@@ -25,20 +25,27 @@ func (x *Index) IsForgotten(ctx context.Context, uid string) (bool, error) {
 
 // Forget deletes a session locally, remembers its UID so re-ingest does
 // not resurrect it, drops its pending outbox records and (if emit)
-// enqueues a session.forget tombstone.
+// enqueues a session.forget tombstone. A withheld session that was never
+// pushed is forgotten locally only: no tombstone, now or on re-key.
 func (x *Index) Forget(ctx context.Context, uid string, emit bool) error {
 	tx, err := x.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	if err := forgetTx(ctx, tx, uid, us(x.now())); err != nil {
+	var withheld, pushed int
+	err = tx.QueryRowContext(ctx, `SELECT withheld, pushed FROM sessions WHERE uid = ?`, uid).Scan(&withheld, &pushed)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	localOnly := withheld == Withheld && pushed == 0
+	if err := forgetTx(ctx, tx, uid, us(x.now()), localOnly); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM outbox WHERE session_uid = ?`, uid); err != nil {
 		return err
 	}
-	if emit {
+	if emit && !localOnly {
 		if err := x.enqueue(ctx, tx, record.Payload{Kind: record.KindForget, SessionUID: uid}); err != nil {
 			return err
 		}
@@ -46,11 +53,12 @@ func (x *Index) Forget(ctx context.Context, uid string, emit bool) error {
 	return tx.Commit()
 }
 
-func forgetTx(ctx context.Context, tx *sql.Tx, uid string, at int64) error {
+func forgetTx(ctx context.Context, tx *sql.Tx, uid string, at int64, localOnly bool) error {
 	if err := deleteSession(ctx, tx, uid); err != nil {
 		return err
 	}
-	_, err := tx.ExecContext(ctx, `INSERT INTO forgotten (session_uid, at) VALUES (?, ?) ON CONFLICT DO NOTHING`, uid, at)
+	_, err := tx.ExecContext(ctx, `INSERT INTO forgotten (session_uid, at, local_only) VALUES (?, ?, ?) ON CONFLICT DO NOTHING`,
+		uid, at, localOnly)
 	return err
 }
 

@@ -71,3 +71,74 @@ func withhold(ctx context.Context, tx *sql.Tx, uid string) error {
 	_, err := tx.ExecContext(ctx, `DELETE FROM outbox WHERE session_uid = ? AND kind != ?`, uid, string(record.KindForget))
 	return err
 }
+
+// guard deletes queued rows the push policy does not allow and reports
+// whether it deleted any. It is the second line of defence after the
+// enqueue-time check: it runs right before payloads are built, after a
+// whole ingest run (so parents are known), and marks sessions the policy
+// now rejects as withheld. A tombstone passes only for a session that
+// may be on the server: not one that is withheld or was forgotten as
+// local-only.
+func (x *Index) guard(ctx context.Context, tx *sql.Tx, rows []queued) (bool, error) {
+	type key struct {
+		uid    string
+		forget bool
+	}
+	verdict := map[key]bool{}
+	dropped := false
+	for _, q := range rows {
+		k := key{q.sessionUID, q.kind == record.KindForget}
+		ok, seen := verdict[k]
+		if !seen {
+			var err error
+			if ok, err = x.mayPush(ctx, tx, q.sessionUID, k.forget); err != nil {
+				return false, err
+			}
+			verdict[k] = ok
+		}
+		if ok {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM outbox WHERE seq = ?`, q.seq); err != nil {
+			return false, err
+		}
+		dropped = true
+	}
+	return dropped, nil
+}
+
+// mayPush decides one session's queued rows (its tombstone if forget).
+func (x *Index) mayPush(ctx context.Context, tx *sql.Tx, uid string, forget bool) (bool, error) {
+	si, err := scanSession(tx.QueryRowContext(ctx, `SELECT `+sessionCols+` FROM sessions WHERE uid = ?`, uid))
+	exists := err == nil
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return false, err
+	}
+	var withheld int
+	if exists {
+		if err := tx.QueryRowContext(ctx, `SELECT withheld FROM sessions WHERE uid = ?`, uid).Scan(&withheld); err != nil {
+			return false, err
+		}
+	}
+	if forget {
+		if exists {
+			return withheld != Withheld, nil
+		}
+		var localOnly bool
+		err := tx.QueryRowContext(ctx, `SELECT local_only FROM forgotten WHERE session_uid = ?`, uid).Scan(&localOnly)
+		if errors.Is(err, sql.ErrNoRows) {
+			// Neither stored nor forgotten here (a row from an older
+			// version): nothing withheld is known under this UID.
+			return true, nil
+		}
+		return err == nil && !localOnly, err
+	}
+	if !exists || withheld != SyncOK {
+		return false, nil
+	}
+	ok, err := x.allows(ctx, tx, si.Session)
+	if err != nil || ok {
+		return ok, err
+	}
+	return false, withhold(ctx, tx, uid)
+}

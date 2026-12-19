@@ -179,3 +179,58 @@ func TestIDs(t *testing.T) {
 		t.Fatal("ordering")
 	}
 }
+
+func TestWriterV1(t *testing.T) {
+	trs := transcripts(t)
+	ex, err := WriteV1(trs["hermes_discord"], writeOpts())
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkGolden(t, "v1_text.golden.json", ex.JSON)
+	for name, tr := range trs {
+		for _, mode := range []string{resume.ToolsText, resume.ToolsParts} {
+			tr.Tools = mode
+			ex, err := WriteV1(tr, writeOpts())
+			if err != nil {
+				t.Fatal(err)
+			}
+			var doc v1Doc
+			var raw struct {
+				Messages []struct {
+					Parts []map[string]any `json:"parts"`
+				} `json:"messages"`
+			}
+			if err := json.Unmarshal(ex.JSON, &doc); err != nil {
+				t.Fatal(err)
+			}
+			_ = json.Unmarshal(ex.JSON, &raw)
+			tag := name + "/" + mode
+			if doc.Info.Directory != "/home/dev/proj" || doc.Info.ID != ex.ID {
+				t.Errorf("%s: info %+v", tag, doc.Info)
+			}
+			md, _ := json.Marshal(raw.Messages[0].Parts[0]["metadata"])
+			mk := parseMarker(md)
+			if mk == nil || mk.ImportID != ex.ID || mk.Boundary != doc.Messages[len(doc.Messages)-1].Info.ID {
+				t.Errorf("%s: marker %s", tag, md)
+			}
+			prev := int64(0)
+			for i, m := range doc.Messages {
+				if m.Info.Time.Created <= prev || (m.Info.Role == "assistant" && m.Info.Time.Completed == 0) {
+					t.Errorf("%s: message %d time %+v", tag, i, m.Info.Time)
+				}
+				prev = max(m.Info.Time.Created, m.Info.Time.Completed)
+				if m.Info.Role == "assistant" && m.Info.ParentID == "" {
+					t.Errorf("%s: assistant without parentID", tag)
+				}
+				for _, p := range raw.Messages[i].Parts {
+					if p["sessionID"] != ex.ID || p["messageID"] != m.Info.ID {
+						t.Errorf("%s: part ids %v", tag, p)
+					}
+					if mode == resume.ToolsParts && p["type"] == "tool" && p["tool"] == "shell" {
+						t.Errorf("%s: v2 tool name in v1", tag)
+					}
+				}
+			}
+		}
+	}
+}

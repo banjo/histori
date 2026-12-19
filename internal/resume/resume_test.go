@@ -1,4 +1,4 @@
-package resume
+package resume_test
 
 import (
 	"bytes"
@@ -19,6 +19,7 @@ import (
 	"github.com/banjo/histori/internal/ingest"
 	"github.com/banjo/histori/internal/model"
 	"github.com/banjo/histori/internal/policy"
+	. "github.com/banjo/histori/internal/resume"
 )
 
 var testHost = adapter.Host{ID: "host-a", Name: "mini"}

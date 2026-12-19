@@ -1,4 +1,4 @@
-package resume
+package resume_test
 
 import (
 	"context"
@@ -12,6 +12,7 @@ import (
 	"github.com/banjo/histori/internal/index"
 	"github.com/banjo/histori/internal/ingest"
 	"github.com/banjo/histori/internal/model"
+	. "github.com/banjo/histori/internal/resume"
 )
 
 // bigSession ingests one generated 60-turn Hermes session.

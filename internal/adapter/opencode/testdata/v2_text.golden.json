@@ -1,0 +1,114 @@
+{
+  "info": {
+    "id": "ses_d6cad4dffffeiiw1H3lRmyFreI",
+    "projectID": "global",
+    "cost": 0,
+    "tokens": {
+      "input": 0,
+      "output": 0,
+      "reasoning": 0,
+      "cache": {
+        "read": 0,
+        "write": 0
+      }
+    },
+    "time": {
+      "created": 1797768000000,
+      "updated": 1797768000000
+    },
+    "title": "↩ Installera atuin på Hermès med threads",
+    "metadata": {
+      "histori": {
+        "v": 1,
+        "import_id": "ses_d6cad4dffffeiiw1H3lRmyFreI",
+        "resumed_from": "hermes/host-a/default/20261218_100000_disc0001",
+        "source_platform": "discord",
+        "boundary": "msg_29352b200005g8ReF4jIIwedG2",
+        "messages": 4,
+        "at": 1797768000000
+      }
+    },
+    "location": {
+      "directory": "/home/dev/proj"
+    }
+  },
+  "messages": [
+    {
+      "id": "msg_29352b200002O9XhCkbxgqo75B",
+      "time": {
+        "created": 1797588000999
+      },
+      "text": "[histori] This session continues one from another harness, imported by histori.\nSource: hermes / discord on mini, started 2026-12-18 10:00 UTC: \"Installera atuin på Hermès med threads\"\nSession: hermes/host-a/default/20261218_100000_disc0001\nThis is a trimmed copy: secrets are masked and long tool output is shortened. Lines starting with ⚙ record tool calls that ran in that other harness and environment; call your own tools rather than imitating them, and expect paths there not to exist here.\nFull transcript: `histori show hermes/host-a/default/20261218_100000_disc0001` (or the MCP tool threads_read).",
+      "type": "synthetic"
+    },
+    {
+      "id": "msg_29352b200003b7CZCUqsSo8GpE",
+      "time": {
+        "created": 1797588001000
+      },
+      "text": "Kan du installera atuin på hermes?",
+      "files": [],
+      "type": "user"
+    },
+    {
+      "id": "msg_29352b200004DsEBlx6xXcdbtA",
+      "time": {
+        "created": 1797588002000,
+        "completed": 1797588002001
+      },
+      "type": "assistant",
+      "agent": "build",
+      "model": {
+        "id": "imported",
+        "providerID": "histori"
+      },
+      "content": [
+        {
+          "type": "text",
+          "text": "Checking the host first.\n\n⚙ terminal {\"command\":\"ls /usr/local/bin\"} → atuin\\nhermes"
+        }
+      ],
+      "finish": "stop",
+      "cost": 0,
+      "tokens": {
+        "input": 0,
+        "output": 0,
+        "reasoning": 0,
+        "cache": {
+          "read": 0,
+          "write": 0
+        }
+      }
+    },
+    {
+      "id": "msg_29352b200005g8ReF4jIIwedG2",
+      "time": {
+        "created": 1797588009000,
+        "completed": 1797588009001
+      },
+      "type": "assistant",
+      "agent": "build",
+      "model": {
+        "id": "imported",
+        "providerID": "histori"
+      },
+      "content": [
+        {
+          "type": "text",
+          "text": "Atuin is installed; threads enabled."
+        }
+      ],
+      "finish": "stop",
+      "cost": 0,
+      "tokens": {
+        "input": 0,
+        "output": 0,
+        "reasoning": 0,
+        "cache": {
+          "read": 0,
+          "write": 0
+        }
+      }
+    }
+  ]
+}

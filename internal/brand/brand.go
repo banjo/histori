@@ -7,6 +7,8 @@ import "strings"
 const (
 	// Name is the binary, config dir, data dir and keyring service name.
 	Name = "histori"
+	// RepoURL is the project's home, linked from the landing page.
+	RepoURL = "https://github.com/banjo/histori"
 	// EnvPrefix prefixes every environment variable (HISTORI_DATA, ...).
 	EnvPrefix = "HISTORI"
 	// ProtocolHeader carries the sync protocol version on every /v1 request.

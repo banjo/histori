@@ -202,6 +202,18 @@ plain text and never draws menus; scripts, pipes, `--json` and MCP behave
 as they always did. Keys, modes and notes for agents:
 [docs/cli.md](docs/cli.md).
 
+## Agent skill
+
+[`skills/histori/`](skills/histori/SKILL.md) is an agent skill that teaches
+an agent (Claude Code, opencode, Codex, Hermes, …) to search and read your
+history with histori and to check, sync, set up and configure it. Copy or
+symlink the directory into your agent's skills directory, e.g. for Claude Code:
+
+```sh
+git clone https://github.com/banjo/histori ~/src/histori
+ln -s ~/src/histori/skills/histori ~/.claude/skills/histori    # Claude Code
+```
+
 ## Configuration
 
 `~/.config/histori/config.toml` (or `$HISTORI_CONFIG`, or `--config`).
@@ -406,6 +418,9 @@ How the repository was prepared for publication:
 [docs/publishing.md](docs/publishing.md).
 
 ## Development
+
+Changing commands, flags, config keys or MCP tools also means updating
+[`skills/histori/`](skills/histori/SKILL.md); see [AGENTS.md](AGENTS.md).
 
 ```sh
 sh scripts/gate.sh            # gofmt + go vet + go test

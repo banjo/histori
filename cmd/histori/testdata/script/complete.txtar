@@ -1,0 +1,55 @@
+# Completion in a fresh HOME: no candidates, exit 0, and nothing created
+# (no data dir, no index.db, no keyring access).
+exec histori __complete show ''
+stdout '^:4$'
+! stdout '\t'
+! exists home/.local/share/histori
+exec histori __complete list --tag ''
+stdout '^:4$'
+! exists home/.local/share/histori/index.db
+
+# Known values without an index.
+exec histori __complete list --harness ''
+stdout '^hermes$'
+stdout '^opencode$'
+exec histori __complete search x --platform 'di'
+stdout '^discord$'
+! stdout '^telegram$'
+
+# After an ingest: session UIDs with titles, tags and hosts.
+mkhermes hermes
+exec histori ingest --only hermes
+exec histori host tag add work --apply-existing
+exec histori __complete show ''
+stdout '^hermes/.*\t'
+stdout 'Installera atuin'
+stdout '^:4$'
+exec histori __complete show 'hermes/'
+stdout '^hermes/'
+exec histori __complete show 'nomatch'
+! stdout '\t'
+exec histori __complete forget ''
+stdout '^hermes/'
+exec histori __complete tag add ''
+stdout '^hermes/'
+exec histori __complete tag add somesession ''
+stdout '^work$'
+exec histori __complete list --tag ''
+stdout '^work$'
+exec histori __complete search x --not-tag ''
+stdout '^work$'
+exec histori __complete list --host ''
+stdout '^testbox$'
+exec histori __complete stats --host ''
+stdout '^testbox$'
+exec histori __complete list --platform ''
+stdout '^discord$'
+exec histori __complete tools --harness ''
+stdout '^opencode$'
+
+-- home/.config/histori/config.toml --
+host_name = "testbox"
+[adapters.hermes]
+home = "$WORK/hermes"
+[adapters.opencode]
+enabled = false

@@ -122,5 +122,6 @@ func newRoot(a *app) *cobra.Command {
 	root.SetFlagErrorFunc(flagError)
 	wrapArgs(root)
 	decorateHelp(root)
+	registerCompletions(a, root)
 	return root
 }

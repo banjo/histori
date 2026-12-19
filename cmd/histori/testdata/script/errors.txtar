@@ -1,0 +1,35 @@
+# Plain mode (testscript has no terminal): errors keep the "error:" prefix,
+# a mistyped flag gets a suggestion, and nothing carries an escape byte.
+! exec histori list --jsn
+stderr '^error: unknown flag: --jsn \(did you mean --json\?\)$'
+! stderr '\x1b'
+! stdout .
+
+! exec histori serch
+stderr '^error: unknown command "serch" for "histori"'
+stderr 'Did you mean this\?'
+stderr '\tsearch'
+! stderr '\x1b'
+
+# Too far from any flag: no suggestion.
+! exec histori list --zzzzzz
+stderr '^error: unknown flag: --zzzzzz$'
+
+# Argument errors and NO_COLOR / --plain / TERM=dumb stay plain.
+! exec histori show
+stderr '^error: accepts 1 arg\(s\), received 0$'
+env NO_COLOR=1
+! exec histori show --plain
+stderr '^error: accepts 1 arg\(s\), received 0$'
+! stderr '\x1b'
+env TERM=dumb
+! exec histori search
+stderr '^error: requires at least 1 arg\(s\), only received 0$'
+
+# A bare histori prints the root help and exits 0; --help has no escapes.
+exec histori
+stdout '^Usage:'
+! stdout '\x1b'
+exec histori list --help
+stdout '--json'
+! stdout '\x1b'

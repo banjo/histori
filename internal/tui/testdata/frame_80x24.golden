@@ -1,8 +1,8 @@
-histori · status
+histori - status
 ────────────────────────────────────────────────────────────────────────────────
 service:   running
 sync:      configured
-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…
+xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx...
 
 
 
@@ -21,4 +21,4 @@ xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx�
 
 synced 3m ago
 ────────────────────────────────────────────────────────────────────────────────
-s sync · r restart · esc back · q quit
+s sync   r restart   esc back   q quit

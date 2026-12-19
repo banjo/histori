@@ -84,10 +84,10 @@ func (f Frame) Footer(help []KeyHelp) string {
 		parts = append(parts, p)
 		used += w
 	}
-	return strings.Join(parts, f.Theme.Muted.Render(" · "))
+	return strings.Join(parts, "   ")
 }
 
-// Truncate cuts s (which may carry styles) to w cells, with an ellipsis.
+// Truncate cuts s (which may carry styles) to w cells, ending in "...".
 func Truncate(s string, w int) string {
 	if w <= 0 {
 		return ""
@@ -95,7 +95,7 @@ func Truncate(s string, w int) string {
 	if lipgloss.Width(s) <= w {
 		return s
 	}
-	return ansi.Truncate(s, w, "…")
+	return ansi.Truncate(s, w, "...")
 }
 
 // Pad fills s with spaces to w cells (cutting it if longer).
@@ -105,4 +105,17 @@ func Pad(s string, w int) string {
 		s += strings.Repeat(" ", n)
 	}
 	return s
+}
+
+// CheckGlyphs reports the first character of s that is neither ASCII, a
+// box-drawing character nor "×" (used by the size guard): the views must
+// render on any terminal font, without Nerd Font icons.
+func CheckGlyphs(s string) error {
+	for _, r := range ansi.Strip(s) {
+		if r < 0x80 || r >= 0x2500 && r <= 0x257F || r == '×' {
+			continue
+		}
+		return fmt.Errorf("glyph %q (%U) is not ASCII or box drawing", r, r)
+	}
+	return nil
 }

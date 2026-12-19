@@ -123,6 +123,11 @@ func newRoot(a *app) *cobra.Command {
 			fmt.Fprintln(cmd.OutOrStdout(), versionLine())
 			return nil
 		}
+		// The menu needs a terminal on both ends and styled output;
+		// everything else (pipes, --plain, TERM=dumb) gets the help.
+		if a.mode.Interactive && a.mode.Styled {
+			return a.runHome(cmd.Context(), cmd)
+		}
 		return cmd.Help()
 	}
 	// Both the plain and the styled path get the same completion command

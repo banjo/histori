@@ -11,7 +11,7 @@ import (
 )
 
 func render(w, h int, color bool) string {
-	f := Frame{Title: "histori · status", Width: w, Height: h, Theme: NewTheme(color, true)}
+	f := Frame{Title: "histori - status", Width: w, Height: h, Theme: NewTheme(color, true)}
 	body := "service:   running\nsync:      configured\n" + strings.Repeat("x", 200)
 	return f.Render(body, []KeyHelp{{"s", "sync"}, {"r", "restart"}, {"esc", "back"}, {"q", "quit"}}, "synced 3m ago")
 }
@@ -48,11 +48,11 @@ func TestThemeNoColor(t *testing.T) {
 	}
 }
 
-// TestNoNerdFontGlyphs: the frame uses box drawing and ASCII only.
-func TestNoNerdFontGlyphs(t *testing.T) {
-	for _, r := range render(80, 24, true) {
-		if r >= 0xE000 && r <= 0xF8FF || r >= 0xF0000 {
-			t.Fatalf("private-use glyph %U", r)
+// TestGlyphs: the frame uses box drawing and ASCII only.
+func TestGlyphs(t *testing.T) {
+	for _, out := range []string{render(80, 24, true), render(59, 15, true)} {
+		if err := CheckGlyphs(out); err != nil {
+			t.Fatal(err)
 		}
 	}
 }

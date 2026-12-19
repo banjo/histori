@@ -1,0 +1,24 @@
+histori - All commands
+────────────────────────────────────────────────────────────────────────────────
+Search
+> list          List sessions
+  search        Full-text search
+
+Setup
+  host tag add  Add default tags
+
+
+
+
+
+
+
+
+
+
+
+
+
+running a command shows its CLI form first
+────────────────────────────────────────────────────────────────────────────────
+j/k move   enter run   esc back   q quit

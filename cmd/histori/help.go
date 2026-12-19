@@ -70,6 +70,7 @@ var examples = map[string]string{
 	"list":                  "$ list\n$ list --platform discord --since 7d\n$ list --tag work --json",
 	"search":                "$ search \"rate limit\"\n$ search deploy --harness opencode --since 30d\n$ search docker --json",
 	"show":                  "$ show 3f2a\n$ show 3f2a --full\n$ show 3f2a --json",
+	"browse":                "$ browse\n$ browse atuin --platform discord\n$ show \"$($ browse --print)\"",
 	"mcp":                   "# started by your MCP client over stdio\n$ mcp",
 	"config":                "$ config show",
 	"config show":           "$ config show",
@@ -130,10 +131,12 @@ func decorateHelp(root *cobra.Command) {
 	walk(root)
 }
 
-// exampleText expands "$ " to the binary name and indents like cobra.
+// exampleText expands a leading "$ " (and "$($ " for command
+// substitution) to the binary name and indents like cobra.
 func exampleText(ex string) string {
 	lines := strings.Split(ex, "\n")
 	for i, l := range lines {
+		l = strings.ReplaceAll(l, "$($ ", "$("+brand.Name+" ")
 		if rest, ok := strings.CutPrefix(l, "$ "); ok {
 			l = brand.Name + " " + rest
 		}

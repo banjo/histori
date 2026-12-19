@@ -46,3 +46,15 @@ type BrowseBackend interface {
 	// tags afterwards and a note (e.g. "queued for the next sync").
 	EditTags(ctx context.Context, uid string, add, remove []string) (tags []string, note string, err error)
 }
+
+// TagsBackend is what the tags view needs.
+type TagsBackend interface {
+	TagCounts(ctx context.Context) ([]index.TagCount, error)
+}
+
+// DevicesBackend is what the devices view needs.
+type DevicesBackend interface {
+	// Devices lists the account's machines; signedIn is false (and the
+	// list empty) when this machine has no account.
+	Devices(ctx context.Context) (list []status.Device, signedIn bool, err error)
+}

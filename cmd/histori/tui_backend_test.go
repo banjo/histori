@@ -3,11 +3,14 @@ package main
 import (
 	"bytes"
 	"context"
+	"io"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/banjo/histori/internal/index"
+	"github.com/banjo/histori/internal/ui"
 )
 
 // TestBackendBrowse drives the browser backend against a real index built
@@ -83,5 +86,50 @@ func TestBackendBrowse(t *testing.T) {
 	a.idx = nil
 	if got := m.must("show", uid); !strings.Contains(got, "tags:     keep") {
 		t.Fatalf("show after tag edit:\n%s", got)
+	}
+}
+
+// TestBrowsePrintProgram runs `browse --print` with a fake terminal: the
+// UI goes to stderr only and the chosen UID to stdout.
+func TestBrowsePrintProgram(t *testing.T) {
+	m := newMachine(t, "box")
+	m.withHermes()
+	m.must("ingest")
+	want := strings.Fields(m.must("list", "--limit", "1"))
+	for k, v := range m.env {
+		t.Setenv(k, v)
+	}
+	fakeTTY(t)
+	pr, pw := io.Pipe()
+	var out, errOut bytes.Buffer
+	a := &app{stdin: pr, out: &out, errOut: &errOut, mode: ui.Mode{ErrStyled: true}}
+	done := make(chan struct{})
+	go func() {
+		// Enter until the program takes it (the list loads first).
+		for {
+			select {
+			case <-done:
+				return
+			case <-time.After(50 * time.Millisecond):
+				if _, err := pw.Write([]byte("\r")); err != nil {
+					return
+				}
+			}
+		}
+	}()
+	root := newRoot(a)
+	root.SetArgs([]string{"browse", "--print"})
+	err := root.ExecuteContext(context.Background())
+	close(done)
+	pr.Close()
+	if err != nil {
+		t.Fatalf("%v\n%s", err, errOut.String())
+	}
+	uid := want[len(want)-1]
+	if got := out.String(); got != uid+"\n" {
+		t.Fatalf("stdout %q, want %q", got, uid+"\n")
+	}
+	if !strings.Contains(errOut.String(), "\x1b[?1049h") { // the alternate screen
+		t.Fatalf("no UI on stderr: %q", errOut.String())
 	}
 }

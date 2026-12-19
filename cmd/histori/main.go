@@ -110,7 +110,7 @@ func newRoot(a *app) *cobra.Command {
 			fmt.Fprintln(cmd.OutOrStdout(), versionLine())
 		},
 	})
-	root.AddCommand(ingestCmd(a), watchCmd(a), listCmd(a), searchCmd(a), showCmd(a), mcpCmd(a), configCmd(a), serveCmd(a),
+	root.AddCommand(ingestCmd(a), watchCmd(a), listCmd(a), searchCmd(a), browseCmd(a), showCmd(a), mcpCmd(a), configCmd(a), serveCmd(a),
 		loginCmd(a), logoutCmd(a), devicesCmd(a), setupCmd(a), deviceCmd(a), syncCmd(a), forgetCmd(a), statsCmd(a),
 		hostCmd(a), tagCmd(a), toolsCmd(a), serviceCmd(a), statusCmd(a), manCmd())
 	// --version is our own flag: cobra's Version support goes through

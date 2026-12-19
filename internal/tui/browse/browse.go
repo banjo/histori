@@ -42,6 +42,9 @@ type Options struct {
 	Print bool
 	// Back labels esc: "back" from the menu, "quit" from the CLI.
 	Back string
+	// ListFocus starts with the keys on the list (Recent sessions)
+	// instead of the query.
+	ListFocus bool
 	// Context for backend calls (Background when nil).
 	Context context.Context
 }
@@ -128,8 +131,12 @@ func New(o Options) Model {
 	in.SetStyles(st)
 	in.SetValue(o.Query)
 	in.CursorEnd()
-	in.Focus()
-	return Model{o: o, input: in, filter: o.Filter, preview: true, previews: newLRU(20),
+	f := focusList
+	if !o.ListFocus {
+		in.Focus()
+		f = focusQuery
+	}
+	return Model{o: o, input: in, focus: f, filter: o.Filter, preview: true, previews: newLRU(20),
 		pending: map[string]bool{}, loading: true, width: 80, height: 24}
 }
 

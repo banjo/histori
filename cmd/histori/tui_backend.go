@@ -29,8 +29,10 @@ type tuiBackend struct {
 func newTUIBackend(a *app) tuiBackend { return tuiBackend{a: a, mu: new(sync.Mutex)} }
 
 var (
-	_ tui.StatusBackend = tuiBackend{}
-	_ tui.BrowseBackend = tuiBackend{}
+	_ tui.StatusBackend  = tuiBackend{}
+	_ tui.BrowseBackend  = tuiBackend{}
+	_ tui.TagsBackend    = tuiBackend{}
+	_ tui.DevicesBackend = tuiBackend{}
 )
 
 func (b tuiBackend) Status(ctx context.Context, offline bool) status.Report {
@@ -151,6 +153,19 @@ func (b tuiBackend) EditTags(ctx context.Context, uid string, add, remove []stri
 		return nil
 	})
 	return tags, note, err
+}
+
+// Devices lists the account's devices, as `devices` does.
+func (b tuiBackend) Devices(ctx context.Context) ([]status.Device, bool, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if _, ok, err := b.a.loadAccount(); err != nil || !ok {
+		return nil, false, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, status.DevicesTimeout)
+	defer cancel()
+	list, err := b.a.statusDevices(ctx)
+	return list, true, err
 }
 
 // statusWatch runs the status dashboard; quit is true when the user

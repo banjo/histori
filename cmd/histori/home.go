@@ -16,6 +16,7 @@ import (
 
 	"github.com/banjo/histori/internal/brand"
 	"github.com/banjo/histori/internal/tui"
+	"github.com/banjo/histori/internal/tui/browse"
 	"github.com/banjo/histori/internal/tui/home"
 	"github.com/banjo/histori/internal/ui"
 )
@@ -33,8 +34,7 @@ func (a *app) runHome(ctx context.Context, root *cobra.Command) error {
 		if act.Kind == home.Quit || ctx.Err() != nil {
 			return nil
 		}
-		if act.Kind == home.Status {
-			quit, err := a.statusWatch(ctx, "back")
+		if quit, ok, err := a.homeView(ctx, act); ok {
 			if err != nil {
 				return err
 			}
@@ -53,13 +53,37 @@ func (a *app) runHome(ctx context.Context, root *cobra.Command) error {
 	}
 }
 
+// homeView opens the full-screen view of a menu entry; ok is false for
+// entries that run a command instead.
+func (a *app) homeView(ctx context.Context, act home.Action) (quit, ok bool, err error) {
+	switch act.Kind {
+	case home.Status:
+		quit, err = a.statusWatch(ctx, "back")
+	case home.Browse, home.Recent:
+		_, quit, err = a.browse(ctx, browse.Options{ListFocus: act.Kind == home.Recent}, a.out)
+	case home.Tags:
+		quit, err = a.tagsView(ctx)
+	case home.Devices:
+		quit, err = a.devicesView(ctx)
+	default:
+		return false, false, nil
+	}
+	return quit, true, err
+}
+
 // runProgram runs a full-screen model on this invocation's terminal.
 func (a *app) runProgram(ctx context.Context, m tea.Model, opts ...tea.ProgramOption) (tea.Model, error) {
+	return a.runProgramOn(ctx, m, a.out, opts...)
+}
+
+// runProgramOn runs a full-screen model drawing on w (stderr for
+// browse --print).
+func (a *app) runProgramOn(ctx context.Context, m tea.Model, w io.Writer, opts ...tea.ProgramOption) (tea.Model, error) {
 	profile := a.mode.Profile
 	if !a.mode.Color {
 		profile = colorprofile.ASCII
 	}
-	base := []tea.ProgramOption{tea.WithContext(ctx), tea.WithInput(a.stdin), tea.WithOutput(a.out),
+	base := []tea.ProgramOption{tea.WithContext(ctx), tea.WithInput(a.stdin), tea.WithOutput(w),
 		tea.WithColorProfile(profile), tea.WithoutSignalHandler()}
 	p := tea.NewProgram(m, append(base, opts...)...)
 	final, err := p.Run()

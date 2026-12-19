@@ -1,0 +1,93 @@
+---
+name: histori
+description: histori, the user's searchable history of past AI agent sessions (CLI and MCP). Use when the user refers to something from an earlier agent session, or asks to set up, sync, check or configure histori.
+---
+
+histori keeps a local SQLite full-text index of the user's agent sessions
+(opencode, Hermes Agent and its Discord/Telegram/Slack/CLI chats) and syncs it
+end-to-end encrypted between their machines. The index is a copy of private
+chats.
+
+Run every command with `HISTORI_PLAIN=1` (no prompt or menu waits for a key)
+and read `--json` where offered. The tree, flags and exit codes are in
+`histori commands --json` and `histori <cmd> --help`; this skill holds what
+those do not say.
+
+## Privacy rules
+
+- Quote only the lines the question needs. Summarize the rest; cite the
+  session UID so the user can open it.
+- The 24 recovery words, device tokens and pairing codes stay out of the chat,
+  files and logs. The user runs `histori setup` (first machine) and
+  `histori setup --recovery` in their own terminal, never through you.
+- `histori forget` deletes a session on every synced machine. Run it only on
+  the user's explicit request, with the UID confirmed.
+
+## Finding a past session
+
+1. **Fresh enough?** The index holds what the last ingest read.
+   `histori status --short` shows whether the background service runs. If it
+   does not, or the session is minutes old, run `histori ingest` (read-only on
+   the harness databases; prints `N sessions changed`). Sessions from other
+   machines arrive only through sync (`histori sync`).
+2. **Locate.** Use `histori search <terms> --json` for a topic and
+   `histori list --json` for "recent / yesterday / on host X". Done when you
+   hold the UID(s) that answer the question, or have tried the widenings below.
+   - Every term must match (AND); each term is literal (`-`, `:` safe); a
+     trailing `*` makes a prefix. There is no OR: run separate searches.
+   - Searched: user and assistant text, reasoning, tool names, tool-call
+     inputs, titles. Tool **output** is not searched by default; a string that
+     only appeared in command output needs `list` plus `show`, or
+     `index_output = true` for that tool (see config reference).
+   - Cron runs are hidden; add `--all`. Default limits: search 20, list 50.
+   - Narrow with `--harness`, `--platform`, `--host` (name or ID), `--since`
+     (`12h`, `7d`, `2026-12-01`), `--tag` (all of), `--any-tag`, `--not-tag`.
+3. **Read.** `histori show <ref>` takes a full UID, a UID prefix or a native-ID
+   prefix; an ambiguous prefix is an error, so give more characters. Tool
+   output is shortened unless `--full`; `--json` gives structured messages.
+   Done when the answer rests on the transcript, not the snippet.
+
+UIDs look like `harness/host-id/profile/native-id`. Lineage (parent,
+subagent, continuation) is printed by `show`; follow it when the answer spans
+a compacted or delegated session.
+
+## MCP server
+
+`histori mcp` is a stdio server with read-only tools `threads_search`,
+`threads_list`, `threads_read`. Register it in the client (opencode:
+`"mcp": {"histori": {"type": "local", "command": ["histori", "mcp"]}}`;
+Claude Code: `claude mcp add histori -- histori mcp`). Filters match the CLI
+(`tags`, `any_tags`, `not_tags`, `all`, ...). `threads_read` returns at most
+200 KB; continue from `next_offset` until it is absent. The same freshness
+and privacy rules apply.
+
+## Health and sync
+
+`histori status --json --offline` is the one-glance check (service, sync set
+up, last sync, outbox pending, index size; drop `--offline` to fetch devices).
+It exits 0 whenever the config loads; `histori service status` carries the
+verdict in its exit code: 0 running, 3 stopped, 4 not installed.
+
+- Not syncing: `histori sync` runs one ingest-push-pull round and prints the
+  error; `histori service logs -n 200` shows the watcher's.
+- A `sync:` line other than `configured` names the missing step (`login`,
+  `setup`); both need the person: [references/setup.md](references/setup.md).
+- After a config change (including hand edits), `histori service restart`:
+  the watcher reads the config once at start.
+- The service does not see `HERMES_HOME`, `OPENCODE_DB` or `XDG_*` from the
+  shell. A source found by `histori ingest` but missed by the service needs
+  its path in the config (`adapters.hermes.home`, `adapters.opencode.db`);
+  set it before `histori service install`.
+- `histori devices` lists signed-in machines; `histori logout` revokes this one.
+
+## Setup and configuration
+
+- New machine, install, sign-in, pairing, background service:
+  [references/setup.md](references/setup.md).
+- Settings, tags, which sources are read, tool storage policy, redaction,
+  `ingest --rebuild`, removing sessions:
+  [references/config.md](references/config.md).
+
+Full-screen commands (`histori` alone, `browse`, `settings`, `config edit`,
+`status --watch`) need a terminal; hand them to the user or use the plain
+equivalents (`search`/`list`/`show`, `config set`, `status`).

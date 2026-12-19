@@ -1,5 +1,7 @@
 # Releases
 
+Versioning policy and the short checklist: [RELEASE.md](../RELEASE.md). Only patch versions (v0.1.x) for now.
+
 CLI binaries are published as GitHub releases by
 [`.github/workflows/release.yml`](../.github/workflows/release.yml). The
 sync server is deployed separately (see the end of this page).
@@ -20,17 +22,17 @@ sync server is deployed separately (see the end of this page).
 3. Tag the commit and push the tag:
 
    ```sh
-   git tag -a v0.2.0 -m "histori v0.2.0"
-   git push origin v0.2.0
+   git tag -a v0.1.1 -m "histori v0.1.1"
+   git push origin v0.1.1
    ```
 
 4. Watch the run (`gh run list --workflow release.yml --repo banjo/histori`)
-   and check the release: `gh release view v0.2.0 --repo banjo/histori`
+   and check the release: `gh release view v0.1.1 --repo banjo/histori`
    should list five archives, `install.sh` and `checksums.txt`.
 
 Tags are never moved or deleted once pushed. If a release is broken, fix
-`main` and tag the next patch version (`v0.2.1`). A tag with a hyphen
-(`v0.3.0-rc.1`) becomes a pre-release.
+`main` and tag the next patch version (`v0.1.2`). A tag with a hyphen
+(`v0.1.2-rc.1`) becomes a pre-release (not used for now, see [RELEASE.md](../RELEASE.md)).
 
 ## What the workflow does
 
@@ -87,15 +89,15 @@ release, check that the tap got the commit**,
 
 ```sh
 gh api repos/banjo/homebrew-tap/commits --jq '.[0].commit | .author.name + " | " + .message'
-# histori-release[bot] | histori 0.2.0
+# histori-release[bot] | histori 0.1.1
 ```
 
 and if not, renew the token (on both repositories) and bump by hand from a
 checkout with push access to the tap:
 
 ```sh
-scripts/bump-formula.sh 0.2.0                                 # downloads the release, clones the tap, pushes
-scripts/bump-formula.sh 0.2.0 --dry-run --out /tmp/histori.rb # only render and check
+scripts/bump-formula.sh 0.1.1                                 # downloads the release, clones the tap, pushes
+scripts/bump-formula.sh 0.1.1 --dry-run --out /tmp/histori.rb # only render and check
 ```
 
 ## Downloading
@@ -104,17 +106,17 @@ See the README's [Install](../README.md#install) section: Homebrew,
 `go install`, or the archives without any credentials:
 
 ```sh
-curl -fsSLO https://github.com/banjo/histori/releases/download/v0.2.0/histori_0.2.0_linux_amd64.tar.gz
-curl -fsSLO https://github.com/banjo/histori/releases/download/v0.2.0/checksums.txt
-grep ' histori_0.2.0_linux_amd64.tar.gz$' checksums.txt | sha256sum -c -
-tar -xzf histori_0.2.0_linux_amd64.tar.gz -C ~/.local/bin histori
+curl -fsSLO https://github.com/banjo/histori/releases/download/v0.1.1/histori_0.1.1_linux_amd64.tar.gz
+curl -fsSLO https://github.com/banjo/histori/releases/download/v0.1.1/checksums.txt
+grep ' histori_0.1.1_linux_amd64.tar.gz$' checksums.txt | sha256sum -c -
+tar -xzf histori_0.1.1_linux_amd64.tar.gz -C ~/.local/bin histori
 ```
 
 Check where an archive came from (it was built by this repository's
 release workflow from the tagged commit):
 
 ```sh
-gh attestation verify histori_0.2.0_linux_amd64.tar.gz -R banjo/histori
+gh attestation verify histori_0.1.1_linux_amd64.tar.gz -R banjo/histori
 ```
 
 There is no `histori upgrade` yet. After replacing the binary, run

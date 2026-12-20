@@ -255,6 +255,9 @@ func TestUpgradeBrewRefused(t *testing.T) {
 	if n := len(e.srv.Requests()); n != 0 {
 		t.Errorf("%d requests", n)
 	}
+	// Without a terminal and --yes the refusal still wins: it says what to run.
+	e.expect([]string{"upgrade"}, 4, "brew upgrade histori")
+	e.expect([]string{"upgrade", "--json"}, 4, "brew upgrade histori")
 	e.expect([]string{"upgrade", "--check"}, 3, "run: brew upgrade histori && histori service restart")
 }
 

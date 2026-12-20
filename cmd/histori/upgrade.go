@@ -159,12 +159,6 @@ func (a *app) runUpgrade(ctx context.Context, f upgradeFlags) error {
 		}
 		pinned = &v
 	}
-	switch {
-	case f.asJSON && !f.check && !f.yes:
-		return usageExit("--json needs --yes (or --check)")
-	case !f.check && !f.yes && !stdinTTY(a.stdin):
-		return &exitError{code: 2, msg: fmt.Sprintf("upgrade needs --yes without a terminal; see `%s upgrade --help`", brand.Name)}
-	}
 	// Human notes go to stderr when stdout carries JSON.
 	info := a.out
 	if f.asJSON {
@@ -191,6 +185,12 @@ func (a *app) runUpgrade(ctx context.Context, f upgradeFlags) error {
 		}
 		if kind != upgrade.KindRelease {
 			return &exitError{code: upgradeRefused, msg: kind.Refusal(path, cur)}
+		}
+		switch {
+		case f.asJSON && !f.yes:
+			return usageExit("--json needs --yes (or --check)")
+		case !f.yes && !stdinTTY(a.stdin):
+			return &exitError{code: 2, msg: fmt.Sprintf("upgrade needs --yes without a terminal; see `%s upgrade --help`", brand.Name)}
 		}
 	}
 

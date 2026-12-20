@@ -254,7 +254,17 @@ func (a *Adapter) Read(ctx context.Context, src adapter.Source, ref adapter.Sess
 			return err
 		}
 		refs, err = listMessages(ctx, db, l, tbl, ref.NativeID)
-		return err
+		if err != nil {
+			return err
+		}
+		mk, err := readMarker(ctx, db, l, tbl, ref.NativeID)
+		if err != nil || mk == nil || mk.ImportID != ref.NativeID {
+			// A marker copied into a fork or child is not this session's.
+			return err
+		}
+		applyMarker(&d.Session, mk)
+		refs = afterBoundary(refs, mk.Boundary)
+		return nil
 	})
 	if err != nil {
 		return adapter.Delta{}, err

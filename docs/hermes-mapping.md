@@ -76,6 +76,15 @@ inline output, e.g. `bash`/`read` output clipped to 16 KiB, `webfetch` to
 and `model-switched` are skipped. `parent_id` → `subagent`,
 `fork_session_id` → `fork`. Platform is always `cli`. Times are epoch ms.
 
+| field | resumed session (`histori resume`, see [resume.md](resume.md)) |
+|---|---|
+| marker | `session_v2.metadata.histori` (v2), the first part's `metadata.histori` (v1): `{v, import_id, resumed_from, source_platform, boundary, messages, tags, at}` |
+| applies when | `import_id` equals the session's own id; a fork or child that copied the marker reads as a normal fork/subagent |
+| Parent | `{resumed_from, resume}` |
+| Meta | `resumed_from` = source UID |
+| Tags | the marker's `tags` (taken when the index first sees the session) |
+| messages | only those after `boundary` (in `seq`/`time_created` order; if the boundary message is gone, ids that sort after it) |
+
 Verified on 2026-12-18 against a read-only copy of a local opencode 2.3.0
 database (v2 inline, empty `session_part`): 3 sessions, 450 messages, 285
 tool calls all with output, re-ingest a no-op. The v1 and v2-parts layouts

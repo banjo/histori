@@ -12,6 +12,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/banjo/histori/internal/brand"
 	"github.com/banjo/histori/internal/protocol"
 )
 
@@ -196,6 +197,23 @@ func TestLandingPage(t *testing.T) {
 		strings.Contains(string(body), "{{") || !strings.Contains(csp, "frame-ancestors 'none'") ||
 		strings.Contains(csp, "connect-src") {
 		t.Fatalf("/: %d %s %.80s", res.StatusCode, csp, body)
+	}
+	// The page makes no requests: no directive beyond these.
+	if want := "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; " +
+		"base-uri 'none'; form-action 'none'; frame-ancestors 'none'"; csp != want {
+		t.Errorf("landing CSP %q, want %q", csp, want)
+	}
+	// Every install method is in the page itself, so it works without JS.
+	for _, want := range []string{
+		"brew install banjo/tap/histori",
+		"curl -fsSL " + brand.RepoURL + "/releases/latest/download/install.sh | sh",
+		`href="` + brand.RepoURL + `/releases/latest"`,
+		`role="tablist"`,
+		"histori upgrade</code> keeps it current",
+	} {
+		if !strings.Contains(string(body), want) {
+			t.Errorf("/ lacks %q", want)
+		}
 	}
 	if res, _ := e.do("", "GET", "/nope", nil, ""); res.StatusCode == 200 {
 		t.Fatalf("unknown path served the landing page: %d", res.StatusCode)

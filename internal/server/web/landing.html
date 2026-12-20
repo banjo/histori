@@ -24,9 +24,20 @@ nav a{text-decoration:none;transition:color 150ms ease-out}
 .hero{display:grid;grid-template-columns:1.05fr 1fr;gap:48px;align-items:center;padding:72px 0 56px;animation:rise 500ms cubic-bezier(.23,1,.32,1) both}
 h1{margin:0 0 16px;font-size:clamp(36px,6.4vw,64px);line-height:1.03;letter-spacing:-.04em;font-weight:650}
 .sub{margin:0 0 28px;color:var(--dim);font-size:18px;max-width:24em}
-.install{display:inline-flex;align-items:center;gap:12px;background:#13161b;border:1px solid var(--line);border-radius:10px;padding:8px 8px 8px 16px;max-width:100%}
-.install code{font-size:13.5px;white-space:nowrap;overflow-x:auto}
+.hero>div{min-width:0}
+.tabs{display:inline-flex;gap:2px;margin-bottom:10px;padding:3px;border:1px solid var(--line);border-radius:9px;max-width:100%;overflow-x:auto}
+.tabs button{background:none;border:0;border-radius:6px;color:var(--dim);padding:4px 12px;font:13px ui-monospace,"SF Mono",Menlo,Consolas,monospace;white-space:nowrap;transition:color 150ms ease-out,background-color 150ms ease-out}
+.tabs [aria-selected=true]{background:#1b1f26;color:var(--accent)}
+@media (hover:hover){.tabs button:hover{color:var(--ink)}}
+button:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.panels{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+.install{display:flex;align-items:center;gap:12px;background:#13161b;border:1px solid var(--line);border-radius:10px;padding:8px 8px 8px 16px;min-height:48px;max-width:34em}
+.install[hidden],.tabs[hidden]{display:none}
+.install code{flex:1;min-width:0;font-size:13.5px;white-space:nowrap;overflow-x:auto;padding:2px 0}
 .install code::before{content:"$ ";color:#7ee787}
+.install a{font-size:14px;padding:2px 0;text-decoration-color:var(--dim);text-underline-offset:3px}
+.note{margin:12px 0 0;color:var(--dim);font-size:14px}
+.note code{color:var(--ink)}
 .copy{flex:none;background:none;border:1px solid var(--line);color:var(--dim);border-radius:7px;padding:5px 11px;font-size:12px;transition:transform 160ms cubic-bezier(.23,1,.32,1),color 150ms ease-out}
 .copy:active{transform:scale(.95)}
 @media (hover:hover){.copy:hover{color:var(--ink)}}
@@ -41,7 +52,7 @@ footer{margin-top:56px;color:var(--dim);font-size:13.5px;display:flex;justify-co
 footer a{margin-left:16px;text-decoration:none}
 @keyframes rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
 @keyframes blink{50%{opacity:0}}
-@media (max-width:760px){.hero{grid-template-columns:1fr;padding-top:36px;gap:32px}.feats{grid-template-columns:1fr 1fr}.hide-s{display:none}.term{font-size:12.5px}}
+@media (max-width:760px){.hero{grid-template-columns:1fr;padding-top:36px;gap:32px}.feats{grid-template-columns:1fr 1fr}.hide-s{display:none}.term{font-size:12.5px}.install{gap:8px;padding-left:12px}.install code{font-size:12.5px}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -55,7 +66,17 @@ footer a{margin-left:16px;text-decoration:none}
     <div>
       <h1>Search and sync your agent history.</h1>
       <p class="sub">One index, on every device you use.</p>
-      <div class="install"><code id="cmd">brew install banjo/tap/{{NAME}}</code><button class="copy" id="copy" type="button">Copy</button></div>
+      <div class="tabs" role="tablist" aria-label="Install with" hidden>
+        <button type="button" role="tab" id="t-brew" aria-controls="p-brew" aria-selected="true">Homebrew</button>
+        <button type="button" role="tab" id="t-sh" aria-controls="p-sh" aria-selected="false" tabindex="-1">Install script</button>
+        <button type="button" role="tab" id="t-zip" aria-controls="p-zip" aria-selected="false" tabindex="-1">Manual</button>
+      </div>
+      <div class="panels">
+        <div class="install" id="p-brew" aria-label="macOS and Linux with Homebrew"><code>brew install banjo/tap/{{NAME}}</code><button class="copy" type="button" hidden>Copy</button></div>
+        <div class="install" id="p-sh" aria-label="Linux, servers and containers"><code>curl -fsSL {{REPO_URL}}/releases/latest/download/install.sh | sh</code><button class="copy" type="button" hidden>Copy</button></div>
+        <div class="install" id="p-zip" aria-label="Manual download, also Windows"><a href="{{REPO_URL}}/releases/latest">Download an archive for Linux, macOS or Windows →</a></div>
+      </div>
+      <p class="note">Then <code>{{NAME}} upgrade</code> keeps it current.</p>
     </div>
     <div class="term mono" id="term" aria-label="Example"><span class="cur"></span></div>
   </main>
@@ -72,12 +93,43 @@ footer a{margin-left:16px;text-decoration:none}
 (function () {
   var reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
   var sleep = function (ms) { return new Promise(function (r) { setTimeout(r, reduce ? 0 : ms); }); };
-  var btn = document.getElementById("copy");
-  btn.addEventListener("click", function () {
-    var done = function () { btn.textContent = "Copied"; setTimeout(function () { btn.textContent = "Copy"; }, 1200); };
-    var text = document.getElementById("cmd").textContent;
-    (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(done, done);
+  document.querySelectorAll(".copy").forEach(function (btn) {
+    btn.hidden = false;
+    btn.addEventListener("click", function () {
+      var done = function () { btn.textContent = "Copied"; setTimeout(function () { btn.textContent = "Copy"; }, 1200); };
+      var text = btn.previousElementSibling.textContent;
+      (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(done, done);
+    });
   });
+  // Without JS every install panel shows; with it, tabs pick one, by OS.
+  var list = document.querySelector("[role=tablist]");
+  var tabs = Array.prototype.slice.call(list.querySelectorAll("[role=tab]"));
+  var select = function (tab, focus) {
+    tabs.forEach(function (t) {
+      var on = t === tab, p = document.getElementById(t.getAttribute("aria-controls"));
+      t.setAttribute("aria-selected", on);
+      t.tabIndex = on ? 0 : -1;
+      p.hidden = !on;
+    });
+    if (focus) tab.focus();
+  };
+  tabs.forEach(function (t, i) {
+    var p = document.getElementById(t.getAttribute("aria-controls"));
+    p.setAttribute("role", "tabpanel");
+    p.setAttribute("aria-labelledby", t.id);
+    p.removeAttribute("aria-label");
+    t.addEventListener("click", function () { select(t); });
+    t.addEventListener("keydown", function (e) {
+      var j = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
+      if (j === undefined) return;
+      e.preventDefault();
+      select(tabs[(j + tabs.length) % tabs.length], true);
+    });
+  });
+  var ua = navigator.userAgent, os = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || "";
+  var start = /Win/i.test(os) ? 2 : /Linux/i.test(os + ua) && !/Android/i.test(ua) ? 1 : 0;
+  list.hidden = false;
+  select(tabs[start]);
   var pre = document.getElementById("term");
   var N = "{{NAME}}";
   var steps = [

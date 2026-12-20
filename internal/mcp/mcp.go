@@ -24,8 +24,9 @@ import (
 // Instructions is sent to clients at initialize.
 const Instructions = brand.Name + " indexes the user's past AI agent sessions: opencode, and Hermes Agent " +
 	"chats from Discord, Telegram, Slack and the CLI, across their machines. Use threads_search to find a past " +
-	"conversation by topic, threads_list to browse recent ones (filter by platform, harness, host or the user's tags, e.g. a machine " +
-	"tag like \"jobb\"), " +
+	"conversation by topic, threads_list to browse recent ones (filter by platform, harness, host, the user's tags, e.g. a machine " +
+	"tag like \"jobb\", or origin: \"local\" for sessions created on this machine, \"remote\" for the others; every result " +
+	"carries local: true|false), " +
 	"threads_read to read a transcript by uid, paging with offset/limit. threads_resume prepares continuing a session " +
 	"in opencode (or Hermes): it returns the " + brand.Name + " resume command for the user to run, with the size of the " +
 	"import, and changes nothing."
@@ -44,6 +45,7 @@ type Filter struct {
 	Tags     []string `json:"tags,omitempty" jsonschema:"only sessions carrying all of these tags"`
 	AnyTags  []string `json:"any_tags,omitempty" jsonschema:"only sessions carrying at least one of these tags"`
 	NotTags  []string `json:"not_tags,omitempty" jsonschema:"skip sessions carrying any of these tags"`
+	Origin   string   `json:"origin,omitempty" jsonschema:"local: only sessions created on this machine; remote: only sessions created on another"`
 }
 
 func (f Filter) toIndex(now time.Time) (index.Filter, error) {
@@ -52,6 +54,11 @@ func (f Filter) toIndex(now time.Time) (index.Filter, error) {
 	if err := out.NormalizeTags(); err != nil {
 		return out, err
 	}
+	origin, err := index.ParseOrigin(f.Origin)
+	if err != nil {
+		return out, err
+	}
+	out.Origin = origin
 	if f.Since != "" {
 		t, err := index.ParseSince(f.Since, now)
 		if err != nil {

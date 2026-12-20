@@ -321,3 +321,80 @@ func TestShellJoin(t *testing.T) {
 		t.Fatalf("%s", got)
 	}
 }
+
+// TestThreadsOrigin: origin narrows list and search to this machine's
+// sessions or the others', every result carries local, and threads_read
+// reports it too.
+func TestThreadsOrigin(t *testing.T) {
+	idx := seed(t)
+	ctx := context.Background()
+	s := model.Session{Harness: model.HarnessHermes, HostID: "other", HostName: "laptop", Profile: "default",
+		NativeID: "remote1", Platform: "cli", Title: "Remote delegation", StartedAt: t0}
+	s.UID = model.SessionUID(s.Harness, s.HostID, s.Profile, s.NativeID)
+	m := model.Message{UID: "r", Role: model.RoleUser, Text: "remote delegation notes", Time: t0}
+	if _, err := idx.Apply(ctx, index.Change{Session: s, Replace: true, Messages: []model.Message{m}}, index.Origin{}); err != nil {
+		t.Fatal(err)
+	}
+	idx.SetHostID("h")
+	cs := connect(t, idx)
+	raw := func(name string, args map[string]any) string {
+		t.Helper()
+		res, err := cs.CallTool(ctx, &sdk.CallToolParams{Name: name, Arguments: args})
+		if err != nil || res.IsError {
+			t.Fatalf("%s: %+v %v", name, res, err)
+		}
+		b, _ := json.Marshal(res.StructuredContent)
+		return string(b)
+	}
+	var all ListOut
+	call(t, cs, "threads_list", map[string]any{}, &all)
+	if len(all.Sessions) != 4 {
+		t.Fatalf("list: %d", len(all.Sessions))
+	}
+	if n := strings.Count(raw("threads_list", map[string]any{}), `"local":`); n != 4 {
+		t.Fatalf("%d of 4 sessions carry local", n)
+	}
+	for origin, want := range map[string]bool{"local": true, "remote": false} {
+		var list ListOut
+		call(t, cs, "threads_list", map[string]any{"origin": origin}, &list)
+		var hits SearchOut
+		call(t, cs, "threads_search", map[string]any{"query": "delegation", "origin": origin}, &hits)
+		if len(list.Sessions) == 0 || len(hits.Hits) == 0 {
+			t.Fatalf("%s: %d sessions %d hits", origin, len(list.Sessions), len(hits.Hits))
+		}
+		for _, s := range list.Sessions {
+			if s.Local != want {
+				t.Errorf("origin %s listed %s local=%v", origin, s.UID, s.Local)
+			}
+		}
+		for _, h := range hits.Hits {
+			if h.Local != want {
+				t.Errorf("origin %s found %s local=%v", origin, h.SessionUID, h.Local)
+			}
+		}
+	}
+	if out := raw("threads_search", map[string]any{"query": "delegation"}); !strings.Contains(out, `"local":false`) ||
+		!strings.Contains(out, `"local":true`) {
+		t.Errorf("search hits without local: %s", out)
+	}
+	if out := raw("threads_read", map[string]any{"uid": "remote1"}); !strings.Contains(out, `"local":false`) {
+		t.Errorf("read: %s", out)
+	}
+	res, err := cs.CallTool(ctx, &sdk.CallToolParams{Name: "threads_list", Arguments: map[string]any{"origin": "here"}})
+	if err != nil || !res.IsError {
+		t.Fatalf("bad origin: %+v %v", res, err)
+	}
+	if !strings.Contains(textOf(res), "remote") {
+		t.Errorf("bad origin message: %s", textOf(res))
+	}
+}
+
+func textOf(res *sdk.CallToolResult) string {
+	var b strings.Builder
+	for _, c := range res.Content {
+		if tc, ok := c.(*sdk.TextContent); ok {
+			b.WriteString(tc.Text)
+		}
+	}
+	return b.String()
+}

@@ -7,8 +7,12 @@ import "strings"
 const (
 	// Name is the binary, config dir, data dir and keyring service name.
 	Name = "histori"
+	// Repo is the GitHub repository ("owner/name") releases come from.
+	Repo = "banjo/histori"
 	// RepoURL is the project's home, linked from the landing page.
-	RepoURL = "https://github.com/banjo/histori"
+	RepoURL = "https://github.com/" + Repo
+	// ReleasesURL lists every published release.
+	ReleasesURL = RepoURL + "/releases"
 	// EnvPrefix prefixes every environment variable (HISTORI_DATA, ...).
 	EnvPrefix = "HISTORI"
 	// ProtocolHeader carries the sync protocol version on every /v1 request.

@@ -2,10 +2,16 @@
 
 Each step ends on an observable state; check it before the next.
 
-1. **Install.** One of: `brew install banjo/tap/histori` (recommend it: the
-   easiest way to stay up to date); the install script
-   `curl -fsSL https://github.com/banjo/histori/releases/latest/download/install.sh | sh`
-   (into `~/.local/bin`, no sudo); `go install github.com/banjo/histori/cmd/histori@latest`.
+1. **Install.** Pick by machine:
+   - macOS, or Linux with `brew` on PATH: `brew install banjo/tap/histori`
+     (recommend it: the easiest way to stay up to date).
+   - Linux without `brew` (servers, containers): the install script
+     `curl -fsSL https://github.com/banjo/histori/releases/latest/download/install.sh | sh`
+     (into `~/.local/bin`, no sudo).
+   - Go users: `go install github.com/banjo/histori/cmd/histori@latest`.
+   - Windows: the `windows_amd64.zip` from the releases page; `upgrade` and
+     `service install` exit 2 there.
+
    Done when `histori version` prints a version. Use `histori service`, not
    `brew services`. Later versions: [Upgrading](#upgrading).
 2. **Local index.**

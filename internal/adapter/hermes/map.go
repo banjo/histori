@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 
 	"github.com/banjo/histori/internal/adapter"
 	"github.com/banjo/histori/internal/model"
@@ -152,6 +153,9 @@ func readSession(ctx context.Context, db *sql.DB, sc schema, src adapter.Source,
 			meta[k] = v
 		}
 	}
+	if err := readMeta(ctx, db, sc, id, meta); err != nil {
+		return s, 0, 0, err
+	}
 	lin, err := lineage(ctx, db, sc, id)
 	if err != nil {
 		return s, 0, 0, err
@@ -166,4 +170,95 @@ func readSession(ctx context.Context, db *sql.DB, sc schema, src adapter.Source,
 	}
 	s.Meta = meta
 	return s, trev, rewind, nil
+}
+
+// readMeta adds the well-known metadata keys (internal/model/meta.go) of a
+// sessions row to meta. Each column is probed, so an older schema yields
+// fewer keys. Prompts, model config, billing URLs, raw origin_json and
+// runtime, compression or cache-clock state are never read.
+func readMeta(ctx context.Context, db *sql.DB, sc schema, id string, meta map[string]string) error {
+	text := func(col string) string { return "COALESCE(" + sc.s(col, "NULL") + ", '')" }
+	num := func(col string) string { return "COALESCE(" + sc.s(col, "NULL") + ", 0)" }
+	q := `SELECT ` + strings.Join([]string{
+		text("git_branch"), text("billing_provider"),
+		num("input_tokens"), num("output_tokens"), num("reasoning_tokens"), num("cache_read_tokens"), num("cache_write_tokens"),
+		num("actual_cost_usd"), num("estimated_cost_usd"), num("tool_call_count"), num("api_call_count"),
+		num("archived"), num("auto_archived"), text("user_id"), text("origin_json"),
+		text("title_source"), text("cost_status"), text("cost_source"), text("billing_mode"), text("project_id"),
+	}, ", ") + ` FROM sessions s WHERE s.id = ?`
+	var branch, provider, userID, originJSON, titleSource, costStatus, costSource, billingMode, projectID string
+	var in, out, reasoning, cacheRead, cacheWrite, tools, apiCalls, archived, autoArchived int64
+	var actual, estimated float64
+	err := db.QueryRowContext(ctx, q, id).Scan(&branch, &provider, &in, &out, &reasoning, &cacheRead, &cacheWrite,
+		&actual, &estimated, &tools, &apiCalls, &archived, &autoArchived, &userID, &originJSON,
+		&titleSource, &costStatus, &costSource, &billingMode, &projectID)
+	if err != nil {
+		return fmt.Errorf("hermes %s metadata: %w", id, err)
+	}
+	model.SetMeta(meta, model.MetaGitBranch, branch)
+	model.SetMeta(meta, model.MetaProvider, provider)
+	model.SetCount(meta, model.MetaTokensIn, in)
+	model.SetCount(meta, model.MetaTokensOut, out)
+	model.SetCount(meta, model.MetaTokensReasoning, reasoning)
+	model.SetCount(meta, model.MetaTokensCacheRead, cacheRead)
+	model.SetCount(meta, model.MetaTokensCacheWrite, cacheWrite)
+	if actual > 0 {
+		model.SetCost(meta, model.MetaCostUSD, actual)
+	} else if estimated > 0 {
+		model.SetCost(meta, model.MetaCostUSD, estimated)
+		model.SetFlag(meta, model.MetaCostEstimated, meta[model.MetaCostUSD] != "")
+	}
+	model.SetCount(meta, model.MetaToolCalls, tools)
+	model.SetCount(meta, model.MetaAPICalls, apiCalls)
+	model.SetFlag(meta, model.MetaArchived, archived != 0 || autoArchived != 0)
+	o := parseOrigin(originJSON)
+	if userID == "" {
+		userID = o.userID
+	}
+	model.SetMeta(meta, model.MetaUser, o.userName)
+	model.SetMeta(meta, model.MetaUserID, userID)
+	model.SetMeta(meta, model.MetaHermesChatName, o.chatName)
+	model.SetMeta(meta, model.MetaHermesChatTopic, o.chatTopic)
+	model.SetMeta(meta, model.MetaHermesScopeID, o.scopeID)
+	model.SetMeta(meta, model.MetaHermesTitleSource, titleSource)
+	model.SetMeta(meta, model.MetaHermesCostStatus, costStatus)
+	model.SetMeta(meta, model.MetaHermesCostSource, costSource)
+	model.SetMeta(meta, model.MetaHermesBillingMode, billingMode)
+	model.SetMeta(meta, model.MetaHermesProjectID, projectID)
+	return nil
+}
+
+// origin is the part of sessions.origin_json (the gateway's SessionSource)
+// histori keeps.
+type origin struct {
+	userName, userID, chatName, chatTopic, scopeID string
+}
+
+// parseOrigin reads origin_json; malformed JSON yields nothing. IDs may be
+// numbers or strings; scope_id wins over the older guild_id.
+func parseOrigin(raw string) origin {
+	if raw == "" {
+		return origin{}
+	}
+	dec := json.NewDecoder(strings.NewReader(raw))
+	dec.UseNumber()
+	var m map[string]any
+	if dec.Decode(&m) != nil {
+		return origin{}
+	}
+	str := func(k string) string {
+		switch v := m[k].(type) {
+		case string:
+			return strings.TrimSpace(v)
+		case json.Number:
+			return v.String()
+		}
+		return ""
+	}
+	o := origin{userName: str("user_name"), userID: str("user_id"), chatName: str("chat_name"),
+		chatTopic: str("chat_topic"), scopeID: str("scope_id")}
+	if o.scopeID == "" {
+		o.scopeID = str("guild_id")
+	}
+	return o
 }

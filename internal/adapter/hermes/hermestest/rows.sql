@@ -54,3 +54,18 @@ INSERT INTO messages (session_id, message_uid, role, content, timestamp) VALUES
  ('20261218_104500_ones0001', 'o-a1', 'assistant', '4', 1797590702),
  ('20261218_164033_fb55f6c9', 'ad-u1', 'user', 'design the advanced-delegation flow', 1797611034),
  ('20261218_164033_fb55f6c9', 'ad-a1', 'assistant', 'Advanced delegation hands subtasks to subagents.', 1797611035);
+
+-- Telegram carries every metadata column histori maps, plus columns it
+-- must never read (system_prompt, billing_base_url, model_config, raw
+-- origin_json fields beyond the kept ones, runtime state). Slack has none.
+UPDATE sessions SET git_branch = 'feat/budget', git_repo_root = '/srv/budget', billing_provider = 'openrouter',
+    billing_base_url = 'https://billing.invalid/SECRET-BASE-URL', billing_mode = 'metered',
+    system_prompt = 'SECRET-SYSTEM-PROMPT', system_prompt_hash = 'SECRET-PROMPT-HASH',
+    model_config = '{"temperature":0.7,"key":"SECRET-MODEL-CONFIG"}',
+    input_tokens = 1200, output_tokens = 340, reasoning_tokens = 56, cache_read_tokens = 7800, cache_write_tokens = 0,
+    estimated_cost_usd = 0.0123, actual_cost_usd = NULL, cost_status = 'estimated', cost_source = 'pricing_table',
+    tool_call_count = 3, api_call_count = 4, archived = 0, auto_archived = 1, user_id = NULL,
+    origin_json = '{"platform":"telegram","chat_id":"333","chat_name":"Budget DM","chat_type":"dm","user_id":4242,"user_name":"Test User","thread_id":null,"chat_topic":"Q4 budget","guild_id":"g-old","scope_id":"scope-1","secret":"SECRET-ORIGIN-FIELD"}',
+    title_source = 'auto', project_id = 'proj-7', last_read_at = 1797588999, prompt_cache_clock = 'SECRET-CACHE-CLOCK',
+    transport_profile = 'SECRET-TRANSPORT', pinned = 1, hidden = 0, handoff_state = 'SECRET-HANDOFF'
+  WHERE id = '20261218_100500_tele0001';

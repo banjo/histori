@@ -4,9 +4,11 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
+	"encoding/json"
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -316,5 +318,64 @@ func TestOptionalColumnsMissing(t *testing.T) {
 	d, err := a.Read(context.Background(), src, refs[0], "")
 	if err != nil || len(d.Messages) != 1 || d.Messages[0].UID != "id:1" || d.Session.Platform != "telegram" {
 		t.Fatalf("%+v %v", d, err)
+	}
+	if len(d.Session.Meta) != 1 || d.Session.Meta["source"] != "telegram" {
+		t.Fatalf("meta from an old schema: %v", d.Session.Meta)
+	}
+}
+
+// TestMetadataMapping: every mapped metadata column becomes its key, and
+// nothing private or volatile is read.
+func TestMetadataMapping(t *testing.T) {
+	a, src, db := setup(t)
+	d := readAll(t, a, src, "20261218_100500_tele0001", "")
+	want := map[string]string{
+		"source": "telegram", "session_key": "agent:main:telegram:dm:333", "chat_id": "333", "chat_type": "dm",
+		model.MetaGitBranch: "feat/budget", model.MetaProvider: "openrouter",
+		model.MetaTokensIn: "1200", model.MetaTokensOut: "340", model.MetaTokensReasoning: "56",
+		model.MetaTokensCacheRead: "7800", model.MetaCostUSD: "0.0123", model.MetaCostEstimated: "1",
+		model.MetaToolCalls: "3", model.MetaAPICalls: "4", model.MetaArchived: "1",
+		model.MetaUser: "Test User", model.MetaUserID: "4242",
+		model.MetaHermesChatName: "Budget DM", model.MetaHermesChatTopic: "Q4 budget", model.MetaHermesScopeID: "scope-1",
+		model.MetaHermesTitleSource: "auto", model.MetaHermesCostStatus: "estimated",
+		model.MetaHermesCostSource: "pricing_table", model.MetaHermesBillingMode: "metered", model.MetaHermesProjectID: "proj-7",
+	}
+	if !reflect.DeepEqual(d.Session.Meta, want) {
+		t.Errorf("meta:\n got %v\nwant %v", d.Session.Meta, want)
+	}
+	if d.Session.GitRepo != "/srv/budget" {
+		t.Errorf("git repo %q", d.Session.GitRepo)
+	}
+	b, _ := json.Marshal(d.Session)
+	if strings.Contains(string(b), "SECRET") || strings.Contains(string(b), "billing.invalid") {
+		t.Errorf("private or volatile column read: %s", b)
+	}
+	for _, k := range []string{"system_prompt", "model_config", "billing_base_url", "origin_json", "last_read_at", "pinned"} {
+		if _, ok := d.Session.Meta[k]; ok {
+			t.Errorf("meta has %s", k)
+		}
+	}
+
+	// A session without metadata gets none of the new keys (zero counts
+	// and empty values are omitted).
+	d = readAll(t, a, src, "20261218_101000_slac0001", "")
+	for k := range d.Session.Meta {
+		switch k {
+		case "source", "end_reason":
+		default:
+			t.Errorf("slack: unexpected key %s=%q", k, d.Session.Meta[k])
+		}
+	}
+
+	// The actual cost wins and is not estimated; malformed origin_json and
+	// the user_id column.
+	if _, err := db.Exec(`UPDATE sessions SET actual_cost_usd = 0.5, origin_json = '{not json', user_id = 'col-user',
+		archived = 0, auto_archived = 0 WHERE id = '20261218_100500_tele0001'`); err != nil {
+		t.Fatal(err)
+	}
+	m := readAll(t, a, src, "20261218_100500_tele0001", "").Session.Meta
+	if m[model.MetaCostUSD] != "0.5" || m[model.MetaCostEstimated] != "" || m[model.MetaUserID] != "col-user" ||
+		m[model.MetaUser] != "" || m[model.MetaHermesChatName] != "" || m[model.MetaArchived] != "" {
+		t.Errorf("after update: %v", m)
 	}
 }

@@ -508,6 +508,11 @@ func (m Model) chipLine() string {
 	if f.Origin != "" {
 		add("origin:" + f.Origin)
 	}
+	for _, c := range [][2]string{{"repo", f.Repo}, {"branch", f.Branch}, {"cwd", f.Cwd}, {"model", f.Model}} {
+		if c[1] != "" {
+			add(c[0] + ":" + tui.Clean(c[1]))
+		}
+	}
 	if !f.Since.IsZero() {
 		add("since:" + f.Since.UTC().Format("2006-01-02"))
 	}

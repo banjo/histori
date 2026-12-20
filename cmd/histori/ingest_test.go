@@ -37,6 +37,16 @@ func TestIngestRefreshMeta(t *testing.T) {
 			t.Fatalf("refresh changed tags: %+v", s)
 		}
 	}
+	// The metadata filters find it.
+	for _, args := range [][]string{{"--branch", "release/next"}, {"--repo", "budget"}, {"--repo", "/srv/budget"},
+		{"--model", "OPUS", "--platform", "telegram"}} {
+		if got := m.list(args...); len(got) != 1 || !strings.HasSuffix(got[0].UID, "tele0001") {
+			t.Errorf("list %v: %+v", args, got)
+		}
+	}
+	if got := m.list("--cwd", "/home/banjo/code"); len(got) != 1 || !strings.HasSuffix(got[0].UID, "cli00001") {
+		t.Errorf("list --cwd: %+v", got)
+	}
 	if out := m.must("ingest", "--refresh-meta"); !strings.Contains(out, ", 0 metadata refreshed\n") {
 		t.Errorf("second refresh: %s", out)
 	}

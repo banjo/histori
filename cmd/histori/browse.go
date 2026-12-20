@@ -61,6 +61,7 @@ nothing on stdout when the browser is left without choosing.`,
 	}
 	ff.registerTags(cmd)
 	ff.registerSource(cmd)
+	ff.registerPlace(cmd)
 	cmd.Flags().StringVar(&ff.since, "since", "", usageSince)
 	cmd.Flags().BoolVar(&ff.all, "all", false, "include cron sessions")
 	cmd.Flags().BoolVar(&print, "print", false, "print the chosen session's UID (the browser draws on stderr)")

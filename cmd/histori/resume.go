@@ -146,7 +146,8 @@ func resumeCmd(a *app) *cobra.Command {
 }
 
 // pickerFlags filter the browser of `resume` without an argument.
-var pickerFlags = []string{"tag", "any-tag", "not-tag", "harness", "platform", "host", "origin", "since", "all"}
+var pickerFlags = []string{"tag", "any-tag", "not-tag", "harness", "platform", "host", "origin", "repo", "branch",
+	"since", "all"}
 
 // pickResume lets the user choose the session to resume in the browser
 // (drawn on stderr, as browse --print). It returns "" when the browser is

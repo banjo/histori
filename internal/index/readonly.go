@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"fmt"
 	"os"
-	"strings"
 	"time"
 )
 
@@ -60,7 +59,7 @@ func (x *Index) distinct(ctx context.Context, col string) ([]string, error) {
 // Recent returns up to limit sessions (cron included), most recently
 // active first, whose UID or native ID starts with prefix.
 func (x *Index) Recent(ctx context.Context, prefix string, limit int) ([]SessionInfo, error) {
-	esc := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(prefix) + "%"
+	esc := likeEscape(prefix) + "%"
 	rows, err := x.db.QueryContext(ctx, `SELECT `+sessionCols+` FROM sessions
 		WHERE uid LIKE ? ESCAPE '\' OR native_id LIKE ? ESCAPE '\' ORDER BY last_at DESC, uid LIMIT ?`, esc, esc, limit)
 	if err != nil {

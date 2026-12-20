@@ -398,3 +398,38 @@ func textOf(res *sdk.CallToolResult) string {
 	}
 	return b.String()
 }
+
+// TestThreadsListMetaFilters: repo, branch, cwd and model narrow
+// threads_list and threads_search like the CLI flags.
+func TestThreadsListMetaFilters(t *testing.T) {
+	idx := seed(t)
+	ctx := context.Background()
+	s := model.Session{Harness: model.HarnessOpencode, HostID: "h", HostName: "mini", Profile: "default", NativeID: "oc1",
+		Platform: "cli", Title: "Repo delegation", StartedAt: t0, GitRepo: "/home/u/code/histori", Cwd: "/home/u/code/histori/cmd",
+		Model: "claude-opus-4", Meta: map[string]string{model.MetaGitBranch: "main"}}
+	s.UID = model.SessionUID(s.Harness, s.HostID, s.Profile, s.NativeID)
+	m := model.Message{UID: "oc1m", Role: model.RoleUser, Text: "delegation in a repo", Time: t0}
+	if _, err := idx.Apply(ctx, index.Change{Session: s, Replace: true, Messages: []model.Message{m}}, index.Origin{}); err != nil {
+		t.Fatal(err)
+	}
+	cs := connect(t, idx)
+	for _, args := range []map[string]any{{"repo": "histori"}, {"branch": "main"}, {"cwd": "/home/u/code"}, {"model": "OPUS"},
+		{"repo": "/home/u/code/histori", "branch": "main", "model": "opus"}} {
+		var list ListOut
+		call(t, cs, "threads_list", args, &list)
+		if len(list.Sessions) != 1 || list.Sessions[0].UID != s.UID {
+			t.Errorf("list %v: %+v", args, list.Sessions)
+		}
+		args["query"] = "delegation"
+		var hits SearchOut
+		call(t, cs, "threads_search", args, &hits)
+		if len(hits.Hits) != 1 || hits.Hits[0].SessionUID != s.UID {
+			t.Errorf("search %v: %+v", args, hits.Hits)
+		}
+	}
+	var none ListOut
+	call(t, cs, "threads_list", map[string]any{"branch": "dev"}, &none)
+	if len(none.Sessions) != 0 {
+		t.Errorf("branch dev: %+v", none.Sessions)
+	}
+}

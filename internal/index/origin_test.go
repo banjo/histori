@@ -3,6 +3,7 @@ package index
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -167,5 +168,73 @@ func TestLocalNotInRecord(t *testing.T) {
 	raw, _ := json.Marshal(pl)
 	if strings.Contains(string(raw), `"local"`) {
 		t.Errorf("record carries local: %s", raw)
+	}
+}
+
+func TestMetaFilters(t *testing.T) {
+	ctx := context.Background()
+	x := open(t)
+	add := func(native, repo, branch, cwd, mdl string) string {
+		s := sess(native, "cli", "zebra "+native)
+		s.GitRepo, s.Cwd, s.Model = repo, cwd, mdl
+		if branch != "" {
+			s.Meta = map[string]string{model.MetaGitBranch: branch}
+		}
+		c := Change{Session: s, Replace: true, Messages: []model.Message{msg(native+"m", model.RoleUser, "zebra", 0)}}
+		if _, err := x.Apply(ctx, c, Origin{}); err != nil {
+			t.Fatal(err)
+		}
+		return native
+	}
+	add("a", "/home/u/code/histori", "main", "/home/u/code/histori/cmd", "anthropic/claude-opus-4")
+	add("b", "/srv/other-histori", "feat/x", "/a/b", "deepseek-flash")
+	add("c", "/srv/hist%ri", "", "/a/bc", "GPT-5")
+	add("d", "/srv/hist_ri", "main", "/a/b/c", "")
+	names := func(f Filter) string {
+		t.Helper()
+		l, err := x.List(ctx, f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, s := range l {
+			out = append(out, s.NativeID)
+		}
+		slices.Sort(out)
+		hits, err := x.Search(ctx, "zebra", f)
+		if err != nil || len(hits) != len(out) {
+			t.Fatalf("search %+v: %d hits for %d listed (%v)", f, len(hits), len(out), err)
+		}
+		return strings.Join(out, ",")
+	}
+	for _, c := range []struct {
+		f    Filter
+		want string
+	}{
+		{Filter{Repo: "histori"}, "a"},               // base name
+		{Filter{Repo: "/home/u/code/histori"}, "a"},  // full path
+		{Filter{Repo: "/home/u/code/histori/"}, "a"}, // trailing slash
+		{Filter{Repo: "other-histori"}, "b"},         // not a suffix match on "histori"
+		{Filter{Repo: "hist%ri"}, "c"},               // % is literal
+		{Filter{Repo: "hist_ri"}, "d"},               // _ is literal
+		{Filter{Branch: "main"}, "a,d"},
+		{Filter{Branch: "feat/x"}, "b"},
+		{Filter{Branch: "mai"}, ""},
+		{Filter{Cwd: "/a/b"}, "b,d"}, // itself and below, not /a/bc
+		{Filter{Cwd: "/a/b/"}, "b,d"},
+		{Filter{Cwd: "/home/u/code"}, "a"},
+		{Filter{Cwd: "/"}, "a,b,c,d"},
+		{Filter{Model: "OPUS"}, "a"}, // case-insensitive substring
+		{Filter{Model: "gpt"}, "c"},
+		{Filter{Model: "flash", Branch: "feat/x"}, "b"},
+		{Filter{Model: "flash", Branch: "main"}, ""},
+	} {
+		if got := names(c.f); got != c.want {
+			t.Errorf("%+v: %q, want %q", c.f, got, c.want)
+		}
+	}
+	st, err := x.Stats(ctx, &Filter{Branch: "main"}, 0)
+	if err != nil || st.Sessions != 2 {
+		t.Errorf("stats --branch: %d %v", st.Sessions, err)
 	}
 }

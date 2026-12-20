@@ -47,6 +47,7 @@ func statsCmd(a *app) *cobra.Command {
 	cmd.Flags().BoolVar(&asJSON, "json", false, usageJSON)
 	cmd.Flags().IntVar(&top, "top", 15, "number of tools to list (0 = all)")
 	ff.registerSource(cmd)
+	ff.registerPlace(cmd)
 	ff.registerTags(cmd)
 	return cmd
 }

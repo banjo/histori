@@ -26,6 +26,10 @@ const (
 	usageNotTag   = "skip sessions with this tag (repeatable)"
 	usageLocal    = "only sessions this machine keeps local ([sync] push rules)"
 	usageOrigin   = "only sessions created on this machine (local) or on others (remote)"
+	usageRepo     = "only sessions in this git repo (path or base name)"
+	usageBranch   = "only sessions on this git branch"
+	usageCwd      = "only sessions whose working directory is this one or below it"
+	usageModel    = "only sessions whose model contains this (any case)"
 )
 
 // originFlag is --origin: "local" or "remote", checked as the flag is
@@ -50,6 +54,7 @@ type filterFlags struct {
 	all                            bool
 	tags, anyTags, notTags         []string
 	origin                         originFlag
+	repo, branch, cwd, model       string
 }
 
 // registerTags adds the tag and host filters (shared with stats).
@@ -59,24 +64,34 @@ func (f *filterFlags) registerTags(cmd *cobra.Command) {
 	cmd.Flags().StringArrayVar(&f.notTags, "not-tag", nil, usageNotTag)
 }
 
-// registerSource adds --harness, --platform, --host and --origin (shared
-// with stats).
+// registerSource adds --harness, --platform, --host, --origin, --repo and
+// --branch (shared with stats and resume).
 func (f *filterFlags) registerSource(cmd *cobra.Command) {
 	cmd.Flags().StringVar(&f.harness, "harness", "", usageHarness)
 	cmd.Flags().StringVar(&f.platform, "platform", "", usagePlatform)
 	cmd.Flags().StringVar(&f.host, "host", "", usageHost)
 	cmd.Flags().Var(&f.origin, "origin", usageOrigin)
+	cmd.Flags().StringVar(&f.repo, "repo", "", usageRepo)
+	cmd.Flags().StringVar(&f.branch, "branch", "", usageBranch)
+}
+
+// registerPlace adds --cwd and --model. resume has its own flags of those
+// names (where to start the harness, which model to import with).
+func (f *filterFlags) registerPlace(cmd *cobra.Command) {
+	cmd.Flags().StringVar(&f.cwd, "cwd", "", usageCwd)
+	cmd.Flags().StringVar(&f.model, "model", "", usageModel)
 }
 
 // narrows reports whether a source or tag filter is set (stats).
 func (f *filterFlags) narrows() bool {
-	return f.harness != "" || f.platform != "" || f.host != "" || f.origin != "" ||
-		len(f.tags)+len(f.anyTags)+len(f.notTags) > 0
+	return f.harness != "" || f.platform != "" || f.host != "" || f.origin != "" || f.repo != "" || f.branch != "" ||
+		f.cwd != "" || f.model != "" || len(f.tags)+len(f.anyTags)+len(f.notTags) > 0
 }
 
 func (f *filterFlags) register(cmd *cobra.Command, defLimit int) {
 	f.registerTags(cmd)
 	f.registerSource(cmd)
+	f.registerPlace(cmd)
 	cmd.Flags().StringVar(&f.since, "since", "", usageSince)
 	cmd.Flags().IntVar(&f.limit, "limit", defLimit, usageLimit)
 	cmd.Flags().BoolVar(&f.all, "all", false, "include cron sessions")
@@ -85,7 +100,8 @@ func (f *filterFlags) register(cmd *cobra.Command, defLimit int) {
 
 func (f *filterFlags) filter(now time.Time) (index.Filter, error) {
 	out := index.Filter{Harness: f.harness, Platform: f.platform, Host: f.host, Limit: f.limit, All: f.all,
-		Tags: f.tags, AnyTags: f.anyTags, NotTags: f.notTags, LocalOnly: f.localOnly, Origin: string(f.origin)}
+		Tags: f.tags, AnyTags: f.anyTags, NotTags: f.notTags, LocalOnly: f.localOnly, Origin: string(f.origin),
+		Repo: f.repo, Branch: f.branch, Cwd: f.cwd, Model: f.model}
 	if err := out.NormalizeTags(); err != nil {
 		return out, err
 	}

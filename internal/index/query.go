@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path"
 	"strconv"
 	"strings"
 	"time"
@@ -144,6 +145,19 @@ type Filter struct {
 	// Origin keeps sessions created on this machine (OriginLocal) or on
 	// others (OriginRemote); "" keeps both.
 	Origin string
+	// Repo keeps sessions whose git repo is Repo or has the base name Repo.
+	Repo string
+	// Branch keeps sessions on this git branch (meta git_branch).
+	Branch string
+	// Cwd keeps sessions whose working directory is Cwd or under it.
+	Cwd string
+	// Model keeps sessions whose model contains Model, ignoring case.
+	Model string
+}
+
+// likeEscape escapes s for a LIKE pattern with ESCAPE '\'.
+func likeEscape(s string) string {
+	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
 }
 
 // NormalizeTags normalizes the tag filters (lowercase, validated).
@@ -201,6 +215,28 @@ func (f Filter) where(alias, hostID string) (string, []any) {
 	}
 	if f.LocalOnly {
 		conds = append(conds, alias+".withheld != 0")
+	}
+	if f.Repo != "" {
+		repo := strings.TrimRight(f.Repo, "/")
+		conds = append(conds, "("+alias+".git_repo = ? OR "+alias+`.git_repo LIKE ? ESCAPE '\')`)
+		args = append(args, repo, "%/"+likeEscape(repo))
+	}
+	if f.Branch != "" {
+		conds = append(conds, alias+".git_branch = ?")
+		args = append(args, f.Branch)
+	}
+	if f.Cwd != "" {
+		dir := path.Clean(f.Cwd)
+		if dir == "/" {
+			conds = append(conds, alias+".cwd LIKE '/%'")
+		} else {
+			conds = append(conds, "("+alias+".cwd = ? OR "+alias+`.cwd LIKE ? ESCAPE '\')`)
+			args = append(args, dir, likeEscape(dir)+"/%")
+		}
+	}
+	if f.Model != "" {
+		conds = append(conds, "instr(lower("+alias+".model), lower(?)) > 0")
+		args = append(args, f.Model)
 	}
 	switch {
 	case f.Origin == OriginLocal && hostID == "":
@@ -264,7 +300,7 @@ func (x *Index) Resolve(ctx context.Context, ref string) (string, error) {
 	if !errors.Is(err, sql.ErrNoRows) {
 		return "", err
 	}
-	esc := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(ref)
+	esc := likeEscape(ref)
 	uids, err := x.sessionUIDs(ctx, `SELECT uid FROM sessions WHERE uid LIKE ? ESCAPE '\' OR native_id LIKE ? ESCAPE '\' LIMIT 6`,
 		esc+"%", esc+"%")
 	if err != nil {

@@ -474,3 +474,51 @@ func TestUpgradeServiceDarwin(t *testing.T) {
 		t.Errorf("requests %v", e.srv.Requests())
 	}
 }
+
+func TestUpgradeBreaking(t *testing.T) {
+	e := newUpgradeEnv(t, "v0.1.1", "v0.1.3")
+	v2, _ := upgrade.ParseVersion("v0.1.2")
+	e.srv.Add(upgradetest.Release{Tag: "v0.1.2", Body: "### Breaking\n\n- **config:** [old] is now [new]; run `histori service install`\n\n### Fixes\n- x\n",
+		Assets: map[string][]byte{upgrade.AssetName(v2, "linux", "amd64"): upgradetest.Archive(t, "binary v0.1.2")}})
+	old := stdinTTY
+	stdinTTY = func(io.Reader) bool { return true }
+	t.Cleanup(func() { stdinTTY = old })
+	out, errOut, code := e.m.run("\n", "upgrade")
+	if code != 1 || !strings.Contains(errOut, "Upgrade? [y/N] ") || !strings.Contains(errOut, "nothing changed") ||
+		!strings.Contains(out, "Breaking changes in v0.1.2:\n  - **config:** [old] is now [new]; run `histori service install`\n") {
+		t.Fatalf("exit %d\n%s\n%s", code, out, errOut)
+	}
+	if e.downloads() != 0 || e.binBytes() != oldBinary {
+		t.Error("changed after the default answer")
+	}
+	e.expect([]string{"upgrade"}, 1) // stdin is empty now: no answer
+	out, _, code = e.m.run("y\n", "upgrade")
+	if code != 0 || e.binBytes() != "binary v0.1.3" {
+		t.Fatalf("exit %d\n%s", code, out)
+	}
+
+	// --json carries the notes.
+	e2 := newUpgradeEnv(t, "v0.1.1", "v0.1.3")
+	e2.srv.Add(upgradetest.Release{Tag: "v0.1.2", Body: "## Breaking\nmigrate\n",
+		Assets: map[string][]byte{upgrade.AssetName(v2, "linux", "amd64"): upgradetest.Archive(t, "binary v0.1.2")}})
+	jout, jerr := e2.expect([]string{"upgrade", "--yes", "--json"}, 0)
+	var rep upgradeReport
+	if err := json.Unmarshal([]byte(jout), &rep); err != nil {
+		t.Fatalf("%v\n%s", err, jout)
+	}
+	if len(rep.Breaking) != 1 || rep.Breaking[0] != (upgrade.Note{Version: "v0.1.2", Text: "migrate"}) {
+		t.Errorf("breaking %+v", rep.Breaking)
+	}
+	if !strings.Contains(jerr, "Breaking changes in v0.1.2:") {
+		t.Errorf("stderr:\n%s", jerr)
+	}
+}
+
+func TestUpgradeNotesRateLimited(t *testing.T) {
+	e := newUpgradeEnv(t, "v0.1.1", "v0.1.2")
+	e.srv.NotesStatus = 403
+	e.expect([]string{"upgrade", "--yes"}, 0, "release notes unavailable (GitHub API rate limit reached): https://github.com/banjo/histori/releases", "upgraded ")
+	if e.binBytes() != "binary v0.1.2" {
+		t.Errorf("binary %q", e.binBytes())
+	}
+}

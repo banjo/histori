@@ -503,6 +503,7 @@ func TestReleaseNotes(t *testing.T) {
 	commit("chore(deps): bump")
 	commit("ci: faster")
 	b := commit("refactor(b)!: drop the old flag")
+	c := commit("feat(x)!: new config layout")
 	git("tag", "-a", "v0.2.0", "-m", "v0.2.0")
 	commit("feat: after the tag")
 
@@ -516,8 +517,9 @@ func TestReleaseNotes(t *testing.T) {
 		}
 		return string(out)
 	}
-	want := "### Features\n\n- **a:** x (" + a + ")\n\n### Fixes\n\n- y (" + y + ")\n\n" +
-		"### Other\n\n- w (" + w + ")\n- **breaking:** **b:** drop the old flag (" + b + ")\n\nChanges since v0.1.0.\n"
+	want := "### Breaking\n\n- **b:** drop the old flag (" + b + ")\n- **x:** new config layout (" + c + ")\n\n" +
+		"### Features\n\n- **a:** x (" + a + ")\n\n### Fixes\n\n- y (" + y + ")\n\n" +
+		"### Other\n\n- w (" + w + ")\n\nChanges since v0.1.0.\n"
 	if got := notes("v0.2.0"); got != want {
 		t.Errorf("v0.2.0 notes:\n%s\nwant:\n%s", got, want)
 	}

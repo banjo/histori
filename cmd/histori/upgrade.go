@@ -92,6 +92,16 @@ type upgradeReport struct {
 	// restarted, stopped, not-installed, other-binary, unsupported or
 	// failed.
 	Service string `json:"service,omitempty"`
+	// Breaking holds the Breaking section of every release after Current
+	// up to Target, oldest first.
+	Breaking []upgrade.Note `json:"breaking,omitempty"`
+	// NotesError says why the release notes could not be read.
+	NotesError string `json:"notes_error,omitempty"`
+}
+
+// indent prefixes every line of s.
+func indent(s, prefix string) string {
+	return prefix + strings.ReplaceAll(s, "\n", "\n"+prefix)
 }
 
 func upgradeCmd(a *app) *cobra.Command {
@@ -109,8 +119,10 @@ binary, symlinks to it keep working and the previous one stays next to
 it as .` + brand.Name + `.old. If the new binary fails after the swap, the old
 one is put back. It never uses sudo.
 
---yes does not ask; without a terminal,
---yes is required. --check only reports and changes nothing.
+Before asking, it prints the "Breaking" section of every release after
+this version up to the target, and then the answer defaults to no.
+--yes does not ask; without a terminal, --yes is required. --check only
+reports and changes nothing.
 
 A binary installed by Homebrew or go install, or a development build,
 is left alone: upgrade exits 4 and prints the command to use instead.
@@ -234,14 +246,35 @@ func (a *app) runUpgrade(ctx context.Context, f upgradeFlags) error {
 	if rep.Downgrade {
 		fmt.Fprintf(info, "downgrading %s%s%s\n", cur, arrow, target)
 	}
+	// The Breaking notes are best effort: without them the upgrade goes on.
+	notes, err := src.Notes(ctx, curV, target)
+	if err != nil {
+		rep.NotesError = err.Error()
+		fmt.Fprintf(info, "release notes unavailable (%v): %s\n", err, brand.ReleasesURL)
+	}
+	rep.Breaking = notes
+	for _, n := range notes {
+		fmt.Fprintf(info, "\nBreaking changes in %s:\n%s\n", n.Version, indent(n.Text, "  "))
+	}
+	if len(notes) > 0 {
+		fmt.Fprintln(info)
+	}
 	if !f.yes {
 		fmt.Fprintf(info, "upgrade %s %s%s%s\n  %s\n", brand.Name, cur, arrow, target, path)
-		ans, err := a.readLine("Upgrade? [Y/n] ")
+		prompt, yesByDefault := "Upgrade? [Y/n] ", true
+		if len(notes) > 0 {
+			prompt, yesByDefault = "Upgrade? [y/N] ", false
+		}
+		ans, err := a.readLine(prompt)
 		if err != nil {
 			return &exitError{code: 1, msg: "nothing changed"}
 		}
 		switch strings.ToLower(ans) {
-		case "", "y", "yes":
+		case "y", "yes":
+		case "":
+			if !yesByDefault {
+				return &exitError{code: 1, msg: "nothing changed"}
+			}
 		default:
 			return &exitError{code: 1, msg: "nothing changed"}
 		}

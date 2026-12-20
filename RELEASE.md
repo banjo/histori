@@ -5,8 +5,23 @@
 histori is new, so for now **only patch versions are released**: `v0.1.1`,
 `v0.1.2`, `v0.1.3`, ... No minor or major bumps until the maintainer decides
 the project has settled. A breaking change in this phase is still a patch
-release: say so under "Breaking" in the release notes and, if the config
-or the sync format changes, give the migration in the notes.
+release: mark its commit `type!:` and give the migration under
+`### Breaking` in the release notes.
+
+## The Breaking section
+
+`scripts/release-notes.sh` puts every `type!:` commit into a leading
+`### Breaking` section. Before replacing the binary, `histori upgrade`
+prints the `### Breaking` (or `## Breaking`) section of every release the
+user crosses and makes "no" the default answer. So:
+
+- Write the migration there: what changed and the command to run (for
+  example `histori service install` when the service definition changed,
+  or the config key to rename).
+- Edit the published release on GitHub to add or fix it: `upgrade` reads
+  the bodies as they are now.
+- Never remove the section from an old release: users several patches
+  behind still cross it.
 
 - Next version = latest tag with the patch number plus one.
 - Tags are never moved or deleted (a ruleset enforces it). A broken release

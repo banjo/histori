@@ -4,9 +4,12 @@
 #
 #   scripts/release-notes.sh v0.2.0 > notes.md
 #
-# feat → Features, fix → Fixes, perf/refactor/docs → Other (with a "!"
-# breaking marker kept); test, ci, chore, style and build are left out, as
-# are merge commits. "type(scope): text" becomes "**scope:** text (sha)".
+# A breaking commit ("type!:" or "type(scope)!:", any type) goes to a
+# leading Breaking section; `histori upgrade` prints that section to
+# everyone who upgrades across the release. The rest: feat → Features,
+# fix → Fixes, perf/refactor/docs → Other; test, ci, chore, style and
+# build are left out, as are merge commits. "type(scope): text" becomes
+# "**scope:** text (sha)".
 set -eu
 
 tag=${1:?usage: release-notes.sh <tag>}
@@ -26,15 +29,15 @@ git log --no-merges --format='%h %s' "$range" | awk -v prev="$prev" '
     if (!match(subject, /^[a-z]+(\([^)]*\))?!?: /)) { other[++no] = "- " subject " (" sha ")"; next }
     head = substr(subject, 1, RLENGTH - 2)
     text = substr(subject, RLENGTH + 1)
-    breaking = ""
-    if (head ~ /!$/) { breaking = "**breaking:** "; head = substr(head, 1, length(head) - 1) }
+    breaking = 0
+    if (head ~ /!$/) { breaking = 1; head = substr(head, 1, length(head) - 1) }
     type = head; scope = ""
     if ((i = index(head, "(")) > 0) { type = substr(head, 1, i - 1); scope = substr(head, i + 1, length(head) - i - 1) }
-    line = "- " breaking (scope != "" ? "**" scope ":** " : "") text " (" sha ")"
-    if (type == "feat") feat[++nf] = line
+    line = "- " (scope != "" ? "**" scope ":** " : "") text " (" sha ")"
+    if (breaking) brk[++nb] = line
+    else if (type == "feat") feat[++nf] = line
     else if (type == "fix") fix[++nx] = line
     else if (type == "perf" || type == "refactor" || type == "docs") other[++no] = line
-    else if (breaking != "") other[++no] = line
   }
   function section(title, arr, n,   k) {
     if (n == 0) return
@@ -44,6 +47,7 @@ git log --no-merges --format='%h %s' "$range" | awk -v prev="$prev" '
     for (k = n; k >= 1; k--) print arr[k]   # oldest first
   }
   END {
+    section("Breaking", brk, nb)
     section("Features", feat, nf)
     section("Fixes", fix, nx)
     section("Other", other, no)

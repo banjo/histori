@@ -31,8 +31,25 @@ $ histori show 20261218_164033
 
 ## Install
 
-Linux and macOS (amd64, arm64). Pick one. Homebrew is the easiest way to
-stay up to date.
+Linux and macOS (amd64, arm64). Which one:
+
+- **macOS:** [Homebrew](#homebrew), `brew install banjo/tap/histori`.
+- **Linux desktop with Homebrew:** [Homebrew](#homebrew) too.
+- **Linux without Homebrew, servers, containers:** the
+  [install script](#install-script), into `~/.local/bin`, no sudo:
+
+  ```sh
+  curl -fsSL https://github.com/banjo/histori/releases/latest/download/install.sh | sh
+  ```
+
+- **Windows:** not a first-class target yet: no install script, no
+  `histori service`, no `histori upgrade`. Download the
+  `windows_amd64.zip` from the
+  [releases page](https://github.com/banjo/histori/releases) and fetch a
+  new one to upgrade.
+
+After that, `histori upgrade` keeps Homebrew, install-script, manual and
+`go install` installs current (see [Upgrading](#upgrading)).
 
 ### Homebrew
 

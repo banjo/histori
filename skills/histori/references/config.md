@@ -81,3 +81,13 @@ per adapter: `reasoning` (`full`, `marker`, `drop`); global: `clip_bytes`.
 
 `histori ingest --rebuild` re-reads every session under the current
 policy, rewrites what changed (and syncs it) and compacts the index.
+
+Session metadata (repo, branch, model, provider, tokens, cost) is
+refilled by itself: after an upgrade that maps more of it, the next
+ingest (CLI, `sync` or the service) re-reads metadata only and pushes one
+small record per changed session; the summary says `N metadata
+refreshed`. `histori ingest --refresh-meta` does the same for every
+session, for a branch or token change the harness made without a new
+message. It never edits tags: its stderr hint about missing host tags
+names `histori host tag add <tags> --apply-existing`, which is the
+user's decision.

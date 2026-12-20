@@ -112,7 +112,7 @@ verdict in its exit code: 0 running, 3 stopped, 4 not installed.
 - New machine, install, upgrade, sign-in, pairing, background service:
   [references/setup.md](references/setup.md).
 - Settings, tags, which sources are read, tool storage policy, redaction,
-  `ingest --rebuild`, removing sessions:
+  `ingest --rebuild`, `ingest --refresh-meta`, removing sessions:
   [references/config.md](references/config.md).
 
 Full-screen commands (`histori` alone, `browse`, `settings`, `config edit`,

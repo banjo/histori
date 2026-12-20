@@ -79,6 +79,36 @@ sessions have no end time: opencode has no notion of one.
 `sessions.git_branch` is an indexed column derived from `meta`, so it
 needs no rewrite of older rows; `meta` is what syncs.
 
+### After an upgrade
+
+Each adapter numbers its metadata mapping, and the index remembers per
+source session (`ingest_state.meta_version`, on this machine only) which
+mapping last read it. When an upgrade maps more metadata, the first
+ingest afterwards (`histori ingest`, `histori sync` or the background
+service) re-reads the metadata of this machine's sessions that were read
+with the older mapping. It reads no messages and rewrites none. A session
+whose metadata changed queues one small `session.meta` record (about
+0.7 KB compressed, about 1 KB on the wire); one without new metadata
+queues nothing. On a Hermes machine with ~1,600 sessions that is about
+1.6 MB pushed once. The summary line says `N metadata refreshed`. New
+metadata can match a `[sync]` push rule (repo, path); such a session
+becomes withheld like any other.
+
+Sessions from your other machines get their new metadata when those
+machines upgrade and push it. Forgotten sessions stay forgotten,
+sessions deleted from their source keep what they have, and tags are
+never changed.
+
+`histori ingest --refresh-meta` re-reads every session's metadata the
+same way, whatever its version. A harness can change a session's
+metadata without adding a message (Hermes' revision does not cover the
+branch or the token counts), and such a change is otherwise picked up
+with the session's next message. Unlike `--rebuild` it leaves messages,
+checkpoints and tags alone. If this machine has `[host] tags` that some
+of its sessions lack (for example after `host tag add --no-apply`), it
+prints how many and the `histori host tag add <tags> --apply-existing`
+command, and adds none.
+
 ## The tool policy
 
 Every tool input and output goes through one of four modes:

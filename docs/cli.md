@@ -117,6 +117,11 @@ An agent, CI job or script should:
   importing. Without a terminal resume never asks. Over MCP,
   `threads_resume` returns the same command and the import's size and
   imports nothing. See [resume.md](resume.md).
+- **After an upgrade, nothing to do.** The first ingest re-reads the
+  metadata an older version did not store and syncs only what changed
+  (`N metadata refreshed` in the summary).
+  `ingest --refresh-meta` forces it for every session; it excludes
+  `--rebuild`. See [storage.md](storage.md#after-an-upgrade).
 - **Keep a machine's own sessions local with `sync push off`.** This is
   the same as `config set sync.push false`. The machine still pulls
   everything. `sync status --json` reports the policy and how many

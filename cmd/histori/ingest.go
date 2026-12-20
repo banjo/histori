@@ -1,14 +1,18 @@
 package main
 
 import (
+	"context"
 	"fmt"
+	"strings"
 
 	"github.com/spf13/cobra"
+
+	"github.com/banjo/histori/internal/brand"
 )
 
 func ingestCmd(a *app) *cobra.Command {
 	var only []string
-	var rebuild bool
+	var rebuild, refreshMeta bool
 	cmd := &cobra.Command{
 		Use:   "ingest",
 		Short: "Read changed sessions from every enabled source into the index",
@@ -18,7 +22,15 @@ func ingestCmd(a *app) *cobra.Command {
 policy: stored content that changes (e.g. a tool now dropped or clipped
 smaller) is rewritten and synced, and the full-text index follows the
 current index_input / index_output settings. Without it, policy changes
-apply to sessions as they are next read.`,
+apply to sessions as they are next read.
+
+--refresh-meta re-reads every session's metadata (repo, branch, model,
+tokens, cost, ...) without reading messages, and syncs a small metadata
+record for each session whose metadata changed. This runs by itself on
+the first ingest after an upgrade that maps more metadata (ingest, sync
+and the background service all ingest); use it when a source changed a
+session's metadata without a new message. Unlike --rebuild it leaves
+messages, tags and checkpoints alone.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			eng, err := a.engine(cmd.Context())
@@ -30,8 +42,20 @@ apply to sessions as they are next read.`,
 					return err
 				}
 			}
+			if refreshMeta {
+				if err := eng.Index.ResetMetaVersion(cmd.Context()); err != nil {
+					return err
+				}
+			}
 			st, err := eng.Run(cmd.Context(), only)
-			fmt.Fprintln(a.out, st)
+			line := st.String()
+			if refreshMeta && st.Refreshed == 0 {
+				line += ", 0 metadata refreshed"
+			}
+			fmt.Fprintln(a.out, line)
+			if refreshMeta && err == nil {
+				a.hostTagHint(cmd.Context())
+			}
 			if err != nil || !rebuild {
 				return err
 			}
@@ -47,5 +71,32 @@ apply to sessions as they are next read.`,
 	}
 	cmd.Flags().StringSliceVar(&only, "only", nil, "only these adapters (hermes, opencode)")
 	cmd.Flags().BoolVar(&rebuild, "rebuild", false, "re-read every session and re-apply the tool policy")
+	cmd.Flags().BoolVar(&refreshMeta, "refresh-meta", false, "re-read every session's metadata (no messages) and sync what changed")
+	cmd.MarkFlagsMutuallyExclusive("rebuild", "refresh-meta")
 	return cmd
+}
+
+// hostTagHint says how many of this machine's sessions lack its [host]
+// tags, and how to add them. It changes nothing: a machine whose tags
+// were added with --no-apply keeps its older sessions as they are.
+func (a *app) hostTagHint(ctx context.Context) {
+	cfg, err := a.config()
+	if err != nil || len(cfg.Host.Tags) == 0 {
+		return
+	}
+	idx, err := a.index(ctx)
+	if err != nil {
+		return
+	}
+	host, err := a.hostInfo()
+	if err != nil {
+		return
+	}
+	n, err := idx.CountTagEdit(ctx, host.ID, cfg.Host.Tags, nil)
+	if err != nil || n == 0 {
+		return
+	}
+	tags := strings.Join(cfg.Host.Tags, " ")
+	fmt.Fprintf(a.errOut, "%d sessions from this machine lack its host tags (%s); `%s host tag add %s --apply-existing` adds them\n",
+		n, tags, brand.Name, tags)
 }

@@ -110,5 +110,5 @@ verdict in its exit code: 0 running, 3 stopped, 4 not installed.
   [references/config.md](references/config.md).
 
 Full-screen commands (`histori` alone, `browse`, `settings`, `config edit`,
-`status --watch`) need a terminal; hand them to the user or use the plain
+`status --watch`, `resume` without a session) need a terminal; hand them to the user or use the plain
 equivalents (`search`/`list`/`show`, `config set`, `status`).

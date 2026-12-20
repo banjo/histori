@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/banjo/histori/internal/policy"
 	"github.com/banjo/histori/internal/resume"
 	"github.com/banjo/histori/internal/transcript"
+	"github.com/banjo/histori/internal/tui/browse"
 )
 
 // resumeOpts are the flags of `histori resume`.
@@ -74,6 +76,12 @@ turns are left out to fit --max-tokens; --last N keeps the last N user
 turns. When the new session is read back, histori shows it as a resume of
 the source, with only the messages added after the import.
 
+Without a session, on a terminal, histori opens the session browser
+(newest first; type to search, filter with --harness, --platform,
+--host, --since, --tag, --any-tag, --not-tag, --all) and resumes the one
+chosen with Enter; leaving the browser resumes nothing. Without a
+terminal it exits 2: pass a session.
+
 Resuming the same session again opens the earlier import; --new imports
 a fresh copy. --export writes the converted JSON instead of importing.
 
@@ -87,16 +95,37 @@ starts.`
 
 func resumeCmd(a *app) *cobra.Command {
 	var o resumeOpts
+	var ff filterFlags
 	cmd := &cobra.Command{
-		Use:   "resume <uid-or-prefix>",
+		Use:   "resume [uid-or-prefix]",
 		Short: "Continue a session in opencode or Hermes",
 		Long:  resumeLong,
-		Args:  cobra.ExactArgs(1),
+		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			o.maxTokensSet = cmd.Flags().Changed("max-tokens")
-			return a.resume(cmd.Context(), args[0], o)
+			if len(args) == 1 {
+				for _, n := range pickerFlags {
+					if cmd.Flags().Changed(n) {
+						return fmt.Errorf("--%s picks from the browser; give either a session or filters", n)
+					}
+				}
+				return a.resume(cmd.Context(), args[0], o)
+			}
+			f, err := ff.filter(time.Now())
+			if err != nil {
+				return err
+			}
+			uid, err := a.pickResume(cmd.Context(), f)
+			if err != nil || uid == "" {
+				return err // "": the browser was left; nothing to resume
+			}
+			return a.resume(cmd.Context(), uid, o)
 		},
 	}
+	ff.registerTags(cmd)
+	ff.registerSource(cmd)
+	cmd.Flags().StringVar(&ff.since, "since", "", usageSince)
+	cmd.Flags().BoolVar(&ff.all, "all", false, "include cron sessions")
 	f := cmd.Flags()
 	f.StringVar(&o.in, "in", "", "harness to continue in: opencode or hermes (default [resume] target, opencode)")
 	f.StringVar(&o.cwd, "cwd", "", "directory to start the harness in (must exist)")
@@ -114,6 +143,21 @@ func resumeCmd(a *app) *cobra.Command {
 	f.BoolVar(&o.yes, "yes", false, "import without asking, however large")
 	f.BoolVar(&o.fresh, "new", false, "import a fresh copy even if the session was resumed before")
 	return cmd
+}
+
+// pickerFlags filter the browser of `resume` without an argument.
+var pickerFlags = []string{"tag", "any-tag", "not-tag", "harness", "platform", "host", "since", "all"}
+
+// pickResume lets the user choose the session to resume in the browser
+// (drawn on stderr, as browse --print). It returns "" when the browser is
+// left without choosing.
+func (a *app) pickResume(ctx context.Context, f index.Filter) (string, error) {
+	if !stdinTTY(a.stdin) || !a.mode.ErrStyled || a.mode.Accessible {
+		return "", &exitError{code: 2, msg: fmt.Sprintf("pass a session: %s resume <uid> (`%s list` or `%s search` finds one)",
+			brand.Name, brand.Name, brand.Name)}
+	}
+	uid, _, err := a.browse(ctx, browse.Options{Filter: f, Print: true, Back: "quit"}, a.errOut)
+	return uid, err
 }
 
 // target returns the registered adapter named name that can open sessions.

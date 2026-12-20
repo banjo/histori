@@ -37,6 +37,14 @@ env FAKE_EXIT=
 exec cat fake.log
 stdout '"prog":"hermes","args":\["--resume","20261218_100000_disc0001"\],"dir":".*/proj","hermes_home":".*/hermes"'
 
+# Without a session the browser picks one; a script has no terminal:
+# exit 2 (checked in TestResumePicker) and the hint.
+! exec histori resume
+! stdout .
+stderr 'pass a session: histori resume <uid>'
+! exec histori resume ses_v2a --harness opencode
+stderr '--harness picks from the browser'
+
 # Refs fail like show.
 ! exec histori resume hermes/
 stderr 'ambiguous'

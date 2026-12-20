@@ -9,6 +9,8 @@ then opened.
 
 ```sh
 histori resume disc0001                    # a Hermes Discord thread, continued in opencode
+histori resume                             # choose it in the session browser first
+histori resume --harness hermes --tag jobb # the browser, filtered
 histori resume 3f2a --cwd ~/code/app       # start opencode in this directory
 histori resume 3f2a --print                # import if needed, print the command, run nothing
 histori resume 3f2a --json                 # the same as a plan (action, command, uid, ...)
@@ -128,6 +130,8 @@ the index.
 
 | flag | what it does |
 |---|---|
+| no session | on a terminal, the session browser (newest first, type to search) picks it; Enter resumes the chosen one as `histori resume <uid>` would, and leaving the browser resumes nothing (exit 0). Without a terminal: exit 2 and `pass a session: histori resume <uid>` |
+| `--harness`, `--platform`, `--host`, `--since`, `--tag`, `--any-tag`, `--not-tag`, `--all` | filter that browser, as with `list`; with a session they are an error |
 | `--in opencode\|hermes` | the harness to continue in (default `[resume] target`, opencode) |
 | `--cwd DIR` | the directory to start in; default the session's directory when it exists here, else the current one |
 | `--print`, `--json` | print the command or the plan instead of running it; an import still happens |

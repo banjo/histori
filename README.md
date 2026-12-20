@@ -168,6 +168,7 @@ default; turn it on per tool with `index_output = true` (below).
 
 ```sh
 histori resume <uid-or-prefix>                 # continue it in opencode
+histori resume                                 # pick it in the browser first (a terminal; --harness, --host, --tag, ... filter)
 histori resume disc0001                        # a Hermes Discord thread, as a new opencode session
 histori resume disc0001 --in hermes            # a Hermes session of this machine, in Hermes
 histori resume <ref> --print                   # import if needed, print the command, run nothing

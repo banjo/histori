@@ -6,6 +6,8 @@ import (
 	"runtime/debug"
 	"strings"
 	"testing"
+
+	"github.com/banjo/histori/internal/upgrade"
 )
 
 func TestVersionLine(t *testing.T) {
@@ -51,6 +53,32 @@ func TestVersionModuleFallback(t *testing.T) {
 		version, commit, date, readBuildInfo = tc.version, "", "", tc.read
 		if got := versionLine(); got != tc.want {
 			t.Errorf("%s: versionLine() = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestBuildVersionKind(t *testing.T) {
+	oldV, oldRead := version, readBuildInfo
+	t.Cleanup(func() { version, readBuildInfo = oldV, oldRead })
+	mod := func(v string) func() (*debug.BuildInfo, bool) {
+		return func() (*debug.BuildInfo, bool) { return &debug.BuildInfo{Main: debug.Module{Version: v}}, true }
+	}
+	for _, tc := range []struct {
+		ld, mod, shown string
+		kind           upgrade.Kind
+	}{
+		{"v0.1.1", "", "v0.1.1", upgrade.KindRelease},
+		{"dev", "v0.1.1", "v0.1.1", upgrade.KindGoInstall},
+		{"dev", "(devel)", "dev", upgrade.KindDev},
+		{"dev-abc1234", "(devel)", "dev-abc1234", upgrade.KindDev},
+	} {
+		version, readBuildInfo = tc.ld, mod(tc.mod)
+		ld, m := buildVersion()
+		if got := shownVersion(); got != tc.shown {
+			t.Errorf("%s/%s: shown %s", tc.ld, tc.mod, got)
+		}
+		if got := upgrade.Classify("/home/u/.local/bin/histori", ld, m); got != tc.kind {
+			t.Errorf("%s/%s: kind %s", tc.ld, tc.mod, got)
 		}
 	}
 }

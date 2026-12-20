@@ -25,14 +25,30 @@ var (
 // readBuildInfo is a seam for tests.
 var readBuildInfo = debug.ReadBuildInfo
 
+// buildVersion is the version -ldflags set ("dev" without) and the main
+// module's version in the build info ("" without build info).
+func buildVersion() (ldVersion, moduleVersion string) {
+	if bi, ok := readBuildInfo(); ok {
+		moduleVersion = bi.Main.Version
+	}
+	return version, moduleVersion
+}
+
+// shownVersion is this binary's version: the ldflags one, or the module
+// version of a `go install …@vX` build.
+func shownVersion() string {
+	v, mod := buildVersion()
+	if v == "dev" && mod != "" && mod != "(devel)" {
+		return mod
+	}
+	return v
+}
+
 // versionLine is what `histori version` prints, e.g.
 // "histori v0.1.0 (commit abc1234, 2026-12-19T10:00:00Z, go1.27.3 linux/amd64)".
 func versionLine() string {
-	v, c, d, dirty := version, commit, date, false
+	v, c, d, dirty := shownVersion(), commit, date, false
 	bi, ok := readBuildInfo()
-	if ok && v == "dev" && bi.Main.Version != "" && bi.Main.Version != "(devel)" {
-		v = bi.Main.Version
-	}
 	if ok && c == "" {
 		for _, s := range bi.Settings {
 			switch s.Key {

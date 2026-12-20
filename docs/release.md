@@ -119,9 +119,36 @@ release workflow from the tagged commit):
 gh attestation verify histori_0.1.1_linux_amd64.tar.gz -R banjo/histori
 ```
 
-There is no `histori upgrade` yet. After replacing the binary, run
-`histori service restart` if the background service is installed (or
-`histori service install` if the binary now lives somewhere else).
+After replacing the binary by hand, run `histori service restart` if the
+background service is installed (or `histori service install` if the
+binary now lives somewhere else). `histori upgrade` does both.
+
+## Self-update
+
+`histori upgrade` (on a binary from a release archive) does what the
+install script does, in Go:
+
+1. Finds the latest tag from the `releases/latest` redirect (no API
+   token, no rate limit), or takes `--version`.
+2. Downloads `checksums.txt` of that tag (a 404 means there is no such
+   release), then `histori_<version>_<os>_<arch>.tar.gz` for the running
+   binary's OS and CPU, and checks the archive's SHA-256 against its line.
+3. Extracts only the regular file `histori` at the archive root next to
+   the old binary, runs `<new> version`, links the old binary to
+   `.histori.old`, renames the new one over it and runs `version` again;
+   if that fails, the old one is renamed back.
+4. Restarts `histori service` if it runs this binary.
+
+The checksum protects the download in transit. It does not prove who
+built the archive: `upgrade` does not verify the attestations
+(that needs a Sigstore client and trust root in the binary, or `gh` with
+a login). Run `gh attestation verify` as above when that matters.
+
+Before asking, `upgrade` prints the `### Breaking` section of every
+release between the running version and the target, read from the
+GitHub API (best effort: 60 requests an hour without a token; when that
+fails it says so and goes on). `scripts/release-notes.sh` fills that
+section from `type!:` commits; see [RELEASE.md](../RELEASE.md).
 
 ## The server is deployed separately
 

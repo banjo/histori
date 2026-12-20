@@ -71,6 +71,7 @@ wrote them down.
 | `HISTORI_SERVER_URL` | sync server |
 | `HISTORI_KEYRING=file` | keep secrets in a file instead of the OS keyring |
 | `HISTORI_TOKEN` | device token override |
+| `HISTORI_UPGRADE_URL` | base URL `upgrade` and the `status` release check use instead of github.com and api.github.com (a mirror with the same paths, or a test server) |
 | `HERMES_HOME`, `OPENCODE_DB` | where the harness data lives |
 
 ## Using histori from an agent
@@ -81,8 +82,8 @@ An agent, CI job or script should:
   output is not a terminal anyway, but plain mode makes sure that no
   prompt or menu ever waits for a key.
 - **Read `--json`.** `list`, `search`, `show`, `stats`, `tools`,
-  `status`, `config list`, `init --yes`, `resume` and `commands` take
-  `--json`.
+  `status`, `config list`, `init --yes`, `resume`, `upgrade` and
+  `commands` take `--json`.
   The shapes are stable. New fields may appear, and existing ones keep
   their names.
 - **Discover the tree with `histori commands --json`.** It gives every
@@ -116,6 +117,13 @@ An agent, CI job or script should:
   sessions it withholds. `sync backfill` and `sync unpush` ask before they
   act; give `--yes` without a terminal (exit 1 otherwise), or
   `sync backfill --dry-run` to only list.
+- **Upgrade with `upgrade --check --json`, then `upgrade --yes --json`.**
+  `--check` changes nothing and exits 3 when another release exists;
+  `command` in its JSON is what upgrades this install. `--yes` installs
+  it without asking, so show the user the `breaking` notes it returns
+  (each release's "Breaking" section, oldest first) when there are any.
+  Exit 4 means Homebrew or `go install` owns the binary: run the
+  `command` instead.
 
 Exit codes:
 
@@ -123,9 +131,9 @@ Exit codes:
 |---|---|
 | 0 | success |
 | 1 | error (message on stderr); `browse --print` with nothing chosen |
-| 2 | `init`: bad flags, or no terminal without `--yes`; `browse`, `settings`: no terminal; `resume`: no session and no terminal; `service install`: unsupported OS |
-| 3 | `service status`: installed but not running |
-| 4 | `service status`: not installed |
+| 2 | `init`, `upgrade`: bad flags, or no terminal without `--yes`; `browse`, `settings`: no terminal; `resume`: no session and no terminal; `service install`, `upgrade`: unsupported OS (Windows) |
+| 3 | `service status`: installed but not running; `upgrade --check`: another release is available |
+| 4 | `service status`: not installed; `upgrade`: the binary is not a release install (Homebrew, `go install` or a development build), nothing changed |
 | any | `resume`: after a launch, the harness's own exit code (`exit_code_from: "harness"` in `commands --json`) |
 
 **What needs a person.** These steps are deliberately not automatable:

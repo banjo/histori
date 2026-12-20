@@ -5,10 +5,8 @@ Each step ends on an observable state; check it before the next.
 1. **Install.** One of: `brew install banjo/tap/histori`; the install script
    `curl -fsSL https://github.com/banjo/histori/releases/latest/download/install.sh | sh`
    (into `~/.local/bin`, no sudo); `go install github.com/banjo/histori/cmd/histori@latest`.
-   Done when `histori version` prints a version. There is no
-   `histori upgrade`: upgrade the way it was installed (`brew upgrade histori`,
-   or the install script again), then `histori service restart`. Use
-   `histori service`, not `brew services`.
+   Done when `histori version` prints a version. Use `histori service`, not
+   `brew services`. Later versions: [Upgrading](#upgrading).
 2. **Local index.**
    `histori init --yes --json [--host-name N] [--adapters hermes,opencode] [--tag T] [--no-ingest]`
    writes the config and runs the first ingest without prompting; omitted
@@ -39,3 +37,29 @@ Each step ends on an observable state; check it before the next.
 
 `histori init` without `--yes` is the interactive wizard for all of the
 above; it needs a terminal (exit 2 otherwise).
+
+## Upgrading
+
+Upgrade when the user asks; `histori status` shows
+`upgrade: vX.Y.Z available (run: <command>)` (JSON `upgrade.available`)
+when a newer release exists.
+
+1. `histori upgrade --check --json`. Exit 0: up to date, done. Exit 3:
+   another release exists; `command` upgrades this install and `install`
+   says how it was installed.
+2. `install` is `release`: `histori upgrade --yes --json`. Done when it
+   exits 0 with `"upgraded": true`. Relay every `breaking` note to the
+   user: it is that release's migration, and `--yes` skipped the prompt
+   that shows it. `service` says whether the background service was
+   restarted; `stopped`, `other-binary` and `not-installed` leave it as it
+   was.
+   Any other `install` (`homebrew`, `go-install`, `dev`): `upgrade` exits
+   4 and changes nothing; run `command` instead.
+3. Exit 1 `cannot write <dir>`: the binary's directory belongs to another
+   user. Hand it to the user: they reinstall with the install script into
+   a directory they own (`~/.local/bin` by default), or run the upgrade as
+   that directory's owner.
+
+The previous binary stays next to the new one as `.histori.old`;
+`histori upgrade --yes --version vX.Y.Z` installs any release, older ones
+included. Windows exits 2: download the zip from the releases page.

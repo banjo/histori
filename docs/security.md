@@ -270,6 +270,33 @@ Remove it with `histori service uninstall`: it stops the service and
 deletes the unit or plist; the index, config, credentials and (on macOS)
 `watch.log` stay. `loginctl disable-linger` undoes `--linger`.
 
+## Upgrades and the release check
+
+`histori upgrade` and the release check in `histori status` are the
+only commands that contact GitHub. Both send plain GETs with
+`User-Agent: histori/<version>` and nothing else that identifies you or
+the machine:
+
+- `status` (not `--offline`, not `--short`) asks
+  `github.com/banjo/histori/releases/latest` for the newest tag when its
+  last check is more than a day old (an hour after a failure), with a 2 s
+  timeout. The answer is cached in `<data dir>/upgrade-check.json` (0600:
+  check time, latest tag, last error), written only if the data directory
+  exists. `histori config set upgrade.notify false` turns the check off;
+  development builds never make it. `watch`, the service and every other
+  command never check.
+- `upgrade` makes the same request, downloads `checksums.txt` and one
+  archive from the release, and reads the release notes from
+  `api.github.com`. It verifies the archive's SHA-256 against
+  `checksums.txt`, which protects against corruption in transit but not
+  against a compromised release; `gh attestation verify` checks the build
+  provenance (see [release.md](release.md#self-update)). It writes only in
+  the binary's own directory (a staged `.histori.new-*`, the binary, the
+  `.histori.old` backup), never uses sudo, and refuses binaries Homebrew
+  or `go install` manage.
+
+`HISTORI_UPGRADE_URL` points both at another base URL (a mirror).
+
 ## Server hardening
 
 - Passkeys only (resident keys, user verification required); no

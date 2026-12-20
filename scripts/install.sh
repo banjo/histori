@@ -12,6 +12,7 @@
 # replaces the binary atomically, and restarts `histori service` if it is
 # running. It never uses sudo and writes only to the install dir and a
 # temporary dir it removes. A Homebrew-managed histori is left to brew.
+# Once installed, `histori upgrade` does the same.
 set -eu
 
 repo=banjo/histori
@@ -120,6 +121,11 @@ say "installed $dir/histori"
 if "$dir/histori" service status > /dev/null 2>&1; then
   say "restarting the background service"
   "$dir/histori" service restart
+fi
+# Releases since histori upgrade replace themselves; older ones need this
+# script again.
+if "$dir/histori" upgrade --help > /dev/null 2>&1; then
+  say "later versions: run histori upgrade"
 fi
 
 case ":$PATH:" in

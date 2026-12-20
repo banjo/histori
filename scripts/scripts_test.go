@@ -299,13 +299,15 @@ func TestBumpFormulaTap(t *testing.T) {
 }
 
 // stubHistori is the histori binary inside the install.sh fixtures: it
-// answers `version`, exits with $STUB_STATUS for `service status` (4, not
-// installed, by default) and records `service restart` in $STUB_LOG.
+// answers `version` and `upgrade --help`, exits with $STUB_STATUS for
+// `service status` (4, not installed, by default) and records `service
+// restart` in $STUB_LOG.
 const stubHistori = `#!/bin/sh
 case "$1 ${2:-}" in
   "version ") echo "histori v9.9.9 (stub)" ;;
   "service status") exit "${STUB_STATUS:-4}" ;;
   "service restart") echo restart >> "$STUB_LOG" ;;
+  "upgrade --help") ;;
   *) exit 64 ;;
 esac
 `
@@ -354,7 +356,7 @@ func TestInstallScript(t *testing.T) {
 	if st.Mode().Perm() != 0o755 {
 		t.Errorf("mode %v", st.Mode())
 	}
-	for _, want := range []string{"histori v9.9.9 (stub)", "installed " + bin, "is not on your PATH", `export PATH="` + filepath.Dir(bin) + `:$PATH"`} {
+	for _, want := range []string{"histori v9.9.9 (stub)", "installed " + bin, "later versions: run histori upgrade", "is not on your PATH", `export PATH="` + filepath.Dir(bin) + `:$PATH"`} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q:\n%s", want, out)
 		}

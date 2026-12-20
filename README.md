@@ -54,8 +54,9 @@ curl -fsSL https://github.com/banjo/histori/releases/latest/download/install.sh 
 
 It downloads the latest release for your OS and CPU, checks it against
 the release's `checksums.txt`, puts `histori` in `~/.local/bin` (no sudo)
-and restarts `histori service` if it runs. Run it again to upgrade.
-`… | HISTORI_VERSION=0.1.1 sh` pins a version, `… | HISTORI_INSTALL_DIR=…
+and restarts `histori service` if it runs. After that, `histori upgrade`
+keeps it current (see [Upgrading](#upgrading)); running the script again
+works too. `… | HISTORI_VERSION=0.1.1 sh` pins a version, `… | HISTORI_INSTALL_DIR=…
 sh` picks another directory. It refuses to replace a Homebrew-managed histori
 (use `brew upgrade histori`). To read it first:
 [scripts/install.sh](scripts/install.sh).
@@ -88,9 +89,7 @@ mkdir -p ~/.local/bin && tar -xzf "$asset" -C ~/.local/bin histori
 histori version     # histori v0.1.1 (commit …, …, go1.27.3 darwin/arm64)
 ```
 
-To upgrade, repeat it and run `histori service restart` if the service
-is installed (or `histori service install` if the binary moved). There is
-no `histori upgrade`; the install script does both steps.
+To upgrade, run `histori upgrade` (see [Upgrading](#upgrading)).
 
 macOS: `curl` and Homebrew don't quarantine what they download, so the
 binary just runs. An archive downloaded with a **browser** is
@@ -105,6 +104,30 @@ commit, is checked with
 `gh attestation verify histori_<version>_<os>_<arch>.tar.gz -R banjo/histori`
 (releases after v0.1.0). How releases are made:
 [docs/release.md](docs/release.md).
+
+### Upgrading
+
+```sh
+histori upgrade --check      # exit 3: a newer release exists; prints the command to run
+histori upgrade              # asks first; --yes in scripts
+histori upgrade --version v0.1.1   # a specific release, also an older one
+```
+
+`histori upgrade` replaces a binary from a release archive (install
+script or manual download) the way the install script does: it checks
+the archive against `checksums.txt`, swaps the file atomically (the
+previous one stays next to it as `.histori.old`), puts the old one back
+if the new one fails to run, and restarts `histori service` if the
+service runs that binary. Before asking, it prints the "Breaking"
+notes of every release in between. It never uses sudo: the binary's
+directory must be yours.
+
+A binary that Homebrew or `go install` put there is left to them:
+`histori upgrade` exits 4 and prints `brew upgrade histori && histori
+service restart` or the `go install …@latest` line. `histori status`
+shows an `upgrade:` line when a newer release exists (it checks
+github.com at most once a day; `histori config set upgrade.notify false`
+turns that off).
 
 ## Quickstart (local only)
 

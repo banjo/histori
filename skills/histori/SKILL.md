@@ -1,6 +1,6 @@
 ---
 name: histori
-description: histori, searchable history of past AI agent sessions (opencode, Hermes) via CLI and MCP (threads_search, threads_list, threads_read, threads_resume). Use when the user refers to something from an earlier session or conversation ("what did we decide about X", "that command from last week"), or asks to set up, sync, check, tag or configure histori.
+description: histori, searchable history of past AI agent sessions (opencode, Hermes) via CLI and MCP (threads_search, threads_list, threads_read, threads_resume). Use when the user refers to something from an earlier session or conversation ("what did we decide about X", "that command from last week"), or asks to set up, upgrade, sync, check, tag or configure histori.
 ---
 
 histori keeps a local SQLite full-text index of the user's agent sessions
@@ -96,6 +96,8 @@ verdict in its exit code: 0 running, 3 stopped, 4 not installed.
   shell. A source found by `histori ingest` but missed by the service needs
   its path in the config (`adapters.hermes.home`, `adapters.opencode.db`);
   set it before `histori service install`.
+- An `upgrade:` line means a newer release exists; upgrading:
+  [references/setup.md](references/setup.md#upgrading).
 - `histori devices` lists signed-in machines; `histori logout` revokes this one.
 - A machine's own sessions missing on the others: check `histori sync status`
   on it. `push: off (pull-only)` keeps them local on purpose; `histori list
@@ -103,7 +105,7 @@ verdict in its exit code: 0 running, 3 stopped, 4 not installed.
 
 ## Setup and configuration
 
-- New machine, install, sign-in, pairing, background service:
+- New machine, install, upgrade, sign-in, pairing, background service:
   [references/setup.md](references/setup.md).
 - Settings, tags, which sources are read, tool storage policy, redaction,
   `ingest --rebuild`, removing sessions:

@@ -1,0 +1,36 @@
+# [resume] sets the default target, the opencode binary and the budget.
+mkhermes hermes
+mkopencode oc/opencode.db v2_inline
+env OPENCODE_DB=$WORK/oc/opencode.db
+exec histori ingest
+
+exec histori config show
+stdout '^\[resume\]$'
+stdout '^target = "opencode"$'
+stdout '^max_tokens = 60000$'
+
+exec histori config set resume.target hermes
+exec histori config get resume.target
+stdout '^hermes$'
+exec histori resume disc0001 --print --cwd $WORK
+stdout '^hermes --resume 20261218_100000_disc0001$'
+exec histori resume ses_v2a --in opencode --print --cwd $WORK
+stdout '^opencode -s ses_v2a$'
+! exec histori config set resume.target claude
+stderr 'claude'
+! exec histori config set resume.max_tokens 5
+stderr 'at least 1000'
+
+# The configured binary is the one probed; a missing one is named.
+exec histori config set resume.opencode $WORK/nope/opencode
+! exec histori resume ses_v2a --in opencode --print
+stderr 'opencode not found \(looked for .*/nope/opencode\)'
+
+exec histori config set resume.opencode ''
+exec histori resume ses_v2a --in opencode --print
+stdout '^opencode -s ses_v2a$'
+
+-- home/.config/histori/config.toml --
+host_name = "testbox"
+[adapters.hermes]
+home = "$WORK/hermes"

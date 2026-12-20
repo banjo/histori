@@ -69,11 +69,12 @@ const (
 	GroupHermes   = "Hermes"
 	GroupOpencode = "opencode"
 	GroupTools    = "Tool policies"
+	GroupResume   = "Resume"
 	GroupService  = "Background service"
 )
 
 // Groups lists the groups in display order.
-var Groups = []string{GroupGeneral, GroupHost, GroupSync, GroupHermes, GroupOpencode, GroupTools, GroupService}
+var Groups = []string{GroupGeneral, GroupHost, GroupSync, GroupHermes, GroupOpencode, GroupTools, GroupResume, GroupService}
 
 // Setting describes one settable key.
 type Setting struct {
@@ -158,6 +159,16 @@ var static = []Setting{
 	{Path: "tools.default.output", Group: GroupTools, Type: PolicyMode, Enum: policyModes, Help: "fallback storage mode for tool output", Effect: EffectNextIngest},
 	{Path: "tools.default.index_input", Group: GroupTools, Type: Bool, Help: "full-text index tool input by default", Effect: EffectNextIngest},
 	{Path: "tools.default.index_output", Group: GroupTools, Type: Bool, Help: "full-text index tool output by default", Effect: EffectNextIngest},
+	{Path: "resume.target", Group: GroupResume, Type: Enum, Enum: config.ResumeTargets, Help: "harness `histori resume` continues sessions in (--in overrides)", Effect: EffectNone},
+	{Path: "resume.opencode", Group: GroupResume, Type: Path, Help: "opencode binary for resume (default: opencode on PATH, else ~/.opencode/bin/opencode)", Effect: EffectNone},
+	{Path: "resume.max_tokens", Group: GroupResume, Type: Int, Help: "token budget of a resumed session; older turns are left out (--max-tokens overrides)", Effect: EffectNone, validate: maxTokens},
+}
+
+func maxTokens(v any) error {
+	if v.(int64) < config.MinResumeMaxTokens {
+		return fmt.Errorf("want at least %d", config.MinResumeMaxTokens)
+	}
+	return nil
 }
 
 // Static returns the fixed settings (without per-tool entries).

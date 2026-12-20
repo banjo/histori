@@ -137,3 +137,21 @@ func TestResumeConfirm(t *testing.T) {
 		t.Fatalf("budgeted: %s", errOut)
 	}
 }
+
+// TestResumeMaxTokensConfig: [resume] max_tokens is the budget unless
+// --max-tokens is given.
+func TestResumeMaxTokensConfig(t *testing.T) {
+	r := newResumeApp(t)
+	cfg := filepath.Join(r.m.home, ".config", "histori", "config.toml")
+	if err := os.WriteFile(cfg, []byte("host_name = \"box\"\n[resume]\nmax_tokens = 1000\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, errOut, code := r.run(t, false, "", "resume", "syn00000", "--export", "-")
+	if code != 0 || !strings.Contains(errOut, "~") || strings.Contains(errOut, ", 0 omitted") {
+		t.Fatalf("config budget not applied (code %d): %s", code, errOut)
+	}
+	_, errOut, _ = r.run(t, false, "", "resume", "syn00000", "--export", "-", "--max-tokens", "0")
+	if !strings.Contains(errOut, ", 0 omitted") {
+		t.Fatalf("--max-tokens 0 did not override: %s", errOut)
+	}
+}

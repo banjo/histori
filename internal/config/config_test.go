@@ -191,3 +191,26 @@ func TestLoadSyncRules(t *testing.T) {
 		}
 	}
 }
+
+func TestResumeSection(t *testing.T) {
+	c, err := Parse([]byte(""), "c.toml")
+	if err != nil || c.Resume.Target != "opencode" || c.Resume.MaxTokens != 60000 || c.Resume.Opencode != "" {
+		t.Fatalf("defaults: %+v %v", c.Resume, err)
+	}
+	c, err = Parse([]byte("[resume]\ntarget = \"hermes\"\nopencode = \"~/bin/oc\"\nmax_tokens = 2000\n"), "c.toml")
+	if err != nil || c.Resume.Target != "hermes" || c.Resume.MaxTokens != 2000 || !strings.HasSuffix(c.Resume.OpencodePath(), "/bin/oc") {
+		t.Fatalf("set: %+v %v", c.Resume, err)
+	}
+	if !strings.Contains(c.Describe(nil), "[resume]\ntarget = \"hermes\"\nopencode = \"~/bin/oc\"\nmax_tokens = 2000\n") {
+		t.Fatalf("describe:\n%s", c.Describe(nil))
+	}
+	for text, want := range map[string]string{
+		"[resume]\ntarget = \"claude\"\n": `target = "claude": want opencode or hermes`,
+		"[resume]\nmax_tokens = 10\n":     "max_tokens = 10: want at least 1000",
+		"[resume]\nfoo = 1\n":             `unknown key "resume.foo"`,
+	} {
+		if _, err := Parse([]byte(text), "c.toml"); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: %v", text, err)
+		}
+	}
+}

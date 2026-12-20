@@ -38,6 +38,52 @@ type Host struct {
 	Tags []string `toml:"tags"`
 }
 
+// Resume is the [resume] section: defaults of `histori resume`.
+type Resume struct {
+	// Target is the harness sessions continue in (default "opencode").
+	Target string `toml:"target"`
+	// Opencode is the opencode binary (default: opencode on PATH, else
+	// ~/.opencode/bin/opencode).
+	Opencode string `toml:"opencode"`
+	// MaxTokens is --max-tokens' default (60000).
+	MaxTokens int `toml:"max_tokens"`
+}
+
+// Resume defaults.
+const (
+	DefaultResumeTarget    = "opencode"
+	DefaultResumeMaxTokens = 60000
+	// MinResumeMaxTokens is the smallest max_tokens accepted.
+	MinResumeMaxTokens = 1000
+)
+
+// ResumeTargets are the harnesses `histori resume` can continue in.
+var ResumeTargets = []string{"opencode", "hermes"}
+
+// Validate checks [resume] and fills its defaults.
+func (r *Resume) Validate() error {
+	if r.Target == "" {
+		r.Target = DefaultResumeTarget
+	}
+	ok := false
+	for _, t := range ResumeTargets {
+		ok = ok || t == r.Target
+	}
+	if !ok {
+		return fmt.Errorf("[resume] target = %q: want %s", r.Target, strings.Join(ResumeTargets, " or "))
+	}
+	if r.MaxTokens == 0 {
+		r.MaxTokens = DefaultResumeMaxTokens
+	}
+	if r.MaxTokens < MinResumeMaxTokens {
+		return fmt.Errorf("[resume] max_tokens = %d: want at least %d", r.MaxTokens, MinResumeMaxTokens)
+	}
+	return nil
+}
+
+// OpencodePath is [resume] opencode with ~ and $VARS expanded.
+func (r Resume) OpencodePath() string { return ExpandHome(r.Opencode) }
+
 // Config is the parsed config file.
 type Config struct {
 	// Path is the file this config was loaded from ("" if none existed).
@@ -51,6 +97,8 @@ type Config struct {
 	Host           Host     `toml:"host"`
 	// Sync is [sync]: which of this machine's sessions may be pushed.
 	Sync pushpolicy.Policy `toml:"sync"`
+	// Resume is [resume]: defaults of `histori resume`.
+	Resume Resume `toml:"resume"`
 	// Tools holds [tools.default], the policy fallback for every adapter.
 	Tools map[string]policy.Tool `toml:"tools"`
 
@@ -96,7 +144,8 @@ func DefaultPath() string {
 func Load(path string) (*Config, error) {
 	b, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return &Config{ClipBytes: DefaultClipBytes}, nil
+		c := &Config{ClipBytes: DefaultClipBytes}
+		return c, c.Resume.Validate()
 	}
 	if err != nil {
 		return nil, err
@@ -132,6 +181,9 @@ func Parse(b []byte, path string) (*Config, error) {
 	}
 	c.Host.Tags = tags
 	if err := c.Sync.Validate(); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	if err := c.Resume.Validate(); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	for name := range c.Tools {
@@ -278,6 +330,8 @@ func (c *Config) Describe(adapters []adapter.Adapter) string {
 			}
 		}
 	}
+	fmt.Fprintf(&b, "\n# Defaults of `histori resume`; opencode = \"\" finds it on PATH, else ~/.opencode/bin/opencode.\n")
+	fmt.Fprintf(&b, "[resume]\ntarget = %q\nopencode = %q\nmax_tokens = %d\n", c.Resume.Target, c.Resume.Opencode, c.Resume.MaxTokens)
 	def := c.Policy("")
 	fmt.Fprintf(&b, "\n# Tool policy fallback; per-adapter [adapters.<name>.tools.<glob>] entries override it.\n")
 	fmt.Fprintf(&b, "[tools.default]\n")

@@ -157,7 +157,7 @@ func (a *app) resume(ctx context.Context, ref string, o resumeOpts) error {
 	}
 	name := o.in
 	if name == "" {
-		name = string(model.HarnessOpencode)
+		name = a.cfg.Resume.Target // loaded by index
 	}
 	tgt, err := a.target(name)
 	if err != nil {
@@ -171,7 +171,7 @@ func (a *app) resume(ctx context.Context, ref string, o resumeOpts) error {
 	if o.export != "" {
 		return a.resumeExport(ctx, idx, si, tgt, dir, o)
 	}
-	info, err := tgt.Probe(ctx, a.runner(), "")
+	info, err := tgt.Probe(ctx, a.runner(), a.binaryOverride(tgt))
 	if err != nil {
 		return a.resumeMissing(tgt, err)
 	}
@@ -213,7 +213,18 @@ func (a *app) prepareOpts(o resumeOpts) (resume.Options, error) {
 
 // maxTokens is --max-tokens, else [resume] max_tokens.
 func (a *app) maxTokens(o resumeOpts) int {
+	if !o.maxTokensSet && a.cfg != nil {
+		return a.cfg.Resume.MaxTokens
+	}
 	return o.maxTokens
+}
+
+// binaryOverride is the configured binary of a target ([resume] opencode).
+func (a *app) binaryOverride(tgt adapter.Target) string {
+	if tgt.Name() == string(model.HarnessOpencode) && a.cfg != nil {
+		return a.cfg.Resume.OpencodePath()
+	}
+	return ""
 }
 
 // resumeSummary is the line printed before an import or export.
@@ -235,7 +246,7 @@ func (a *app) resumeExport(ctx context.Context, idx *index.Index, si index.Sessi
 	format := o.format
 	if format == "" {
 		format = imp.Formats()[0]
-		if info, err := tgt.Probe(ctx, a.runner(), ""); err == nil && info.Layout != "" {
+		if info, err := tgt.Probe(ctx, a.runner(), a.binaryOverride(tgt)); err == nil && info.Layout != "" {
 			format = info.Layout
 		}
 	}

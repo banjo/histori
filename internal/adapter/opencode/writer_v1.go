@@ -173,5 +173,5 @@ func WriteV1(t resume.Transcript, o WriteOptions) (Export, error) {
 	if err != nil {
 		return Export{}, err
 	}
-	return Export{ID: sid, Boundary: last, Messages: len(doc.Messages), JSON: append(b, '\n')}, nil
+	return Export{Format: "v1", ID: sid, Boundary: last, Messages: len(doc.Messages), JSON: append(b, '\n')}, nil
 }

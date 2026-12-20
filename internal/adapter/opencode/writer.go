@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/banjo/histori/internal/adapter"
 	"github.com/banjo/histori/internal/resume"
 )
 
@@ -23,12 +24,7 @@ type WriteOptions struct {
 }
 
 // Export is a converted session ready for `opencode import`.
-type Export struct {
-	ID       string
-	Boundary string
-	Messages int
-	JSON     []byte
-}
+type Export = adapter.Converted
 
 // toolNames map tool names (Hermes's and opencode's older ones) to the
 // tools of each opencode layout; a name not in the map stays text.
@@ -308,5 +304,5 @@ func WriteV2(t resume.Transcript, o WriteOptions) (Export, error) {
 	if err != nil {
 		return Export{}, err
 	}
-	return Export{ID: doc.Info.ID, Boundary: last, Messages: len(doc.Messages), JSON: append(b, '\n')}, nil
+	return Export{Format: "v2", ID: doc.Info.ID, Boundary: last, Messages: len(doc.Messages), JSON: append(b, '\n')}, nil
 }

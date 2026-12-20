@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/banjo/histori/internal/model"
+	"github.com/banjo/histori/internal/resume"
 )
 
 // Target is an optional Adapter capability: opening sessions in this
@@ -26,6 +27,39 @@ type Target interface {
 	// caller has checked that s belongs to this harness on this machine;
 	// LaunchNative reports ErrNotNative when it still cannot open it.
 	LaunchNative(info TargetInfo, s model.Session, o LaunchOptions) (Command, error)
+}
+
+// Importer is a Target that can also import a prepared transcript as a
+// new native session, through the harness's own import command.
+type Importer interface {
+	Target
+	// Formats lists the import formats, newest first ("v2", "v1").
+	Formats() []string
+	// Convert serializes t in format with fresh native ids.
+	Convert(format string, t resume.Transcript, o ImportOptions) (Converted, error)
+	// Import runs the harness's import on c and checks it took c.ID.
+	Import(ctx context.Context, r Runner, info TargetInfo, c Converted, o ImportOptions) error
+	// Launch is the command that opens native session id.
+	Launch(info TargetInfo, id string, o LaunchOptions) Command
+}
+
+// ImportOptions shape a conversion and its import.
+type ImportOptions struct {
+	// Dir is the directory the new session belongs to.
+	Dir string
+	// Model is provider/model, for formats that store it.
+	Model string
+	// Standalone runs the import with a private harness server.
+	Standalone bool
+}
+
+// Converted is a transcript in a harness's import format.
+type Converted struct {
+	Format   string
+	ID       string
+	Boundary string
+	Messages int
+	JSON     []byte
 }
 
 // TargetInfo is what Probe found.

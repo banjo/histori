@@ -3,12 +3,15 @@ package opencode
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
 
 	"github.com/banjo/histori/internal/adapter"
 	"github.com/banjo/histori/internal/model"
+	"github.com/banjo/histori/internal/resume"
 )
 
 var _ adapter.Target = (*Adapter)(nil)
@@ -87,4 +90,82 @@ func (a *Adapter) Launch(info adapter.TargetInfo, id string, o adapter.LaunchOpt
 		args = append(args, "--prompt", o.Prompt)
 	}
 	return adapter.Command{Path: info.Path, Name: info.Name, Args: args, Dir: o.Dir}
+}
+
+var _ adapter.Importer = (*Adapter)(nil)
+
+// Formats implements adapter.Importer.
+func (a *Adapter) Formats() []string { return []string{"v2", "v1"} }
+
+// Convert implements adapter.Importer.
+func (a *Adapter) Convert(format string, t resume.Transcript, o adapter.ImportOptions) (adapter.Converted, error) {
+	wo := WriteOptions{Dir: o.Dir, Model: o.Model}
+	switch format {
+	case "v2":
+		return WriteV2(t, wo)
+	case "v1":
+		return WriteV1(t, wo)
+	}
+	return adapter.Converted{}, fmt.Errorf("unknown opencode format %q (v1, v2)", format)
+}
+
+var importedRE = regexp.MustCompile(`Imported session:\s*(\S+)`)
+
+// Import implements adapter.Importer: the JSON goes to a 0600 file in a
+// private temp dir (removed afterwards), then v2 runs `opencode
+// [--standalone] session import --directory DIR FILE` and v1 `opencode
+// import FILE` in DIR. opencode exits 0 on several failures, so the
+// output must name exactly c.ID.
+func (a *Adapter) Import(ctx context.Context, r adapter.Runner, info adapter.TargetInfo, c adapter.Converted,
+	o adapter.ImportOptions) error {
+	if c.Format != info.Layout {
+		return fmt.Errorf("opencode %s takes %s imports, not %s", info.Version, info.Layout, c.Format)
+	}
+	dir, err := os.MkdirTemp("", "histori-resume-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+	file := filepath.Join(dir, "session.json")
+	if err := os.WriteFile(file, c.JSON, 0o600); err != nil {
+		return err
+	}
+	var args []string
+	if c.Format == "v2" {
+		if o.Standalone {
+			args = append(args, "--standalone")
+		}
+		args = append(args, "session", "import", "--directory", o.Dir, file)
+	} else {
+		args = append(args, "import", file)
+	}
+	stdout, stderr, err := r.Run(ctx, adapter.Command{Path: info.Path, Name: info.Name, Args: args, Dir: o.Dir})
+	out := strings.TrimSpace(stdout + "\n" + stderr)
+	switch {
+	case err != nil:
+		return fmt.Errorf("opencode import failed: %w: %s", err, tail(out))
+	case strings.Contains(out, "already exists"):
+		return fmt.Errorf("opencode import: %s", tail(out))
+	}
+	m := importedRE.FindStringSubmatch(stdout + "\n" + stderr)
+	if m == nil {
+		return fmt.Errorf("opencode import did not confirm the session: %s", tail(out))
+	}
+	if m[1] != c.ID {
+		return fmt.Errorf("opencode imported %s, expected %s", m[1], c.ID)
+	}
+	return nil
+}
+
+// tail is the last lines of harness output, for errors.
+func tail(s string) string {
+	lines := strings.Split(strings.TrimSpace(s), "\n")
+	if len(lines) > 12 {
+		lines = lines[len(lines)-12:]
+	}
+	out := strings.Join(lines, "\n")
+	if out == "" {
+		return "(no output)"
+	}
+	return out
 }

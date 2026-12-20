@@ -57,7 +57,7 @@ func (x *Index) Stats(ctx context.Context, f *Filter, topTools int) (StorageStat
 	var st StorageStats
 	scope, sargs := "1", []any(nil)
 	if f != nil {
-		w, a := f.where("s")
+		w, a := f.where("s", x.hostID)
 		scope, sargs = "session_uid IN (SELECT s.uid FROM sessions s WHERE "+w+")", a
 		st.Filtered = true
 	}

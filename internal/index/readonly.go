@@ -69,7 +69,7 @@ func (x *Index) Recent(ctx context.Context, prefix string, limit int) ([]Session
 	defer rows.Close()
 	var out []SessionInfo
 	for rows.Next() {
-		s, err := scanSession(rows)
+		s, err := x.scan(rows)
 		if err != nil {
 			return nil, err
 		}

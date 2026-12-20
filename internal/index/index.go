@@ -34,6 +34,9 @@ type Index struct {
 	kid  []byte
 	fts  FTSPolicy
 	push PushPolicy
+	// hostID is this machine's host ID ("" when it has none yet): sessions
+	// with it are local (SessionInfo.Local, Filter.Origin).
+	hostID string
 }
 
 // FTSPolicy decides whether a tool's input and output are full-text
@@ -114,6 +117,10 @@ func (x *Index) DB() *sql.DB { return x.db }
 
 // SetIDKey sets the HMAC key used for outbox record IDs.
 func (x *Index) SetIDKey(k []byte) { x.kid = append([]byte(nil), k...) }
+
+// SetHostID sets this machine's host ID, which marks sessions created here
+// as local. Without it no session is local.
+func (x *Index) SetHostID(id string) { x.hostID = id }
 
 func us(t time.Time) int64 { return t.UnixMicro() }
 

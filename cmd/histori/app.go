@@ -129,6 +129,10 @@ func (a *app) index(ctx context.Context) (*index.Index, error) {
 		return nil, err
 	}
 	idx.SetIDKey(key)
+	// Without a host file yet nothing is local (and none is created here).
+	if id, ok := a.knownHostID(); ok {
+		idx.SetHostID(id)
+	}
 	if err := a.installPushPolicy(ctx, idx); err != nil {
 		idx.Close()
 		return nil, err

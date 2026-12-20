@@ -26,6 +26,9 @@ type SessionInfo struct {
 	// Sync is "" for a session that syncs normally, else SyncLocalOnly,
 	// SyncStopped or SyncUnpushed.
 	Sync string `json:"sync,omitempty"`
+	// Local: the session was created on this machine (its host ID is this
+	// machine's). Computed on read, never stored or synced.
+	Local bool `json:"local"`
 
 	withheld int
 	pushed   bool
@@ -100,6 +103,30 @@ func scanSession(sc interface{ Scan(...any) error }) (SessionInfo, error) {
 	return s, nil
 }
 
+// Origins for Filter.Origin.
+const (
+	OriginLocal  = "local"
+	OriginRemote = "remote"
+)
+
+// ParseOrigin validates an origin filter value: "", "local" or "remote".
+func ParseOrigin(s string) (string, error) {
+	switch s {
+	case "", OriginLocal, OriginRemote:
+		return s, nil
+	}
+	return "", fmt.Errorf("origin %q: want %s or %s", s, OriginLocal, OriginRemote)
+}
+
+// scan reads a session row and marks it local.
+func (x *Index) scan(sc interface{ Scan(...any) error }) (SessionInfo, error) {
+	s, err := scanSession(sc)
+	s.Local = x.isLocal(s.HostID)
+	return s, err
+}
+
+func (x *Index) isLocal(hostID string) bool { return x.hostID != "" && hostID == x.hostID }
+
 // Filter narrows list and search results.
 type Filter struct {
 	Harness  string
@@ -114,6 +141,9 @@ type Filter struct {
 	// LocalOnly keeps only sessions the push policy withholds (or that
 	// were unpushed).
 	LocalOnly bool
+	// Origin keeps sessions created on this machine (OriginLocal) or on
+	// others (OriginRemote); "" keeps both.
+	Origin string
 }
 
 // NormalizeTags normalizes the tag filters (lowercase, validated).
@@ -130,7 +160,8 @@ func (f *Filter) NormalizeTags() error {
 	return nil
 }
 
-func (f Filter) where(alias string) (string, []any) {
+// where builds the filter condition; hostID is this machine's (for Origin).
+func (f Filter) where(alias, hostID string) (string, []any) {
 	var conds []string
 	var args []any
 	if f.Harness != "" {
@@ -171,6 +202,16 @@ func (f Filter) where(alias string) (string, []any) {
 	if f.LocalOnly {
 		conds = append(conds, alias+".withheld != 0")
 	}
+	switch {
+	case f.Origin == OriginLocal && hostID == "":
+		conds = append(conds, "0")
+	case f.Origin == OriginLocal:
+		conds = append(conds, alias+".host_id = ?")
+		args = append(args, hostID)
+	case f.Origin == OriginRemote && hostID != "":
+		conds = append(conds, alias+".host_id != ?")
+		args = append(args, hostID)
+	}
 	if len(conds) == 0 {
 		return "1", nil
 	}
@@ -186,7 +227,7 @@ func (f Filter) limit(def int) int {
 
 // List returns sessions, most recently active first.
 func (x *Index) List(ctx context.Context, f Filter) ([]SessionInfo, error) {
-	where, args := f.where("s")
+	where, args := f.where("s", x.hostID)
 	args = append(args, f.limit(50))
 	rows, err := x.db.QueryContext(ctx, `SELECT `+sessionCols+` FROM sessions s WHERE `+where+
 		` ORDER BY last_at DESC, uid LIMIT ?`, args...)
@@ -196,7 +237,7 @@ func (x *Index) List(ctx context.Context, f Filter) ([]SessionInfo, error) {
 	defer rows.Close()
 	var out []SessionInfo
 	for rows.Next() {
-		s, err := scanSession(rows)
+		s, err := x.scan(rows)
 		if err != nil {
 			return nil, err
 		}
@@ -247,7 +288,7 @@ func (x *Index) Resolve(ctx context.Context, ref string) (string, error) {
 
 // Session returns one session by exact UID.
 func (x *Index) Session(ctx context.Context, uid string) (SessionInfo, error) {
-	s, err := scanSession(x.db.QueryRowContext(ctx, `SELECT `+sessionCols+` FROM sessions WHERE uid = ?`, uid))
+	s, err := x.scan(x.db.QueryRowContext(ctx, `SELECT `+sessionCols+` FROM sessions WHERE uid = ?`, uid))
 	if errors.Is(err, sql.ErrNoRows) {
 		return s, fmt.Errorf("%w: %s", model.ErrNoSession, uid)
 	}
@@ -263,7 +304,7 @@ func (x *Index) Children(ctx context.Context, uid string) ([]SessionInfo, error)
 	defer rows.Close()
 	var out []SessionInfo
 	for rows.Next() {
-		s, err := scanSession(rows)
+		s, err := x.scan(rows)
 		if err != nil {
 			return nil, err
 		}
@@ -334,6 +375,9 @@ type Hit struct {
 	Snippet    string     `json:"snippet"`
 	Rank       float64    `json:"rank"`
 	Tags       []string   `json:"tags"`
+	// Local: the session was created on this machine (see SessionInfo.Local).
+	Local  bool `json:"local"`
+	hostID string
 }
 
 // MatchQuery turns free text into a safe FTS5 query: each whitespace
@@ -364,10 +408,10 @@ func (x *Index) Search(ctx context.Context, q string, f Filter) ([]Hit, error) {
 		return nil, errors.New("empty search query")
 	}
 	limit := f.limit(20)
-	where, args := f.where("s")
+	where, args := f.where("s", x.hostID)
 	all := append([]any{match}, args...)
 	all = append(all, limit*8)
-	rows, err := x.db.QueryContext(ctx, `SELECT m.session_uid, s.title, s.platform, s.harness, s.host_name, s.tags, m.time,
+	rows, err := x.db.QueryContext(ctx, `SELECT m.session_uid, s.title, s.platform, s.harness, s.host_name, s.host_id, s.tags, m.time,
 		m.uid, m.ord, m.role, snippet(messages_fts, -1, '[', ']', '…', 16), bm25(messages_fts) AS rank
 		FROM messages_fts JOIN messages m ON m.id = messages_fts.rowid JOIN sessions s ON s.uid = m.session_uid
 		WHERE messages_fts MATCH ? AND `+where+` ORDER BY rank LIMIT ?`, all...)
@@ -380,7 +424,7 @@ func (x *Index) Search(ctx context.Context, q string, f Filter) ([]Hit, error) {
 	}
 	targs := append([]any{match}, args...)
 	targs = append(targs, limit)
-	rows, err = x.db.QueryContext(ctx, `SELECT s.uid, s.title, s.platform, s.harness, s.host_name, s.tags, s.last_at,
+	rows, err = x.db.QueryContext(ctx, `SELECT s.uid, s.title, s.platform, s.harness, s.host_name, s.host_id, s.tags, s.last_at,
 		snippet(sessions_fts, 0, '[', ']', '…', 16), bm25(sessions_fts) AS rank
 		FROM sessions_fts JOIN sessions s ON s.id = sessions_fts.rowid
 		WHERE sessions_fts MATCH ? AND `+where+` ORDER BY rank LIMIT ?`, targs...)
@@ -411,6 +455,9 @@ func (x *Index) Search(ctx context.Context, q string, f Filter) ([]Hit, error) {
 	for _, h := range hits {
 		add(h)
 	}
+	for i := range out {
+		out[i].Local = x.isLocal(out[i].hostID)
+	}
 	sortHits(out)
 	if len(out) > limit {
 		out = out[:limit]
@@ -427,9 +474,9 @@ func scanHits(rows *sql.Rows, withMsg bool) ([]Hit, error) {
 		var tags string
 		var err error
 		if withMsg {
-			err = rows.Scan(&h.SessionUID, &h.Title, &h.Platform, &h.Harness, &h.Host, &tags, &t, &h.MessageUID, &h.Ord, &h.Role, &h.Snippet, &h.Rank)
+			err = rows.Scan(&h.SessionUID, &h.Title, &h.Platform, &h.Harness, &h.Host, &h.hostID, &tags, &t, &h.MessageUID, &h.Ord, &h.Role, &h.Snippet, &h.Rank)
 		} else {
-			err = rows.Scan(&h.SessionUID, &h.Title, &h.Platform, &h.Harness, &h.Host, &tags, &t, &h.Snippet, &h.Rank)
+			err = rows.Scan(&h.SessionUID, &h.Title, &h.Platform, &h.Harness, &h.Host, &h.hostID, &tags, &t, &h.Snippet, &h.Rank)
 		}
 		if err != nil {
 			return nil, err

@@ -2,10 +2,10 @@ histori browse
 ────────────────────────────────────────────────────────────────────────────────
 search: type to search; empty lists recent sessions
 no filters
-> 2026-12-18 09:00  hermes/discord   mini       Install atuin on the mini  #work
-  2026-12-18 08:00  hermes/cli       laptop     Fix the release workflow  #wo...
-  2026-12-18 07:00  hermes/telegram  mini       (untitled)
-  2026-12-18 06:00  hermes/cli       laptop     Plan a trip to Lisbon soon
+> 2026-12-18 09:00  hermes/discord   mini (here) Install atuin on the mini  #...
+  2026-12-18 08:00  hermes/cli       laptop      Fix the release workflow  #w...
+  2026-12-18 07:00  hermes/telegram  mini (here) (untitled)
+  2026-12-18 06:00  hermes/cli       laptop      Plan a trip to Lisbon soon
 
 
 
@@ -13,7 +13,7 @@ no filters
 ────────────────────────────────────────────────────────────────────────────────
 # Install atuin on the mini
 uid:      hermes/h1/default/s1
-source:   hermes / discord on mini (profile default)
+source:   hermes / discord on mini (profile default) (this machine)
 started:  2026-12-18 10:00  messages: 3
 tags:     work
 

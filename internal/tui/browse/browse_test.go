@@ -28,7 +28,8 @@ func fixture() []index.SessionInfo {
 		s := model.Session{Harness: model.HarnessHermes, HostID: "h1", HostName: host, Profile: "default",
 			NativeID: native, Platform: platform, Title: title, StartedAt: t0, Tags: tags}
 		s.UID = model.SessionUID(s.Harness, s.HostID, s.Profile, s.NativeID)
-		return index.SessionInfo{Session: s, MessageCount: 3, LastAt: t0.Add(-time.Duration(h) * time.Hour)}
+		return index.SessionInfo{Session: s, MessageCount: 3, LastAt: t0.Add(-time.Duration(h) * time.Hour),
+			Local: host == "mini"}
 	}
 	return []index.SessionInfo{
 		mk("s1", "discord", "mini", "Install atuin on the mini", []string{"work"}, 1),
@@ -301,5 +302,18 @@ func TestBrowseProgram(t *testing.T) {
 	}
 	if got := final.(Model).Chosen(); got != fixture()[1].UID {
 		t.Fatalf("chosen %q", got)
+	}
+}
+
+// TestBrowseOrigin: the origin filter shows as a chip, local rows say
+// "(here)" and the key help explains it.
+func TestBrowseOrigin(t *testing.T) {
+	m := start(t, &fakeBackend{sessions: fixture()}, 120, 30, Options{Filter: index.Filter{Origin: index.OriginLocal}})
+	v := tuitest.Plain(m.View())
+	if !strings.Contains(v, "origin:local") || !strings.Contains(v, "mini (here)") || strings.Contains(v, "laptop (here)") {
+		t.Fatalf("view:\n%s", v)
+	}
+	if !strings.Contains(keyHelp, "(here)") || !strings.Contains(keyHelp, "--origin") {
+		t.Fatalf("key help does not explain (here):\n%s", keyHelp)
 	}
 }

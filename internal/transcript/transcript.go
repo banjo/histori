@@ -15,6 +15,10 @@ import (
 	"github.com/banjo/histori/internal/model"
 )
 
+// HereMark follows the host name of a session created on this machine in
+// listings (list, search, browse).
+const HereMark = "(here)"
+
 // OneLine collapses whitespace and cuts s to max runes, ending in "…".
 func OneLine(s string, max int) string {
 	s = strings.Join(strings.Fields(s), " ")
@@ -69,7 +73,11 @@ func Render(w io.Writer, t Transcript, full bool) {
 	}
 	fmt.Fprintf(w, "# %s\n", title)
 	fmt.Fprintf(w, "uid:      %s\n", s.UID)
-	fmt.Fprintf(w, "source:   %s / %s on %s (profile %s)\n", s.Harness, s.Platform, s.HostName, s.Profile)
+	fmt.Fprintf(w, "source:   %s / %s on %s (profile %s)", s.Harness, s.Platform, s.HostName, s.Profile)
+	if s.Local {
+		fmt.Fprint(w, " (this machine)")
+	}
+	fmt.Fprintln(w)
 	fmt.Fprintf(w, "started:  %s", fmtTime(s.StartedAt))
 	if s.EndedAt != nil {
 		fmt.Fprintf(w, "  ended: %s", fmtTime(*s.EndedAt))

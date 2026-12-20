@@ -25,7 +25,7 @@ func statsCmd(a *app) *cobra.Command {
 				return err
 			}
 			var f *index.Filter
-			if ff.harness != "" || ff.platform != "" || ff.host != "" || len(ff.tags)+len(ff.anyTags)+len(ff.notTags) > 0 {
+			if ff.narrows() {
 				ff.all = true // stats count cron sessions unless --platform says otherwise
 				v, err := ff.filter(time.Now())
 				if err != nil {

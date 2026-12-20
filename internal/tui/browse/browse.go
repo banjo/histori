@@ -12,9 +12,11 @@ import (
 
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/banjo/histori/internal/brand"
 	"github.com/banjo/histori/internal/index"
+	"github.com/banjo/histori/internal/transcript"
 	"github.com/banjo/histori/internal/tui"
 )
 
@@ -58,6 +60,8 @@ type Row struct {
 	Host     string
 	Title    string
 	Tags     []string
+	// Local: created on this machine; the host reads "<name> (here)".
+	Local bool
 }
 
 type focus int
@@ -160,7 +164,7 @@ func (m Model) search(seq int) tea.Cmd {
 			rows := make([]Row, len(ss))
 			for i, s := range ss {
 				rows[i] = Row{UID: s.UID, Time: s.LastAt, Harness: string(s.Harness), Platform: s.Platform,
-					Host: s.HostName, Title: s.Title, Tags: s.Tags}
+					Host: s.HostName, Title: s.Title, Tags: s.Tags, Local: s.Local}
 			}
 			return resultsMsg{seq: seq, rows: rows, err: err}
 		}
@@ -168,7 +172,7 @@ func (m Model) search(seq int) tea.Cmd {
 		rows := make([]Row, len(hs))
 		for i, h := range hs {
 			rows[i] = Row{UID: h.SessionUID, Time: h.Time, Harness: h.Harness, Platform: h.Platform,
-				Host: h.Host, Title: h.Title, Tags: h.Tags}
+				Host: h.Host, Title: h.Title, Tags: h.Tags, Local: h.Local}
 		}
 		return resultsMsg{seq: seq, rows: rows, err: err}
 	}
@@ -501,6 +505,9 @@ func (m Model) chipLine() string {
 	if f.Host != "" {
 		add("host:" + f.Host)
 	}
+	if f.Origin != "" {
+		add("origin:" + f.Origin)
+	}
 	if !f.Since.IsZero() {
 		add("since:" + f.Since.UTC().Format("2006-01-02"))
 	}
@@ -525,9 +532,13 @@ func (m Model) listLines(w, h int) []string {
 		}
 		return out
 	}
+	hostW := hostWidth
+	for _, r := range m.rows {
+		hostW = max(hostW, lipgloss.Width(hostText(r)))
+	}
 	for i := 0; i < h && m.offset+i < len(m.rows); i++ {
 		idx := m.offset + i
-		line := rowText(m.rows[idx], w-2)
+		line := rowText(m.rows[idx], w-2, hostW)
 		if idx == m.cursor {
 			out[i] = t.Selected.Render(tui.Pad("> "+line, w))
 		} else {
@@ -537,15 +548,30 @@ func (m Model) listLines(w, h int) []string {
 	return out
 }
 
-// rowText is one result line: time, source, host, title and tags.
-func rowText(r Row, w int) string {
+// hostWidth is the minimum width of the host column of a result line;
+// names are cut to it, and the column widens to fit " (here)".
+const hostWidth = 10
+
+// hostText is a row's host: the name cut to hostWidth, then " (here)" for a
+// session created on this machine.
+func hostText(r Row) string {
+	host := tui.Truncate(tui.Clean(r.Host), hostWidth)
+	if r.Local {
+		host += " " + transcript.HereMark
+	}
+	return host
+}
+
+// rowText is one result line: time, source, host, title and tags. hostW is
+// the host column width.
+func rowText(r Row, w, hostW int) string {
 	title := tui.Clean(r.Title)
 	if strings.TrimSpace(title) == "" {
 		title = "(untitled)"
 	}
 	src := r.Harness + "/" + r.Platform
-	s := fmt.Sprintf("%s  %-16s %-10s %s", r.Time.UTC().Format("2006-01-02 15:04"),
-		tui.Truncate(src, 16), tui.Truncate(tui.Clean(r.Host), 10), oneLine(title))
+	s := fmt.Sprintf("%s  %-16s %s %s", r.Time.UTC().Format("2006-01-02 15:04"),
+		tui.Truncate(src, 16), tui.Pad(hostText(r), hostW), oneLine(title))
 	if len(r.Tags) > 0 {
 		s += "  #" + strings.Join(r.Tags, " #")
 	}
@@ -627,4 +653,7 @@ const keyHelp = `keys
   ctrl+p              filter by platform
   ctrl+o              filter by host
   ctrl+a              include or hide cron sessions
-  esc                 back; q quits from the list`
+  esc                 back; q quits from the list
+
+"<host> (here)" marks a session created on this machine
+(--origin local|remote filters by it).`

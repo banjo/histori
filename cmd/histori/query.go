@@ -25,7 +25,23 @@ const (
 	usageAnyTag   = "only sessions with at least one of these tags (repeatable)"
 	usageNotTag   = "skip sessions with this tag (repeatable)"
 	usageLocal    = "only sessions this machine keeps local ([sync] push rules)"
+	usageOrigin   = "only sessions created on this machine (local) or on others (remote)"
 )
+
+// originFlag is --origin: "local" or "remote", checked as the flag is
+// parsed so a wrong value is a usage error.
+type originFlag string
+
+func (o *originFlag) String() string { return string(*o) }
+func (o *originFlag) Type() string   { return "string" }
+func (o *originFlag) Set(v string) error {
+	if v == "" {
+		return fmt.Errorf("want %s or %s", index.OriginLocal, index.OriginRemote)
+	}
+	v, err := index.ParseOrigin(v)
+	*o = originFlag(v)
+	return err
+}
 
 type filterFlags struct {
 	localOnly                      bool
@@ -33,6 +49,7 @@ type filterFlags struct {
 	limit                          int
 	all                            bool
 	tags, anyTags, notTags         []string
+	origin                         originFlag
 }
 
 // registerTags adds the tag and host filters (shared with stats).
@@ -42,11 +59,19 @@ func (f *filterFlags) registerTags(cmd *cobra.Command) {
 	cmd.Flags().StringArrayVar(&f.notTags, "not-tag", nil, usageNotTag)
 }
 
-// registerSource adds --harness, --platform and --host (shared with stats).
+// registerSource adds --harness, --platform, --host and --origin (shared
+// with stats).
 func (f *filterFlags) registerSource(cmd *cobra.Command) {
 	cmd.Flags().StringVar(&f.harness, "harness", "", usageHarness)
 	cmd.Flags().StringVar(&f.platform, "platform", "", usagePlatform)
 	cmd.Flags().StringVar(&f.host, "host", "", usageHost)
+	cmd.Flags().Var(&f.origin, "origin", usageOrigin)
+}
+
+// narrows reports whether a source or tag filter is set (stats).
+func (f *filterFlags) narrows() bool {
+	return f.harness != "" || f.platform != "" || f.host != "" || f.origin != "" ||
+		len(f.tags)+len(f.anyTags)+len(f.notTags) > 0
 }
 
 func (f *filterFlags) register(cmd *cobra.Command, defLimit int) {
@@ -60,7 +85,7 @@ func (f *filterFlags) register(cmd *cobra.Command, defLimit int) {
 
 func (f *filterFlags) filter(now time.Time) (index.Filter, error) {
 	out := index.Filter{Harness: f.harness, Platform: f.platform, Host: f.host, Limit: f.limit, All: f.all,
-		Tags: f.tags, AnyTags: f.anyTags, NotTags: f.notTags, LocalOnly: f.localOnly}
+		Tags: f.tags, AnyTags: f.anyTags, NotTags: f.notTags, LocalOnly: f.localOnly, Origin: string(f.origin)}
 	if err := out.NormalizeTags(); err != nil {
 		return out, err
 	}
@@ -74,6 +99,16 @@ func (f *filterFlags) filter(now time.Time) (index.Filter, error) {
 	return out, nil
 }
 
+// hostLabel is a host name as listings print it: "<name> (here)" for a
+// session created on this machine. The word "local" is kept out of it, as
+// [local-only] already means "withheld from sync".
+func hostLabel(name string, local bool) string {
+	if local {
+		return name + " " + transcript.HereMark
+	}
+	return name
+}
+
 func fmtTime(t time.Time) string { return t.UTC().Format("2006-01-02 15:04") }
 
 func listCmd(a *app) *cobra.Command {
@@ -82,7 +117,14 @@ func listCmd(a *app) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "list",
 		Short: "List sessions, most recently active first",
-		Args:  cobra.NoArgs,
+		Long: `List sessions, most recently active first: last activity, platform,
+harness, host, message count, title, tags and UID.
+
+A host shown as "<name> (here)" is this machine: the session was created
+here (--origin local lists only those). [local-only], [stopped] and
+[unpushed] after the tags are sync states: the session is withheld from
+the server by [sync] push rules (--local-only lists those).`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			idx, err := a.index(cmd.Context())
 			if err != nil {
@@ -111,7 +153,7 @@ func listCmd(a *app) *cobra.Command {
 				if s.Sync != "" {
 					tags = strings.TrimSpace(tags + " [" + s.Sync + "]")
 				}
-				fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%d\t%s\t%s\t%s\n", fmtTime(s.LastAt), s.Platform, s.Harness, s.HostName,
+				fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%d\t%s\t%s\t%s\n", fmtTime(s.LastAt), s.Platform, s.Harness, hostLabel(s.HostName, s.Local),
 					s.MessageCount, transcript.OneLine(s.Title, 60), tags, s.UID)
 			}
 			return tw.Flush()
@@ -149,7 +191,7 @@ func searchCmd(a *app) *cobra.Command {
 				return writeJSON(a.out, hits)
 			}
 			for _, h := range hits {
-				fmt.Fprintf(a.out, "%s  %s/%s  %s  %s\n  %s\n  %s\n", fmtTime(h.Time), h.Harness, h.Platform, h.Host,
+				fmt.Fprintf(a.out, "%s  %s/%s  %s  %s\n  %s\n  %s\n", fmtTime(h.Time), h.Harness, h.Platform, hostLabel(h.Host, h.Local),
 					transcript.OneLine(h.Title, 70), h.SessionUID, transcript.OneLine(h.Snippet, 160))
 			}
 			if len(hits) == 0 {

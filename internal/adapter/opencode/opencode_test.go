@@ -283,3 +283,49 @@ func TestMetadataMapping(t *testing.T) {
 		t.Errorf("old schema meta: %v", got)
 	}
 }
+
+var _ adapter.MetaReader = (*Adapter)(nil)
+
+// TestReadMeta: ReadMeta returns each session exactly as Read does (v1,
+// v2 and a resumed session with a marker), and leaves out deleted ones.
+func TestReadMeta(t *testing.T) {
+	ctx := context.Background()
+	for _, files := range [][]string{{"v1.sql"}, {"v2_schema.sql", "v2_inline.sql"}, {"v2_schema.sql", "v2_parts.sql"}} {
+		path, db := fixture(t, files...)
+		if files[0] == "v2_schema.sql" {
+			// A resumed session: its marker sets the parent, meta and tags.
+			b, err := os.ReadFile(filepath.Join("testdata", "v2_text.golden.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := opencodetest.ImportV2(db, b, "/home/dev/code/app"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		a, src := source(t, path)
+		all := readAllSessions(t, a, src)
+		ids := []string{"ses_gone"}
+		for id := range all {
+			ids = append(ids, id)
+		}
+		got, err := a.ReadMeta(ctx, src, ids)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := got["ses_gone"]; ok || len(got) != len(all) {
+			t.Fatalf("%v: got %d sessions for %d", files, len(got), len(all))
+		}
+		resumed := 0
+		for id, d := range all {
+			if d.Session.Meta["resumed_from"] != "" {
+				resumed++
+			}
+			if !reflect.DeepEqual(got[id], d.Session) {
+				t.Errorf("%v %s:\nReadMeta %+v\nRead     %+v", files, id, got[id], d.Session)
+			}
+		}
+		if files[0] == "v2_schema.sql" && resumed != 1 {
+			t.Errorf("%v: %d resumed sessions, want 1", files, resumed)
+		}
+	}
+}

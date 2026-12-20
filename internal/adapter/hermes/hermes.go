@@ -318,3 +318,41 @@ func readMessages(ctx context.Context, db *sql.DB, sc schema, src adapter.Source
 	}
 	return msgs, last, shown, n, rows.Err()
 }
+
+// metaVersion is the version of the metadata mapping (readMeta). Raise it
+// when the mapping stores more: the next ingest re-reads every session's
+// metadata.
+const metaVersion = 1
+
+// MetaVersion implements adapter.MetaReader.
+func (a *Adapter) MetaVersion() int { return metaVersion }
+
+// ReadMeta implements adapter.MetaReader: readSession per ID, one
+// read-only connection per adapter.MetaBatch IDs, no message reads.
+func (a *Adapter) ReadMeta(ctx context.Context, src adapter.Source, ids []string) (map[string]model.Session, error) {
+	out := make(map[string]model.Session, len(ids))
+	for start := 0; start < len(ids); start += adapter.MetaBatch {
+		batch := ids[start:min(start+adapter.MetaBatch, len(ids))]
+		err := withConn(ctx, src.Path, func(ctx context.Context, db *sql.DB) error {
+			sc, err := probe(ctx, db)
+			if err != nil {
+				return err
+			}
+			for _, id := range batch {
+				s, _, _, err := readSession(ctx, db, sc, src, id)
+				if errors.Is(err, model.ErrNoSession) {
+					continue
+				}
+				if err != nil {
+					return err
+				}
+				out[id] = s
+			}
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}

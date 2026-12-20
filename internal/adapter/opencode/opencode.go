@@ -584,3 +584,49 @@ func readMessages(ctx context.Context, db *sql.DB, l layout, tbl, sessionUID str
 	}
 	return out, nil
 }
+
+// metaVersion is the version of the metadata mapping (readSession,
+// readMeta). Raise it when the mapping stores more: the next ingest
+// re-reads every session's metadata.
+const metaVersion = 1
+
+// MetaVersion implements adapter.MetaReader.
+func (a *Adapter) MetaVersion() int { return metaVersion }
+
+// ReadMeta implements adapter.MetaReader: the session row and its resume
+// marker, as Read returns them, one read-only connection per
+// adapter.MetaBatch IDs, no message reads.
+func (a *Adapter) ReadMeta(ctx context.Context, src adapter.Source, ids []string) (map[string]model.Session, error) {
+	out := make(map[string]model.Session, len(ids))
+	for start := 0; start < len(ids); start += adapter.MetaBatch {
+		batch := ids[start:min(start+adapter.MetaBatch, len(ids))]
+		err := sqlitero.With(ctx, src.Path, func(ctx context.Context, db *sql.DB) error {
+			l, err := detect(ctx, db)
+			if err != nil {
+				return err
+			}
+			for _, id := range batch {
+				s, tbl, _, err := readSession(ctx, db, l, src, id)
+				if errors.Is(err, model.ErrNoSession) {
+					continue
+				}
+				if err != nil {
+					return err
+				}
+				mk, err := readMarker(ctx, db, l, tbl, id)
+				if err != nil {
+					return err
+				}
+				if mk != nil && mk.ImportID == id {
+					applyMarker(&s, mk)
+				}
+				out[id] = s
+			}
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}

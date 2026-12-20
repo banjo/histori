@@ -86,5 +86,22 @@ type Adapter interface {
 	Read(ctx context.Context, src Source, ref SessionRef, from Checkpoint) (Delta, error)
 }
 
+// MetaReader is implemented by an adapter that can re-read session
+// metadata on its own: the session row as Read returns it, without
+// reading any message. The ingest engine uses it to fill metadata that an
+// older mapping did not store (the metadata backfill).
+type MetaReader interface {
+	// MetaVersion is the version of the adapter's metadata mapping. It
+	// goes up whenever the adapter starts storing more metadata, so
+	// sessions read with a lower version get their metadata re-read.
+	MetaVersion() int
+	// ReadMeta reads the sessions of nativeIDs, a batch at a time, and
+	// returns them by native ID. Sessions that no longer exist are absent.
+	ReadMeta(ctx context.Context, src Source, nativeIDs []string) (map[string]model.Session, error)
+}
+
+// MetaBatch is how many sessions a MetaReader reads per source connection.
+const MetaBatch = 100
+
 // MaxHold is the longest any adapter may keep a source connection open.
 const MaxHold = 2 * time.Second

@@ -379,3 +379,51 @@ func TestMetadataMapping(t *testing.T) {
 		t.Errorf("after update: %v", m)
 	}
 }
+
+var _ adapter.MetaReader = (*Adapter)(nil)
+
+// TestReadMeta: ReadMeta returns each session exactly as Read does,
+// across batches, and leaves out sessions that are gone.
+func TestReadMeta(t *testing.T) {
+	a, src, db := setup(t)
+	if _, err := db.Exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 120)
+		INSERT INTO sessions (id, source, started_at, git_branch, input_tokens)
+		SELECT printf('20261201_%06d_syn', i), 'telegram', 1797500000 + i, 'b' || i, i FROM n`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO messages (session_id, role, content, timestamp)
+		SELECT id, 'user', 'hi', started_at FROM sessions WHERE id LIKE '%_syn'`); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	refs, err := a.Changed(ctx, src, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := []string{"no-such-session"}
+	for _, r := range refs {
+		ids = append(ids, r.NativeID)
+	}
+	if len(ids) <= adapter.MetaBatch {
+		t.Fatalf("want more than one batch, have %d ids", len(ids))
+	}
+	got, err := a.ReadMeta(ctx, src, ids)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := got["no-such-session"]; ok || len(got) != len(refs) {
+		t.Fatalf("got %d sessions for %d refs", len(got), len(refs))
+	}
+	for i, r := range refs {
+		if i%10 != 0 && strings.Contains(r.NativeID, "_syn") {
+			continue // a sample of the synthetic sessions, every fixture one
+		}
+		want := readAll(t, a, src, r.NativeID, "").Session
+		if !reflect.DeepEqual(got[r.NativeID], want) {
+			t.Fatalf("%s:\nReadMeta %+v\nRead     %+v", r.NativeID, got[r.NativeID], want)
+		}
+	}
+	if a.MetaVersion() < 1 {
+		t.Fatal("no metadata version")
+	}
+}

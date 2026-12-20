@@ -361,3 +361,89 @@ func TestMigratePushState(t *testing.T) {
 		x.Close()
 	}
 }
+
+// TestMigrateSessionMeta: version 7 derives git_branch from meta for rows
+// written before it, without rewriting them, and adds meta_version = 0.
+func TestMigrateSessionMeta(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "index.db")
+	x, err := openAt(ctx, path, 6)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := sess("sm1", "cli", "on a branch")
+	a.Meta = map[string]string{"git_branch": "main"}
+	b := sess("sm2", "cli", "no meta")
+	seedLegacy(t, x, Change{Session: a, Replace: true}, Change{Session: b, Replace: true})
+	if _, err := x.db.Exec(`UPDATE sessions SET meta = '{}' WHERE uid = ?`, b.UID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := x.db.Exec(`INSERT INTO ingest_state (source_id, native_id, session_uid, revision, checkpoint, out_of_scope)
+		VALUES ('src', 'sm1', ?, 'r', 'c', 0)`, a.UID); err != nil {
+		t.Fatal(err)
+	}
+	var hashBefore string
+	if err := x.db.QueryRow(`SELECT meta_hash FROM sessions WHERE uid = ?`, a.UID).Scan(&hashBefore); err != nil {
+		t.Fatal(err)
+	}
+	x.Close()
+	x, err = Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer x.Close()
+	for uid, want := range map[string]string{a.UID: "main", b.UID: ""} {
+		var got string
+		if err := x.db.QueryRow(`SELECT git_branch FROM sessions WHERE uid = ?`, uid).Scan(&got); err != nil || got != want {
+			t.Errorf("%s: git_branch %q %v, want %q", uid, got, err, want)
+		}
+	}
+	var hashAfter string
+	var mv int
+	if err := x.db.QueryRow(`SELECT meta_hash FROM sessions WHERE uid = ?`, a.UID).Scan(&hashAfter); err != nil || hashAfter != hashBefore {
+		t.Errorf("row rewritten: %q -> %q %v", hashBefore, hashAfter, err)
+	}
+	if err := x.db.QueryRow(`SELECT meta_version FROM ingest_state WHERE native_id = 'sm1'`).Scan(&mv); err != nil || mv != 0 {
+		t.Errorf("meta_version %d %v", mv, err)
+	}
+	rows, err := x.db.Query(`EXPLAIN QUERY PLAN SELECT uid FROM sessions WHERE git_branch = 'main'`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var plan string
+	for rows.Next() {
+		var id, parent, unused int
+		var detail string
+		if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
+			t.Fatal(err)
+		}
+		plan += detail + "\n"
+	}
+	rows.Close()
+	if !strings.Contains(plan, "sessions_branch") {
+		t.Errorf("branch lookup does not use the index: %s", plan)
+	}
+	// A fresh index has the same schema as the migrated one.
+	fresh := open(t)
+	if got, want := schemaOf(t, x), schemaOf(t, fresh); got != want {
+		t.Errorf("migrated schema differs from fresh:\n%s\n---\n%s", got, want)
+	}
+}
+
+func schemaOf(t *testing.T, x *Index) string {
+	t.Helper()
+	rows, err := x.db.Query(`SELECT type, name, COALESCE(sql, '') FROM sqlite_schema WHERE name NOT LIKE 'goose%' ORDER BY type, name`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var b strings.Builder
+	for rows.Next() {
+		var typ, name, sql string
+		if err := rows.Scan(&typ, &name, &sql); err != nil {
+			t.Fatal(err)
+		}
+		b.WriteString(typ + " " + name + ": " + sql + "\n")
+	}
+	return b.String()
+}

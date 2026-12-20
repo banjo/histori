@@ -36,7 +36,7 @@ var upgradeURLEnv = brand.Env("UPGRADE_URL")
 // upgrade exit codes besides 0, 1 and 2.
 const (
 	upgradeAvailable = 3 // --check: another release is available
-	upgradeRefused   = 4 // Homebrew, go install or a dev build
+	upgradeRefused   = 4 // a dev build, or no brew or go for its install
 )
 
 // checkBinaryTimeout bounds `<new binary> version`.
@@ -84,10 +84,14 @@ type upgradeReport struct {
 	Install string `json:"install"`
 	// Command upgrades this binary.
 	Command string `json:"command"`
-	// Path is the file upgrade replaces (symlinks resolved).
+	// Path is the file upgrade replaces (symlinks resolved); for
+	// Homebrew, after an upgrade, the opt path brew repoints.
 	Path     string `json:"path"`
 	Upgraded bool   `json:"upgraded"`
-	Backup   string `json:"backup,omitempty"`
+	// Installed is the version brew or go install left (Homebrew and
+	// go install only); below Target means the tap is behind.
+	Installed string `json:"installed,omitempty"`
+	Backup    string `json:"backup,omitempty"`
 	// Service is what happened to the background service after the swap:
 	// restarted, stopped, not-installed, other-binary, unsupported or
 	// failed.
@@ -97,6 +101,9 @@ type upgradeReport struct {
 	Breaking []upgrade.Note `json:"breaking,omitempty"`
 	// NotesError says why the release notes could not be read.
 	NotesError string `json:"notes_error,omitempty"`
+	// Recommend is set for a release or go install binary: installing
+	// with Homebrew is the easiest way to stay up to date.
+	Recommend string `json:"recommend,omitempty"`
 }
 
 // indent prefixes every line of s.
@@ -124,12 +131,20 @@ this version up to the target, and then the answer defaults to no.
 --yes does not ask; without a terminal, --yes is required. --check only
 reports and changes nothing.
 
-A binary installed by Homebrew or go install, or a development build,
-is left alone: upgrade exits 4 and prints the command to use instead.
+A Homebrew install is upgraded by running "brew update" and
+"brew upgrade ` + upgrade.HomebrewFormula + `" with the brew of its prefix; a go install
+build by running "go install ` + upgrade.GoModule + `@<version>"
+into its own directory. The service is restarted the same way after
+either. The tap's formula is bumped a few minutes after a release: if
+brew still installs an older version, upgrade says so and exits 5.
+--version needs a release or go install binary. A development build,
+or a Homebrew or go install binary whose brew or go is not found, is
+left alone: upgrade exits 4 and prints the command to use instead.
 
 Exit codes: 0 up to date or upgraded, 1 failed (nothing changed unless
 the message says otherwise), 2 bad flags, no terminal without --yes or
-Windows, 3 --check found another release, 4 not a release install.`,
+Windows, 3 --check found another release, 4 a development build or no
+brew/go found, 5 Homebrew's tap has not caught up with the release.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return a.runUpgrade(cmd.Context(), f)
@@ -179,11 +194,26 @@ func (a *app) runUpgrade(ctx context.Context, f upgradeFlags) error {
 	kind := upgrade.Classify(path, ld, mod)
 	cur := shownVersion()
 	rep := upgradeReport{Current: cur, Install: string(kind), Command: kind.Command(), Path: path}
+	if recommendBrew(kind) {
+		rep.Recommend = upgrade.HomebrewInstall
+	}
+	var pm *pmPlan
 	if !f.check {
 		if upgradeGOOS == "windows" {
 			return &exitError{code: 2, msg: fmt.Sprintf("upgrade is not supported on Windows yet; download %s_<version>_windows_%s.zip from %s", brand.Name, upgradeGOARCH, brand.ReleasesURL)}
 		}
-		if kind != upgrade.KindRelease {
+		switch kind {
+		case upgrade.KindRelease:
+		case upgrade.KindHomebrew, upgrade.KindGoInstall:
+			if kind == upgrade.KindHomebrew && pinned != nil {
+				return usageExit("--version needs a release or go install binary; Homebrew installs the tap's version: run `%s upgrade`", brand.Name)
+			}
+			p, ok := findPM(kind, path)
+			if !ok {
+				return &exitError{code: upgradeRefused, msg: kind.Refusal(path, cur)}
+			}
+			pm = &p
+		default:
 			return &exitError{code: upgradeRefused, msg: kind.Refusal(path, cur)}
 		}
 		switch {
@@ -206,7 +236,7 @@ func (a *app) runUpgrade(ctx context.Context, f upgradeFlags) error {
 	curV, curErr := upgrade.ParseVersion(cur)
 	rep.UpdateAvailable = curErr != nil || curV != target
 	rep.Downgrade = curErr == nil && target.Less(curV)
-	if kind == upgrade.KindRelease && pinned != nil {
+	if (kind == upgrade.KindRelease || kind == upgrade.KindGoInstall) && pinned != nil {
 		rep.Command = brand.Name + " upgrade --version " + target.String()
 	}
 	arrow := " -> "
@@ -218,6 +248,7 @@ func (a *app) runUpgrade(ctx context.Context, f upgradeFlags) error {
 			return writeJSON(a.out, rep)
 		}
 		fmt.Fprintf(a.out, "%s %s is up to date\n", brand.Name, cur)
+		a.brewTip(f, rep)
 		return nil
 	}
 	if f.check {
@@ -231,18 +262,76 @@ func (a *app) runUpgrade(ctx context.Context, f upgradeFlags) error {
 				what = "(downgrade)"
 			}
 			fmt.Fprintf(a.out, "%s %s%s%s %s\nrun: %s\n", brand.Name, cur, arrow, target, what, rep.Command)
+			a.brewTip(f, rep)
 		}
 		return &exitError{code: upgradeAvailable}
 	}
 
 	dir := filepath.Dir(path)
-	probe, err := os.CreateTemp(dir, upgrade.StagePrefix+"*")
-	if err != nil {
-		return fmt.Errorf("cannot write %s: %v; %s never uses sudo; reinstall into a directory you own (install script) or run as its owner", dir, unwrapPath(err), brand.Name)
+	if pm == nil {
+		probe, err := os.CreateTemp(dir, upgrade.StagePrefix+"*")
+		if err != nil {
+			return fmt.Errorf("cannot write %s: %v; %s never uses sudo; reinstall into a directory you own (install script) or run as its owner", dir, unwrapPath(err), brand.Name)
+		}
+		probe.Close()
+		os.Remove(probe.Name())
 	}
-	probe.Close()
-	os.Remove(probe.Name())
 
+	if err := a.confirmUpgrade(ctx, f, info, src, &rep, curV, target, path, arrow); err != nil {
+		return err
+	}
+
+	if pm != nil {
+		err := a.upgradeWithPM(ctx, info, *pm, &rep, cur, target)
+		if rep.Installed == "" {
+			return err
+		}
+		if f.asJSON {
+			if jerr := writeJSON(a.out, rep); jerr != nil {
+				return jerr
+			}
+		} else if rep.Upgraded {
+			fmt.Fprintf(a.out, "upgraded %s: %s%s%s\n", rep.Path, cur, arrow, rep.Installed)
+		}
+		if err == nil {
+			a.brewTip(f, rep)
+		}
+		return err
+	}
+
+	upgrade.CleanStale(dir, upgradeNow())
+	staged, err := src.Fetch(ctx, target, upgradeGOOS, upgradeGOARCH, dir)
+	if err != nil {
+		return reachHint(err)
+	}
+	backup, err := upgrade.Replace(path, staged, func(p string) error { return upgradeCheckBinary(ctx, p, target) })
+	var rb *upgrade.RollbackError
+	switch {
+	case errors.As(err, &rb):
+		return &exitError{code: 1, msg: fmt.Sprintf("error: %s %s failed its check after the swap (%v); restored %s", brand.Name, target, rb.Err, cur)}
+	case err != nil:
+		return err
+	}
+	rep.Upgraded, rep.Backup = true, backup
+	var svcErr error
+	rep.Service, svcErr = a.serviceAfterUpgrade(ctx, info, path, target)
+	if f.asJSON {
+		if err := writeJSON(a.out, rep); err != nil {
+			return err
+		}
+	} else {
+		fmt.Fprintf(a.out, "upgraded %s: %s%s%s\n", path, cur, arrow, target)
+		if svcErr == nil {
+			a.brewTip(f, rep)
+		}
+	}
+	return svcErr
+}
+
+// confirmUpgrade prints the downgrade note and the Breaking notes, and
+// without --yes asks; an answer other than yes is exit 1.
+func (a *app) confirmUpgrade(ctx context.Context, f upgradeFlags, info io.Writer, src upgrade.Source, rep *upgradeReport, curV, target upgrade.Version, path, arrow string) error {
+	cur := rep.Current
 	if rep.Downgrade {
 		fmt.Fprintf(info, "downgrading %s%s%s\n", cur, arrow, target)
 	}
@@ -279,31 +368,21 @@ func (a *app) runUpgrade(ctx context.Context, f upgradeFlags) error {
 			return &exitError{code: 1, msg: "nothing changed"}
 		}
 	}
+	return nil
+}
 
-	upgrade.CleanStale(dir, upgradeNow())
-	staged, err := src.Fetch(ctx, target, upgradeGOOS, upgradeGOARCH, dir)
-	if err != nil {
-		return reachHint(err)
+// recommendBrew: a release or go install binary on a system Homebrew
+// supports gets the tip that Homebrew is the easiest way to stay up to date.
+func recommendBrew(kind upgrade.Kind) bool {
+	return (kind == upgrade.KindRelease || kind == upgrade.KindGoInstall) && upgradeGOOS != "windows"
+}
+
+// brewTip prints the Homebrew recommendation in human output only.
+func (a *app) brewTip(f upgradeFlags, rep upgradeReport) {
+	if rep.Recommend == "" || f.asJSON || a.mode.Plain {
+		return
 	}
-	backup, err := upgrade.Replace(path, staged, func(p string) error { return upgradeCheckBinary(ctx, p, target) })
-	var rb *upgrade.RollbackError
-	switch {
-	case errors.As(err, &rb):
-		return &exitError{code: 1, msg: fmt.Sprintf("error: %s %s failed its check after the swap (%v); restored %s", brand.Name, target, rb.Err, cur)}
-	case err != nil:
-		return err
-	}
-	rep.Upgraded, rep.Backup = true, backup
-	var svcErr error
-	rep.Service, svcErr = a.serviceAfterUpgrade(ctx, info, path, target)
-	if f.asJSON {
-		if err := writeJSON(a.out, rep); err != nil {
-			return err
-		}
-	} else {
-		fmt.Fprintf(a.out, "upgraded %s: %s%s%s\n", path, cur, arrow, target)
-	}
-	return svcErr
+	fmt.Fprintf(a.out, "tip: Homebrew is the easiest way to stay up to date: %s\n", rep.Recommend)
 }
 
 // Service outcomes after a swap (upgradeReport.Service).

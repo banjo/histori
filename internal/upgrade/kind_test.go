@@ -24,8 +24,8 @@ func TestClassify(t *testing.T) {
 
 func TestKindRefusal(t *testing.T) {
 	for k, want := range map[Kind]string{
-		KindHomebrew:  "histori is managed by Homebrew (/p); run: brew upgrade histori && histori service restart",
-		KindGoInstall: "histori was installed with go install (v0.1.1); run: go install github.com/banjo/histori/cmd/histori@latest",
+		KindHomebrew:  "histori is managed by Homebrew (/p) but brew was not found; run: brew update && brew upgrade banjo/tap/histori && histori service restart",
+		KindGoInstall: "histori was installed with go install (v0.1.1) but go is not on PATH; run: go install github.com/banjo/histori/cmd/histori@latest",
 		KindDev:       "this is a development build (v0.1.1); upgrade only replaces release builds; reinstall with the install script: https://github.com/banjo/histori/releases/latest/download/install.sh",
 		KindRelease:   "",
 	} {
@@ -33,7 +33,32 @@ func TestKindRefusal(t *testing.T) {
 			t.Errorf("%s: %q", k, got)
 		}
 	}
-	if KindRelease.Command() != "histori upgrade" {
-		t.Error(KindRelease.Command())
+	for k, want := range map[Kind]string{
+		KindRelease:   "histori upgrade",
+		KindHomebrew:  "histori upgrade",
+		KindGoInstall: "histori upgrade",
+		KindDev:       "curl -fsSL https://github.com/banjo/histori/releases/latest/download/install.sh | sh",
+	} {
+		if got := k.Command(); got != want {
+			t.Errorf("%s.Command() = %q", k, got)
+		}
+	}
+}
+
+func TestHomebrewPaths(t *testing.T) {
+	for path, want := range map[string]string{
+		"/opt/homebrew/Cellar/histori/0.1.1/bin/histori":                "/opt/homebrew",
+		"/home/linuxbrew/.linuxbrew/Cellar/histori/0.1.1_1/bin/histori": "/home/linuxbrew/.linuxbrew",
+		"/home/u/.local/bin/histori":                                    "",
+	} {
+		if got := HomebrewPrefix(path); got != want {
+			t.Errorf("HomebrewPrefix(%s) = %q, want %q", path, got, want)
+		}
+	}
+	if got := HomebrewBinary("/opt/homebrew"); got != "/opt/homebrew/opt/histori/bin/histori" {
+		t.Error(got)
+	}
+	if GoModule != "github.com/banjo/histori/cmd/histori" {
+		t.Error(GoModule)
 	}
 }

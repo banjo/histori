@@ -28,6 +28,10 @@ func init() {
 	upgradeExecutable = func() (string, error) {
 		return "", errors.New("test did not fake upgradeExecutable")
 	}
+	upgradeRunner = refusePM{}
+	upgradeLookPath = func(name string) (string, error) {
+		return "", errors.New("test did not fake upgradeLookPath for " + name)
+	}
 	os.Setenv(upgradeURLEnv, "http://127.0.0.1:1")
 }
 
@@ -156,7 +160,7 @@ func TestUpgradeCheck(t *testing.T) {
 	}
 
 	e.srv.Latest = "v0.1.1"
-	e.expect([]string{"upgrade", "--check"}, 0, "histori v0.1.1 is up to date")
+	e.expect([]string{"upgrade", "--check"}, 0, "histori v0.1.1 is up to date\ntip: Homebrew is the easiest way to stay up to date: brew install banjo/tap/histori\n")
 	out, _ = e.expect([]string{"upgrade", "--check", "--json"}, 0)
 	if !strings.Contains(out, `"update_available": false`) {
 		t.Errorf("json:\n%s", out)
@@ -191,7 +195,7 @@ func TestUpgradeYes(t *testing.T) {
 	}
 	upgradeExecutable = func() (string, error) { return link, nil }
 	out, _ := e.expect([]string{"upgrade", "--yes"}, 0)
-	if !strings.HasSuffix(strings.TrimSpace(out), "upgraded "+e.bin+": v0.1.1 -> v0.1.2") {
+	if !strings.HasSuffix(out, "upgraded "+e.bin+": v0.1.1 -> v0.1.2\ntip: Homebrew is the easiest way to stay up to date: brew install banjo/tap/histori\n") {
 		t.Errorf("output:\n%s", out)
 	}
 	if e.binBytes() != "binary v0.1.2" {
@@ -222,7 +226,8 @@ func TestUpgradeJSON(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &rep); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	if !rep.Upgraded || rep.Target != "v0.1.3" || rep.Backup != filepath.Join(filepath.Dir(e.bin), ".histori.old") {
+	if !rep.Upgraded || rep.Target != "v0.1.3" || rep.Backup != filepath.Join(filepath.Dir(e.bin), ".histori.old") ||
+		rep.Recommend != "brew install banjo/tap/histori" || rep.Installed != "" {
 		t.Errorf("%+v", rep)
 	}
 }
@@ -235,39 +240,6 @@ func TestUpgradeChecksumMismatch(t *testing.T) {
 	e.expect([]string{"upgrade", "--yes"}, 1, "checksum mismatch for "+asset+": got ", "nothing changed")
 	if e.binBytes() != oldBinary || len(e.dirNames()) != 1 {
 		t.Errorf("changed: %q %v", e.binBytes(), e.dirNames())
-	}
-}
-
-func TestUpgradeBrewRefused(t *testing.T) {
-	e := newUpgradeEnv(t, "v0.1.1", "v0.1.2")
-	bin := filepath.Join(e.m.home, "opt", "homebrew", "Cellar", "histori", "0.1.1", "bin", "histori")
-	if err := os.MkdirAll(filepath.Dir(bin), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(bin, []byte(oldBinary), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	upgradeExecutable = func() (string, error) { return bin, nil }
-	_, errOut := e.expect([]string{"upgrade", "--yes"}, 4)
-	if want := "histori is managed by Homebrew (" + bin + "); run: brew upgrade histori && histori service restart\n"; errOut != want {
-		t.Errorf("stderr %q, want %q", errOut, want)
-	}
-	if n := len(e.srv.Requests()); n != 0 {
-		t.Errorf("%d requests", n)
-	}
-	// Without a terminal and --yes the refusal still wins: it says what to run.
-	e.expect([]string{"upgrade"}, 4, "brew upgrade histori")
-	e.expect([]string{"upgrade", "--json"}, 4, "brew upgrade histori")
-	e.expect([]string{"upgrade", "--check"}, 3, "run: brew upgrade histori && histori service restart")
-}
-
-func TestUpgradeGoInstallRefused(t *testing.T) {
-	e := newUpgradeEnv(t, "dev", "v0.1.2")
-	readBuildInfo = func() (*debug.BuildInfo, bool) { return &debug.BuildInfo{Main: debug.Module{Version: "v0.1.1"}}, true }
-	e.expect([]string{"upgrade", "--yes"}, 4, "histori was installed with go install (v0.1.1); run: go install github.com/banjo/histori/cmd/histori@latest")
-	e.expect([]string{"upgrade", "--check"}, 3, "run: go install github.com/banjo/histori/cmd/histori@latest")
-	if e.binBytes() != oldBinary {
-		t.Error("binary changed")
 	}
 }
 
@@ -402,7 +374,7 @@ func TestUpgradeServiceRestart(t *testing.T) {
 	if !hasCall(e.svc, "systemctl --user restart histori.service") {
 		t.Errorf("calls %v", e.svc.Called())
 	}
-	if !strings.HasSuffix(strings.TrimSpace(out), "v0.1.1 -> v0.1.2") {
+	if !strings.Contains(out, "v0.1.1 -> v0.1.2\n") {
 		t.Errorf("output:\n%s", out)
 	}
 	out, _ = e.expect([]string{"upgrade", "--yes", "--json", "--version", "v0.1.3"}, 0)
@@ -698,7 +670,10 @@ func TestStatusUpgradeHomebrew(t *testing.T) {
 		t.Fatal(err)
 	}
 	upgradeExecutable = func() (string, error) { return bin, nil }
-	e.expect([]string{"status"}, 0, "upgrade:   v0.1.2 available (run: brew upgrade histori && histori service restart)")
+	out, _ := e.expect([]string{"status"}, 0, "upgrade:   v0.1.2 available (run: histori upgrade)")
+	if strings.Contains(out, "brew install") || strings.Contains(out, "tip:") {
+		t.Errorf("status:\n%s", out)
+	}
 }
 
 func TestStatusUpgradeNoDataDir(t *testing.T) {

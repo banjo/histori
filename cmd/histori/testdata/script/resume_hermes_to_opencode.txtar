@@ -1,0 +1,89 @@
+# histori resume imports a Hermes Discord session into opencode (v2)
+# through opencode's own import, then launches it.
+mkhermes hermes
+mkopencode oc/opencode.db v2_schema
+env OPENCODE_DB=$WORK/oc/opencode.db
+env FAKE_LOG=$WORK/fake.log
+exec histori ingest
+mkdir proj
+
+exec histori resume disc0001 --yes --cwd $WORK/proj
+stderr '^Resuming "Installera atuin på Hermès med threads" \(hermes/discord, testbox\) → opencode: 4 messages, 0 omitted, ~\d+ tokens, dir .*/proj$'
+stderr '^imported as opencode/.*/default/ses_[0-9a-f]{12}'
+exec cat fake.log
+stdout '"args":\["session","import","--directory",".*/proj",".*/session.json"\],"dir":".*/proj","file_mode":"-rw-------"'
+stdout '"args":\["-s","ses_[0-9a-f]{12}[0-9A-Za-z]{14}"\],"dir":".*/proj"'
+exec find $TMPDIR -name 'histori-resume-*'
+! stdout .
+
+# The import comes back as one resume child with no copied messages.
+exec histori list --harness opencode
+stdout -count=1 'ses_'
+stdout '↩ Installera atuin'
+exec histori show ses_
+stdout '^lineage:  resume of hermes/.*/default/20261218_100000_disc0001 \(Installera'
+stdout 'messages: 0'
+exec histori show disc0001
+stdout '^child:    resume opencode/'
+exec histori show ses_ --json
+stdout '"resumed_from": "hermes/'
+# A canary from the transcript (not the title) finds the source only.
+exec histori search checking host
+stdout -count=1 'hermes/discord'
+! stdout 'opencode/'
+
+# A second resume opens the earlier import; --new imports again.
+exec histori resume disc0001 --print --cwd $WORK/proj
+stderr 'already resumed as opencode/'
+stdout '^opencode -s ses_'
+exec grep -c '"session","import"' fake.log
+stdout '^1$'
+exec histori resume disc0001 --json --cwd $WORK/proj
+stdout '"action": "existing"'
+exec histori resume disc0001 --new --yes --json --cwd $WORK/proj
+stdout '"action": "import"'
+stdout '"source": "hermes/'
+stdout '"uid": "opencode/'
+stdout '"messages": 4'
+exec grep -c '"session","import"' fake.log
+stdout '^2$'
+exec histori list --harness opencode
+stdout -count=2 '↩ Installera'
+
+# --standalone and --prompt reach the import and the launch.
+exec histori resume tele0001 --yes --standalone --prompt 'what next?' --print --cwd $WORK/proj
+stdout '^opencode --standalone -s ses_\w+ --prompt ''what next\?''$'
+exec grep -c '"--standalone","session","import"' fake.log
+stdout '^1$'
+
+# --export writes the converted JSON and imports nothing.
+exec histori resume slac0001 --export -
+stdout '"histori": \{'
+stdout '"resumed_from": "hermes/'
+stderr '^Resuming .*→ opencode v2:'
+exec histori resume slac0001 --export $WORK/out.json --format v1 --tools parts
+exists $WORK/out.json
+grep '"slug": "histori-resume"' $WORK/out.json
+exec grep -c '"import"' fake.log
+stdout '^3$'
+
+# Bad flags.
+! exec histori resume slac0001 --export - --tools xml
+stderr 'invalid --tools'
+! exec histori resume slac0001 --export - --tool-output clip:x
+stderr 'tool-output'
+! exec histori resume slac0001 --export - --model claude
+stderr 'want provider/model'
+
+# A newer opencode takes v2; an unparsable version fails with a hint.
+env 'FAKE_OC_VERSION=opencode v9.0.1'
+exec histori resume cli00001 --yes --print --cwd $WORK/proj
+stdout '^opencode -s ses_'
+env FAKE_OC_VERSION=garbage
+! exec histori resume comp0001 --yes --cwd $WORK/proj
+stderr 'not one histori can import into; use --export'
+
+-- home/.config/histori/config.toml --
+host_name = "testbox"
+[adapters.hermes]
+home = "$WORK/hermes"

@@ -1,0 +1,24 @@
+# With opencode 1.x, resume writes the v1 shape, runs `opencode import`
+# in the directory and launches with -m.
+mkhermes hermes
+mkopencode oc/opencode.db v1
+env OPENCODE_DB=$WORK/oc/opencode.db
+env FAKE_LOG=$WORK/fake.log
+env FAKE_OC_VERSION=1.2.27
+exec histori ingest
+mkdir proj
+
+exec histori resume disc0001 --yes --model anthropic/claude-x --standalone --print --cwd $WORK/proj
+stdout '^opencode -s ses_\w+ -m anthropic/claude-x$'
+exec cat fake.log
+stdout '"args":\["import",".*/session.json"\],"dir":".*/proj","file_mode":"-rw-------"'
+
+exec histori show ses_d
+stdout '^lineage:  resume of hermes/.*/20261218_100000_disc0001'
+stdout 'messages: 0'
+stdout '^cwd:      .*/proj'
+
+-- home/.config/histori/config.toml --
+host_name = "testbox"
+[adapters.hermes]
+home = "$WORK/hermes"

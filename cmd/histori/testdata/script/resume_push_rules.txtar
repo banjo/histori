@@ -1,0 +1,24 @@
+# A resumed session is an own session of this machine and follows the
+# push rules: withheld when its source is withheld (parent rule), or by
+# its own tags, which it takes from the source.
+mkhermes hermes
+mkopencode oc/opencode.db v2_schema
+env OPENCODE_DB=$WORK/oc/opencode.db
+env FAKE_LOG=$WORK/fake.log
+mkdir proj
+
+# Own Hermes sessions are withheld by a rule; the resume is withheld too.
+exec histori ingest
+exec histori resume disc0001 --yes --print --cwd $WORK/proj
+exec histori list --local-only --harness opencode
+stdout '↩ Installera'
+exec histori sync status --json
+stdout '"local_only": [1-9]'
+
+-- home/.config/histori/config.toml --
+host_name = "testbox"
+[adapters.hermes]
+home = "$WORK/hermes"
+[[sync.rules]]
+push = false
+harness = ["hermes"]

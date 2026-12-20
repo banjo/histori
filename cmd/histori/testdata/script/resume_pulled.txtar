@@ -1,0 +1,40 @@
+# Sessions of another machine (as sync pulls them) are never withheld
+# here; their resume follows this machine's rules, with the source's tags.
+mkhermes hermes
+mkopencode oc/opencode.db v2_schema
+env OPENCODE_DB=$WORK/oc/opencode.db
+env FAKE_LOG=$WORK/fake.log
+mkdir proj
+mkdir home/.local/share/histori
+cp host-a.json home/.local/share/histori/host.json
+exec histori ingest
+exec histori tag add tele0001 k8s
+
+# From now on the Hermes sessions belong to another machine.
+cp host-b.json home/.local/share/histori/host.json
+cp rules.toml home/.config/histori/config.toml
+exec histori resume slac0001 --yes --print --cwd $WORK/proj
+exec histori resume tele0001 --yes --print --cwd $WORK/proj
+exec histori list --harness opencode
+stdout -count=2 '↩ '
+stdout '↩ Telegram budget chat.*#k8s'
+exec histori list --local-only
+stdout -count=1 'ses_'
+stdout '↩ Telegram budget chat'
+! stdout 'Slack'
+
+-- host-a.json --
+{"id":"host-a"}
+-- host-b.json --
+{"id":"host-b"}
+-- home/.config/histori/config.toml --
+host_name = "testbox"
+[adapters.hermes]
+home = "$WORK/hermes"
+-- rules.toml --
+host_name = "testbox"
+[adapters.hermes]
+home = "$WORK/hermes"
+[[sync.rules]]
+push = false
+tags = ["k8s"]

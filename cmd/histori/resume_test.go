@@ -1,8 +1,18 @@
 package main
 
 import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/banjo/histori/internal/adapter"
+	"github.com/banjo/histori/internal/adapter/adaptertest"
+	"github.com/banjo/histori/internal/adapter/hermes/hermestest"
 )
 
 // TestResumeMissingBinary: without the harness program, resume names
@@ -22,5 +32,108 @@ func TestResumeMissingBinary(t *testing.T) {
 	_, errOut, code = m.run("", "resume", "disc0001", "--print")
 	if code != 1 || !strings.Contains(errOut, "opencode not found") || !strings.Contains(errOut, "install opencode") {
 		t.Fatalf("code %d: %s", code, errOut)
+	}
+}
+
+// resumeApp is an in-process CLI with a fake opencode runner and
+// launcher, on a machine with one large generated Hermes session.
+type resumeApp struct {
+	m        *machine
+	imports  int
+	launched []adapter.Command
+}
+
+func newResumeApp(t *testing.T) *resumeApp {
+	t.Helper()
+	m := newMachine(t, "box")
+	db, err := hermestest.Create(filepath.Join(m.env["HERMES_HOME"], "state.db"), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := hermestest.Generate(db, hermestest.Synthetic{Sessions: 1, TurnsPerSession: 40, Seed: 3}); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	bin := t.TempDir()
+	adaptertest.Bin(t, bin, "opencode")
+	m.env["PATH"] = bin
+	if _, errOut, code := m.run("", "ingest"); code != 0 {
+		t.Fatalf("ingest: %s", errOut)
+	}
+	return &resumeApp{m: m}
+}
+
+func (r *resumeApp) run(t *testing.T, tty bool, stdin string, args ...string) (string, string, int) {
+	t.Helper()
+	for k, v := range r.m.env {
+		t.Setenv(k, v)
+	}
+	old := stdinTTY
+	stdinTTY = func(io.Reader) bool { return tty }
+	defer func() { stdinTTY = old }()
+	var out, errOut bytes.Buffer
+	a := &app{stdin: strings.NewReader(stdin), out: &out, errOut: &errOut}
+	a.run = &adaptertest.Runner{Fn: func(c adapter.Command) (string, string, error) {
+		if c.Args[0] == "--version" {
+			return "opencode v2.3.0\n", "", nil
+		}
+		r.imports++
+		var doc struct {
+			Info struct{ ID string } `json:"info"`
+		}
+		b, _ := os.ReadFile(c.Args[len(c.Args)-1])
+		_ = json.Unmarshal(b, &doc)
+		return "Imported session: " + doc.Info.ID + "\n", "", nil
+	}}
+	a.launch = func(c adapter.Command) error {
+		if a.idx != nil {
+			t.Error("launch with the index open")
+		}
+		r.launched = append(r.launched, c)
+		return nil
+	}
+	defer a.close()
+	root := newRoot(a)
+	root.SetArgs(args)
+	root.SetOut(&out)
+	root.SetErr(&errOut)
+	code := 0
+	if err := root.ExecuteContext(context.Background()); err != nil {
+		printError(a.mode, &errOut, err)
+		code = 1
+	}
+	return out.String(), errOut.String(), code
+}
+
+// TestResumeConfirm: on a terminal a large import asks first; --yes and
+// a non-terminal never ask.
+func TestResumeConfirm(t *testing.T) {
+	r := newResumeApp(t)
+	dir := t.TempDir()
+	const prompt = "into opencode? [Y/n] "
+	_, errOut, code := r.run(t, true, "n\n", "resume", "syn00000", "--cwd", dir, "--max-tokens", "0")
+	if code != 1 || !strings.Contains(errOut, prompt) || !strings.Contains(errOut, "nothing imported") || r.imports != 0 {
+		t.Fatalf("declined: code %d imports %d: %s", code, r.imports, errOut)
+	}
+	_, errOut, code = r.run(t, true, "\n", "resume", "syn00000", "--cwd", dir, "--max-tokens", "0")
+	if code != 0 || !strings.Contains(errOut, prompt) || r.imports != 1 || len(r.launched) != 1 {
+		t.Fatalf("accepted: code %d imports %d launches %d: %s", code, r.imports, len(r.launched), errOut)
+	}
+	if got := r.launched[0]; got.Dir != dir || got.Args[0] != "-s" || !strings.HasPrefix(got.Args[1], "ses_") {
+		t.Fatalf("launch %+v", got)
+	}
+	_, errOut, code = r.run(t, true, "", "resume", "syn00000", "--cwd", dir, "--max-tokens", "0", "--yes", "--new")
+	if code != 0 || strings.Contains(errOut, prompt) || r.imports != 2 {
+		t.Fatalf("--yes: code %d imports %d: %s", code, r.imports, errOut)
+	}
+	_, errOut, code = r.run(t, false, "", "resume", "syn00000", "--cwd", dir, "--max-tokens", "0", "--new")
+	if code != 0 || strings.Contains(errOut, prompt) || r.imports != 3 {
+		t.Fatalf("no terminal: code %d imports %d: %s", code, r.imports, errOut)
+	}
+	// The default budget (60000) is above the threshold: a budgeted
+	// import of a large session still asks.
+	_, errOut, _ = r.run(t, true, "n\n", "resume", "syn00000", "--cwd", dir, "--new")
+	if !strings.Contains(errOut, prompt) || !strings.Contains(errOut, "omitted") {
+		t.Fatalf("budgeted: %s", errOut)
 	}
 }

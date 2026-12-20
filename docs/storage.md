@@ -76,8 +76,9 @@ saying anything about the session. opencode's `share_url` is a bearer
 link, so only `opencode.shared` records that one exists. opencode
 sessions have no end time: opencode has no notion of one.
 
-`sessions.git_branch` is an indexed column derived from `meta`, so it
-needs no rewrite of older rows; `meta` is what syncs.
+`sessions.git_branch` is an indexed column derived from `meta` for the
+`--branch` filter, so it needs no rewrite of older rows; `meta` is what
+syncs.
 
 ### After an upgrade
 

@@ -89,7 +89,10 @@ An agent, CI job or script should:
   `commands` take `--json`.
   The shapes are stable. New fields may appear, and existing ones keep
   their names. Sessions and search hits carry `local` (`true`: created on
-  this machine); `--origin local|remote` filters by it. It is unrelated to
+  this machine); `--origin local|remote` filters by it. `--repo`,
+  `--branch`, `--cwd` and `--model` narrow by where and with what a
+  session worked; `show --json` has the rest of its metadata under
+  `session.meta` ([keys](storage.md#session-metadata)). It is unrelated to
   `--local-only` and the `sync` label (`local-only`: withheld from the
   server by push rules).
 - **Discover the tree with `histori commands --json`.** It gives every

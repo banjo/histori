@@ -175,9 +175,13 @@ histori tools                # tool names seen, their sizes and the storage rule
 `--limit`, `--all` (include cron runs, hidden by default), and tags:
 `--tag T` (repeat: all of them), `--any-tag T` (repeat: at least one),
 `--not-tag T` (repeat: none), `--origin local` (sessions created on this
-machine) or `--origin remote` (created on your other machines). `stats`
-takes `--harness`, `--platform`, `--host`, `--origin` and the tag filters
-too.
+machine) or `--origin remote` (created on your other machines), and
+where a session worked: `--repo R` (the git repo's path or base name),
+`--branch B`, `--cwd DIR` (that directory or below it) and `--model M`
+(part of the model name, any case). `stats` takes the same filters
+except `--since`, `--limit`, `--all` and `--local-only`. The `resume` picker
+takes them too, except `--cwd` and `--model`, which on `resume` set
+where and with which model the session continues.
 
 `list`, `search` and `browse` show a session created on this machine as
 `<host> (here)`, and `show` ends its `source:` line in `(this machine)`.

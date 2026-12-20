@@ -84,6 +84,16 @@ func (r *Resume) Validate() error {
 // OpencodePath is [resume] opencode with ~ and $VARS expanded.
 func (r Resume) OpencodePath() string { return ExpandHome(r.Opencode) }
 
+// Upgrade is the [upgrade] section.
+type Upgrade struct {
+	// Notify lets `histori status` check github.com at most once a day
+	// for a newer release and show it (default true).
+	Notify *bool `toml:"notify"`
+}
+
+// NotifyOn is notify with its default (on).
+func (u Upgrade) NotifyOn() bool { return u.Notify == nil || *u.Notify }
+
 // Config is the parsed config file.
 type Config struct {
 	// Path is the file this config was loaded from ("" if none existed).
@@ -99,6 +109,8 @@ type Config struct {
 	Sync pushpolicy.Policy `toml:"sync"`
 	// Resume is [resume]: defaults of `histori resume`.
 	Resume Resume `toml:"resume"`
+	// Upgrade is [upgrade]: the update hint in `histori status`.
+	Upgrade Upgrade `toml:"upgrade"`
 	// Tools holds [tools.default], the policy fallback for every adapter.
 	Tools map[string]policy.Tool `toml:"tools"`
 
@@ -332,6 +344,8 @@ func (c *Config) Describe(adapters []adapter.Adapter) string {
 	}
 	fmt.Fprintf(&b, "\n# Defaults of `histori resume`; opencode = \"\" finds it on PATH, else ~/.opencode/bin/opencode.\n")
 	fmt.Fprintf(&b, "[resume]\ntarget = %q\nopencode = %q\nmax_tokens = %d\n", c.Resume.Target, c.Resume.Opencode, c.Resume.MaxTokens)
+	fmt.Fprintf(&b, "\n# notify = true: `histori status` checks github.com at most once a day for a newer release.\n")
+	fmt.Fprintf(&b, "[upgrade]\nnotify = %v\n", c.Upgrade.NotifyOn())
 	def := c.Policy("")
 	fmt.Fprintf(&b, "\n# Tool policy fallback; per-adapter [adapters.<name>.tools.<glob>] entries override it.\n")
 	fmt.Fprintf(&b, "[tools.default]\n")

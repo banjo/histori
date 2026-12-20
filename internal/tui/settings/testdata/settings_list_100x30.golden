@@ -4,6 +4,7 @@ General
 >   host_name                                box                               file
     data_dir                                 /data                             default, read-only
     clip_bytes                                                                 default
+    upgrade.notify                                                             default
     redact_patterns                                                            default
 Host
     host.tags                                ["work"]                          file
@@ -23,7 +24,6 @@ opencode
     adapters.opencode.reasoning                                                default
 Tool policies
     edit hermes tool policies
-    edit opencode tool policies
 
 this machine's display name on new sessions (default: the OS host name)
 ────────────────────────────────────────────────────────────────────────────────────────────────────

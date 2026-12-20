@@ -1,0 +1,26 @@
+# [upgrade] notify turns the update hint in `histori status` on and off.
+exec histori config get upgrade.notify
+stdout '^true$'
+
+exec histori config show
+stdout '^\[upgrade\]$'
+stdout '^notify = true$'
+
+exec histori config set upgrade.notify false
+exec histori config get upgrade.notify
+stdout '^false$'
+exec histori config show
+stdout '^notify = false$'
+
+! exec histori config set upgrade.notify maybe
+stderr 'is not true or false'
+
+exec histori config list
+stdout 'upgrade.notify'
+
+exec histori config unset upgrade.notify
+exec histori config get upgrade.notify
+stdout '^true$'
+
+-- home/.config/histori/config.toml --
+host_name = "testbox"

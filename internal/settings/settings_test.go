@@ -177,6 +177,9 @@ func TestEffective(t *testing.T) {
 	if v, src := get("adapters.opencode.tools.never_seen.input"); v == nil || src != SourceDefault {
 		t.Errorf("default %v %s", v, src)
 	}
+	if v, src := get("upgrade.notify"); v != true || src != SourceDefault {
+		t.Errorf("upgrade.notify %v %s", v, src)
+	}
 	t.Setenv("HISTORI_SERVER_URL", "https://env.example.com")
 	if v, src := get("server.url"); v != "https://env.example.com" || src != "env:HISTORI_SERVER_URL" {
 		t.Errorf("env %v %s", v, src)

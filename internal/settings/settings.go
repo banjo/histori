@@ -142,6 +142,7 @@ var static = []Setting{
 	{Path: "host_name", Group: GroupGeneral, Type: String, Help: "this machine's display name on new sessions (default: the OS host name)", Effect: EffectRestart},
 	{Path: "data_dir", Group: GroupGeneral, Type: Path, Help: "where the index and account files live; changing it moves nothing", Effect: EffectMovesNothing, Env: brand.Env("DATA")},
 	{Path: "clip_bytes", Group: GroupGeneral, Type: Int, Help: "default clip size for tool input/output and reasoning", Effect: EffectNextIngest, validate: positive},
+	{Path: "upgrade.notify", Group: GroupGeneral, Type: Bool, Help: "show in `histori status` when a newer release exists (checks github.com at most once a day)", Effect: EffectNone},
 	{Path: "redact_patterns", Group: GroupGeneral, Type: List, Help: "extra regular expressions to mask before storing", Effect: EffectNextIngest, validate: regexps},
 	{Path: "host.tags", Group: GroupHost, Type: Tags, Help: "tags stamped on every new session from this machine", Effect: EffectHostTags},
 	{Path: "sync.push", Group: GroupSync, Type: Bool, Help: "upload this machine's sessions; false = pull-only (they stay local)", Effect: EffectRestart},

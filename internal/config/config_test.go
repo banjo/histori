@@ -192,6 +192,23 @@ func TestLoadSyncRules(t *testing.T) {
 	}
 }
 
+func TestUpgradeSection(t *testing.T) {
+	c, err := Parse([]byte(""), "c.toml")
+	if err != nil || !c.Upgrade.NotifyOn() || !strings.Contains(c.Describe(nil), "[upgrade]\nnotify = true\n") {
+		t.Fatalf("default: %+v %v", c.Upgrade, err)
+	}
+	c, err = Parse([]byte("[upgrade]\nnotify = false\n"), "c.toml")
+	if err != nil || c.Upgrade.NotifyOn() || !strings.Contains(c.Describe(nil), "[upgrade]\nnotify = false\n") {
+		t.Fatalf("off: %+v %v", c.Upgrade, err)
+	}
+	if _, err := Parse([]byte("[upgrade]\nnotify = \"no\"\n"), "c.toml"); err == nil {
+		t.Error("a string notify parsed")
+	}
+	if _, err := Parse([]byte("[upgrade]\nchannel = \"beta\"\n"), "c.toml"); err == nil || !strings.Contains(err.Error(), `unknown key "upgrade.channel"`) {
+		t.Errorf("unknown key: %v", err)
+	}
+}
+
 func TestResumeSection(t *testing.T) {
 	c, err := Parse([]byte(""), "c.toml")
 	if err != nil || c.Resume.Target != "opencode" || c.Resume.MaxTokens != 60000 || c.Resume.Opencode != "" {

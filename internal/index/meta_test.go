@@ -2,8 +2,10 @@ package index
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/banjo/histori/internal/model"
@@ -291,5 +293,138 @@ func TestApplyMetaSize(t *testing.T) {
 	t.Logf("average encoded meta record: %d bytes", avg)
 	if avg > 1024 {
 		t.Errorf("average encoded meta record %d bytes > 1 KiB", avg)
+	}
+}
+
+// remoteSession is a session of another machine.
+func remoteSession() model.Session {
+	s := sess("r1", "discord", "from the other machine")
+	s.HostID, s.HostName = "h2", "laptop"
+	s.UID = model.SessionUID(s.Harness, s.HostID, s.Profile, s.NativeID)
+	return s
+}
+
+// roundTrip encodes a payload as a peer pushes it and decodes it as this
+// client pulls it.
+func roundTrip(t *testing.T, pl record.Payload, encode func(record.Payload) ([]byte, error)) record.Payload {
+	t.Helper()
+	b, err := encode(pl)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := record.Decode(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// TestMetaPassThrough: a pulled meta record with the new keys is kept
+// whole, and a tag edit on this client re-emits every key, as an older
+// client (which knows none of them) does with the same map.
+func TestMetaPassThrough(t *testing.T) {
+	ctx := context.Background()
+	x := open(t)
+	s := remoteSession()
+	m := msg("r1-m", model.RoleUser, "hello", 0)
+	m.SessionUID = s.UID
+	if _, err := x.ApplyRemote(ctx, roundTrip(t, record.Payload{Kind: record.KindReplace, SessionUID: s.UID, Session: &s,
+		Messages: []model.Message{m}, Part: 1, Parts: 1}, record.Encode)); err != nil {
+		t.Fatal(err)
+	}
+	newer := withMeta(s)
+	newer.Meta["hermes.chat_name"] = "Budget DM"
+	newer.Meta["some.future_key"] = "kept as is"
+	if _, err := x.ApplyRemote(ctx, roundTrip(t, record.Payload{Kind: record.KindMeta, SessionUID: s.UID, Session: &newer},
+		record.Encode)); err != nil {
+		t.Fatal(err)
+	}
+	var branch string
+	if err := x.db.QueryRow(`SELECT git_branch FROM sessions WHERE uid = ?`, s.UID).Scan(&branch); err != nil || branch != "main" {
+		t.Fatalf("git_branch %q %v", branch, err)
+	}
+	if _, err := x.EditTags(ctx, []string{s.UID}, []string{"work"}, nil, true); err != nil {
+		t.Fatal(err)
+	}
+	recs, err := x.Outbox(ctx, 0, 10)
+	if err != nil || len(recs) != 1 || recs[0].Kind != record.KindMeta {
+		t.Fatalf("outbox: %+v %v", recs, err)
+	}
+	pl, err := record.Decode(recs[0].Payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(pl.Session.Meta, newer.Meta) || !reflect.DeepEqual(pl.Session.Tags, []string{"work"}) {
+		t.Errorf("re-emitted meta %v tags %v, want %v", pl.Session.Meta, pl.Session.Tags, newer.Meta)
+	}
+
+	// An older client decodes the record into its own Session type (which
+	// has the same fields: nothing new is typed) and re-encodes the map
+	// unchanged on its own tag edit.
+	type oldSession struct {
+		UID  string            `json:"uid"`
+		Meta map[string]string `json:"meta,omitempty"`
+		Tags []string          `json:"tags,omitempty"`
+	}
+	var old struct {
+		Session oldSession `json:"session"`
+	}
+	raw, _ := json.Marshal(pl)
+	if err := json.Unmarshal(raw, &old); err != nil || !reflect.DeepEqual(old.Session.Meta, newer.Meta) {
+		t.Errorf("older client sees meta %v %v", old.Session.Meta, err)
+	}
+}
+
+// TestOldRecordDefaults: a record from a client before metadata keys
+// (encoded with the v1 codec) applies, and the new fields read as empty.
+func TestOldRecordDefaults(t *testing.T) {
+	ctx := context.Background()
+	x := open(t)
+	s := remoteSession()
+	s.Meta = map[string]string{"source": "discord", "chat_id": "111"}
+	m := msg("r1-m", model.RoleUser, "hello", 0)
+	m.SessionUID = s.UID
+	pl := roundTrip(t, record.Payload{Kind: record.KindReplace, SessionUID: s.UID, Session: &s,
+		Messages: []model.Message{m}, Part: 1, Parts: 1}, record.EncodeV1)
+	if _, err := x.ApplyRemote(ctx, pl); err != nil {
+		t.Fatal(err)
+	}
+	si, err := x.Session(ctx, s.UID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if si.Meta[model.MetaGitBranch] != "" || si.Meta[model.MetaTokensIn] != "" || si.Local {
+		t.Errorf("old record: %+v", si)
+	}
+	var branch string
+	if err := x.db.QueryRow(`SELECT git_branch FROM sessions WHERE uid = ?`, s.UID).Scan(&branch); err != nil || branch != "" {
+		t.Errorf("git_branch %q %v", branch, err)
+	}
+	if list, err := x.List(ctx, Filter{Origin: OriginRemote}); err != nil || len(list) != 1 {
+		t.Errorf("list: %v %v", list, err)
+	}
+}
+
+// TestNoLocalInRecord: a record payload built from an index read carries
+// no "local", whatever the session's origin.
+func TestNoLocalInRecord(t *testing.T) {
+	ctx := context.Background()
+	s := sess("n1", "cli", "here")
+	x := pushedIndex(t, s)
+	x.SetHostID(s.HostID)
+	si, err := x.Session(ctx, s.UID)
+	if err != nil || !si.Local {
+		t.Fatalf("%+v %v", si, err)
+	}
+	b, _ := json.Marshal(si)
+	if !strings.Contains(string(b), `"local":true`) {
+		t.Fatalf("listing JSON without local: %s", b)
+	}
+	b, err = json.Marshal(record.Payload{Kind: record.KindMeta, SessionUID: s.UID, Session: &si.Session})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), `"local"`) {
+		t.Errorf("record carries local: %s", b)
 	}
 }

@@ -45,3 +45,36 @@ func TestIngestRefreshMeta(t *testing.T) {
 		t.Errorf("--refresh-meta --rebuild: exit %d\n%s%s", code, out, errOut)
 	}
 }
+
+// TestMetaRefreshSyncs: a metadata refresh pushes only session.meta
+// records, one per changed session, and the other machine shows the new
+// metadata.
+func TestMetaRefreshSyncs(t *testing.T) {
+	s := newTestServer(t)
+	a, b := newMachine(t, "hermesbox"), newMachine(t, "laptop")
+	db := a.withHermes()
+	a.must("ingest")
+	pair(t, s, a, b)
+	a.must("sync")
+	b.must("sync")
+	if _, err := db.Exec(`UPDATE sessions SET git_branch = 'release/next', input_tokens = 99999
+		WHERE id IN ('20261218_100500_tele0001', '20261218_100000_disc0001')`); err != nil {
+		t.Fatal(err)
+	}
+	if out := a.must("ingest", "--refresh-meta"); !strings.Contains(out, "0 messages, 2 metadata refreshed") {
+		t.Fatalf("refresh: %s", out)
+	}
+	if k := a.outboxKinds(); len(k) != 1 || k["session.meta"] != 2 {
+		t.Fatalf("outbox after refresh: %v", k)
+	}
+	if out := a.must("sync", "--no-ingest"); !strings.Contains(out, "pushed 2,") {
+		t.Fatalf("a sync: %s", out)
+	}
+	b.must("sync", "--no-ingest")
+	if out := b.must("show", "20261218_100500_tele0001"); !strings.Contains(out, "(release/next)") || !strings.Contains(out, "99999 in") {
+		t.Errorf("b show:\n%s", out)
+	}
+	if out := b.must("list", "--origin", "remote"); !strings.Contains(out, "hermesbox") || strings.Contains(out, "(here)") {
+		t.Errorf("b list remote:\n%s", out)
+	}
+}

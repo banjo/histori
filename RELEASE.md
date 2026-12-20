@@ -43,7 +43,9 @@ gh release view v0.1.1 --repo banjo/histori                    # 5 archives, ins
 
 The release job also bumps the Homebrew formula in `banjo/homebrew-tap`
 (needs the `HOMEBREW_TAP_TOKEN` repo secret) and attests the archives.
-After it ran: `brew update && brew upgrade banjo/tap/histori`.
+After it ran: `histori upgrade` on a Homebrew install (it runs
+`brew update && brew upgrade banjo/tap/histori`); before it ran, that
+exits 5 because the tap is behind.
 
 What the workflow does, how to verify downloads and how the sync server
 is deployed separately: [docs/release.md](docs/release.md).

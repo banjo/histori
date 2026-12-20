@@ -102,7 +102,8 @@ scripts/bump-formula.sh 0.1.1 --dry-run --out /tmp/histori.rb # only render and 
 
 ## Downloading
 
-See the README's [Install](../README.md#install) section: Homebrew,
+See the README's [Install](../README.md#install) section: Homebrew (the
+easiest way to stay up to date: `brew install banjo/tap/histori`),
 `go install`, or the archives without any credentials:
 
 ```sh
@@ -143,6 +144,18 @@ The checksum protects the download in transit. It does not prove who
 built the archive: `upgrade` does not verify the attestations
 (that needs a Sigstore client and trust root in the binary, or `gh` with
 a login). Run `gh attestation verify` as above when that matters.
+
+On a Homebrew install `upgrade` runs `brew update` and `brew upgrade
+banjo/tap/histori` with the brew of the binary's prefix instead, then
+asks the opt binary for its version. The tap is bumped by the release
+job a few minutes after the tag; until then brew keeps the old version,
+and `upgrade` says the tap has not caught up and exits 5. On a
+`go install` build it runs `go install
+github.com/banjo/histori/cmd/histori@<tag>` with `GOBIN` set to the
+binary's directory. Both restart the service like a release upgrade.
+For a release or `go install` binary, the human output ends with one
+line recommending Homebrew (`brew install banjo/tap/histori`) as the
+easiest way to stay up to date.
 
 Before asking, `upgrade` prints the `### Breaking` section of every
 release between the running version and the target, read from the

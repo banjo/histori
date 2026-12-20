@@ -122,8 +122,13 @@ An agent, CI job or script should:
   `command` in its JSON is what upgrades this install. `--yes` installs
   it without asking, so show the user the `breaking` notes it returns
   (each release's "Breaking" section, oldest first) when there are any.
-  Exit 4 means Homebrew or `go install` owns the binary: run the
-  `command` instead.
+  A Homebrew or `go install` binary is upgraded the same way: upgrade
+  runs brew or go itself and reports the version it left in `installed`.
+  Exit 5 means Homebrew's tap has not caught up with the release yet:
+  try again in a few minutes. Exit 4 means a development build, or no
+  brew or go was found: run the command in the message.
+  `recommend` (release and `go install` binaries) is the Homebrew
+  install command, the easiest way to stay up to date.
 
 Exit codes:
 
@@ -133,7 +138,8 @@ Exit codes:
 | 1 | error (message on stderr); `browse --print` with nothing chosen |
 | 2 | `init`, `upgrade`: bad flags, or no terminal without `--yes`; `browse`, `settings`: no terminal; `resume`: no session and no terminal; `service install`, `upgrade`: unsupported OS (Windows) |
 | 3 | `service status`: installed but not running; `upgrade --check`: another release is available |
-| 4 | `service status`: not installed; `upgrade`: the binary is not a release install (Homebrew, `go install` or a development build), nothing changed |
+| 4 | `service status`: not installed; `upgrade`: a development build, or no brew or go found for a Homebrew or `go install` binary; nothing changed |
+| 5 | `upgrade`: Homebrew's tap has not caught up with the latest release yet; try again in a few minutes |
 | any | `resume`: after a launch, the harness's own exit code (`exit_code_from: "harness"` in `commands --json`) |
 
 **What needs a person.** These steps are deliberately not automatable:

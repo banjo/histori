@@ -31,7 +31,8 @@ $ histori show 20261218_164033
 
 ## Install
 
-Linux and macOS (amd64, arm64). Pick one:
+Linux and macOS (amd64, arm64). Pick one. Homebrew is the easiest way to
+stay up to date.
 
 ### Homebrew
 
@@ -40,7 +41,8 @@ brew install banjo/tap/histori
 histori service install      # optional: run `histori watch` in the background
 ```
 
-Upgrade with `brew upgrade histori && histori service restart`. Use
+Upgrade with `histori upgrade`: it runs `brew update` and `brew upgrade
+banjo/tap/histori` and restarts the service. Use
 histori's own `histori service` (a systemd user unit or LaunchAgent that
 follows `$(brew --prefix)/opt/histori`, so it survives upgrades), not
 `brew services`. Completions for bash, zsh and fish come with the
@@ -58,7 +60,7 @@ and restarts `histori service` if it runs. After that, `histori upgrade`
 keeps it current (see [Upgrading](#upgrading)); running the script again
 works too. `… | HISTORI_VERSION=0.1.1 sh` pins a version, `… | HISTORI_INSTALL_DIR=…
 sh` picks another directory. It refuses to replace a Homebrew-managed histori
-(use `brew upgrade histori`). To read it first:
+(use `histori upgrade`). To read it first:
 [scripts/install.sh](scripts/install.sh).
 
 ### Go
@@ -69,7 +71,8 @@ go install github.com/banjo/histori/cmd/histori@latest
 
 Needs Go 1.27.3 (`go.mod`); an older `go` downloads it with the default
 `GOTOOLCHAIN=auto`, or fails if that is off. No cgo. `histori version`
-prints the module version. From a checkout:
+prints the module version, and `histori upgrade` reinstalls with
+`go install …@<latest tag>` when `go` is on your PATH. From a checkout:
 `CGO_ENABLED=0 go build -o ~/.local/bin/histori ./cmd/histori`.
 
 ### Manual download
@@ -122,9 +125,15 @@ service runs that binary. Before asking, it prints the "Breaking"
 notes of every release in between. It never uses sudo: the binary's
 directory must be yours.
 
-A binary that Homebrew or `go install` put there is left to them:
-`histori upgrade` exits 4 and prints `brew upgrade histori && histori
-service restart` or the `go install …@latest` line. `histori status`
+For a Homebrew install, `histori upgrade` runs `brew update` and
+`brew upgrade banjo/tap/histori` with that install's brew; the tap's
+formula follows a release by a few minutes, and until it does upgrade
+says so and exits 5. For a `go install` build it runs
+`go install github.com/banjo/histori/cmd/histori@<tag>` into the same
+directory. Both then restart the service. Without brew or go it exits 4
+and prints the command to run. For a release or `go install` binary it
+ends with a tip: Homebrew (`brew install banjo/tap/histori`) is the
+easiest way to stay up to date. `histori status`
 shows an `upgrade:` line when a newer release exists (it checks
 github.com at most once a day; `histori config set upgrade.notify false`
 turns that off).

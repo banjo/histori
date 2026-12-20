@@ -292,8 +292,12 @@ the machine:
   against a compromised release; `gh attestation verify` checks the build
   provenance (see [release.md](release.md#self-update)). It writes only in
   the binary's own directory (a staged `.histori.new-*`, the binary, the
-  `.histori.old` backup), never uses sudo, and refuses binaries Homebrew
-  or `go install` manage.
+  `.histori.old` backup) and never uses sudo. For a Homebrew or
+  `go install` binary it downloads nothing itself: it runs `brew update`
+  and `brew upgrade banjo/tap/histori`, or `go install
+  github.com/banjo/histori/cmd/histori@<tag>`, which fetch and verify
+  through Homebrew or the Go module proxy and checksum database as
+  configured on the machine.
 
 `HISTORI_UPGRADE_URL` points both at another base URL (a mirror).
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -97,8 +98,9 @@ func upgradeCmd(a *app) *cobra.Command {
 	var f upgradeFlags
 	cmd := &cobra.Command{
 		Use:   "upgrade",
-		Short: "Replace this binary with the latest release",
-		Long: `Replace this ` + brand.Name + ` binary with the latest GitHub release (or --version).
+		Short: "Replace this binary with the latest release and restart the service",
+		Long: `Replace this ` + brand.Name + ` binary with the latest GitHub release (or --version)
+and restart the background service if it runs this binary.
 
 It downloads the archive for this OS and CPU, checks its SHA-256 against
 the release's checksums.txt, runs the new binary once, and swaps it in
@@ -259,11 +261,82 @@ func (a *app) runUpgrade(ctx context.Context, f upgradeFlags) error {
 		return err
 	}
 	rep.Upgraded, rep.Backup = true, backup
+	var svcErr error
+	rep.Service, svcErr = a.serviceAfterUpgrade(ctx, info, path, target)
 	if f.asJSON {
-		return writeJSON(a.out, rep)
+		if err := writeJSON(a.out, rep); err != nil {
+			return err
+		}
+	} else {
+		fmt.Fprintf(a.out, "upgraded %s: %s%s%s\n", path, cur, arrow, target)
 	}
-	fmt.Fprintf(a.out, "upgraded %s: %s%s%s\n", path, cur, arrow, target)
-	return nil
+	return svcErr
+}
+
+// Service outcomes after a swap (upgradeReport.Service).
+const (
+	svcRestarted    = "restarted"
+	svcStopped      = "stopped"
+	svcNotInstalled = "not-installed"
+	svcOtherBinary  = "other-binary"
+	svcUnsupported  = "unsupported"
+	svcUnknown      = "unknown"
+	svcFailed       = "failed"
+)
+
+// serviceAfterUpgrade restarts the background service when it runs the
+// upgraded file, through the same service manager `service restart`
+// uses; the unit or plist itself is left as it is. Every other case gets
+// a note on w.
+func (a *app) serviceAfterUpgrade(ctx context.Context, w io.Writer, path string, target upgrade.Version) (string, error) {
+	m, err := a.serviceManager()
+	var ee *exitError
+	switch {
+	case errors.As(err, &ee):
+		return svcUnsupported, nil
+	case err != nil:
+		fmt.Fprintf(w, "note: cannot check the background service (%v); if it runs, run `%s service restart`\n", err, brand.Name)
+		return svcUnknown, nil
+	}
+	st, err := m.Status(ctx)
+	if err != nil {
+		fmt.Fprintf(w, "note: cannot check the background service (%v); if it runs, run `%s service restart`\n", err, brand.Name)
+		return svcUnknown, nil
+	}
+	if !st.Installed {
+		fmt.Fprintf(w, "restart any running `%s watch` or `%s mcp` to use %s\n", brand.Name, brand.Name, target)
+		return svcNotInstalled, nil
+	}
+	if !sameFile(st.Binary, path) {
+		other := st.Binary
+		if other == "" {
+			other = "an unknown binary"
+		}
+		fmt.Fprintf(w, "warning: the service runs %s, not %s; upgrade that one or run `%s service install`\n", other, path, brand.Name)
+		return svcOtherBinary, nil
+	}
+	if !st.Running {
+		fmt.Fprintf(w, "the service is stopped; it runs %s when started\n", target)
+		return svcStopped, nil
+	}
+	if err := m.Restart(ctx); err != nil {
+		return svcFailed, &exitError{code: 1, msg: fmt.Sprintf("error: upgraded to %s but the service restart failed: %v; run `%s service restart`", target, err, brand.Name)}
+	}
+	fmt.Fprintln(w, "restarted the service")
+	return svcRestarted, nil
+}
+
+// sameFile reports whether a and b resolve to the same path.
+func sameFile(a, b string) bool {
+	if a == "" || b == "" {
+		return false
+	}
+	ra, err := filepath.EvalSymlinks(a)
+	if err != nil {
+		return false
+	}
+	rb, err := filepath.EvalSymlinks(b)
+	return err == nil && ra == rb
 }
 
 // upgradeTarget is the pinned version, else the latest release.

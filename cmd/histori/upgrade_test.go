@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime/debug"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -92,7 +93,7 @@ func (e *upgradeEnv) addRelease(tag string) {
 	v, _ := upgrade.ParseVersion(tag)
 	e.srv.Add(upgradetest.Release{Tag: tag, Assets: map[string][]byte{
 		upgrade.AssetName(v, "linux", "amd64"):  upgradetest.Archive(e.t, "binary "+tag),
-		upgrade.AssetName(v, "darwin", "arm64"): upgradetest.Archive(e.t, "darwin "+tag),
+		upgrade.AssetName(v, "darwin", "arm64"): upgradetest.Archive(e.t, "binary "+tag),
 	}})
 }
 
@@ -385,5 +386,91 @@ func TestUpgradeEnvURL(t *testing.T) {
 	s := defaultUpgradeSource()
 	if s.Web != "http://127.0.0.1:8765" || s.API != s.Web || !strings.HasPrefix(s.UserAgent, "histori/") {
 		t.Errorf("%+v", s)
+	}
+}
+
+func TestUpgradeServiceRestart(t *testing.T) {
+	e := newUpgradeEnv(t, "v0.1.1", "v0.1.2")
+	e.m.must("service", "install")
+	e.svc.Reset()
+	out, _ := e.expect([]string{"upgrade", "--yes"}, 0, "restarted the service")
+	if !hasCall(e.svc, "systemctl --user restart histori.service") {
+		t.Errorf("calls %v", e.svc.Called())
+	}
+	if !strings.HasSuffix(strings.TrimSpace(out), "v0.1.1 -> v0.1.2") {
+		t.Errorf("output:\n%s", out)
+	}
+	out, _ = e.expect([]string{"upgrade", "--yes", "--json", "--version", "v0.1.3"}, 0)
+	if !strings.Contains(out, `"service": "restarted"`) {
+		t.Errorf("json:\n%s", out)
+	}
+}
+
+func TestUpgradeServiceStopped(t *testing.T) {
+	e := newUpgradeEnv(t, "v0.1.1", "v0.1.2")
+	e.m.must("service", "install")
+	e.m.must("service", "stop")
+	e.svc.Reset()
+	e.expect([]string{"upgrade", "--yes"}, 0, "the service is stopped; it runs v0.1.2 when started")
+	for _, c := range e.svc.Called() {
+		if strings.Contains(c, "restart") || strings.Contains(c, " start") {
+			t.Errorf("call %s", c)
+		}
+	}
+}
+
+func TestUpgradeServiceNotInstalled(t *testing.T) {
+	e := newUpgradeEnv(t, "v0.1.1", "v0.1.2")
+	e.expect([]string{"upgrade", "--yes"}, 0, "restart any running `histori watch` or `histori mcp` to use v0.1.2")
+	if c := e.svc.Called(); len(c) != 0 {
+		t.Errorf("calls %v", c)
+	}
+}
+
+func TestUpgradeServiceOtherBinary(t *testing.T) {
+	e := newUpgradeEnv(t, "v0.1.1", "v0.1.2")
+	other := filepath.Join(e.m.home, "other", "histori")
+	if err := os.MkdirAll(filepath.Dir(other), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(other, []byte(oldBinary), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	serviceExecutable = func() (string, error) { return other, nil }
+	e.m.must("service", "install")
+	serviceExecutable = func() (string, error) { return e.bin, nil }
+	e.svc.Reset()
+	e.expect([]string{"upgrade", "--yes"}, 0, "warning: the service runs "+other+", not "+e.bin+"; upgrade that one or run `histori service install`")
+	if hasCall(e.svc, "systemctl --user restart histori.service") {
+		t.Error("restarted another binary's service")
+	}
+}
+
+func TestUpgradeServiceRestartFails(t *testing.T) {
+	e := newUpgradeEnv(t, "v0.1.1", "v0.1.2")
+	e.m.must("service", "install")
+	e.svc.Fail = map[string]string{"systemctl --user restart": "Job failed"}
+	e.expect([]string{"upgrade", "--yes"}, 1, "upgraded to v0.1.2 but the service restart failed: ", "run `histori service restart`")
+	if e.binBytes() != "binary v0.1.2" {
+		t.Errorf("binary %q", e.binBytes())
+	}
+}
+
+func TestUpgradeServiceDarwin(t *testing.T) {
+	e := newUpgradeEnv(t, "v0.1.1", "v0.1.2")
+	e.svc = fakeService(t, "darwin", e.bin)
+	upgradeGOOS, upgradeGOARCH = "darwin", "arm64"
+	e.m.must("service", "install")
+	e.svc.Reset()
+	e.expect([]string{"upgrade", "--yes"}, 0, "restarted the service")
+	want := "launchctl kickstart -k gui/" + strconv.Itoa(os.Getuid()) + "/app.histori.watch"
+	if !hasCall(e.svc, want) {
+		t.Errorf("no %q in %v", want, e.svc.Called())
+	}
+	if e.binBytes() != "binary v0.1.2" {
+		t.Errorf("binary %q", e.binBytes())
+	}
+	if e.srv.Count("GET /banjo/histori/releases/download/v0.1.2/histori_0.1.2_darwin_arm64.tar.gz") != 1 {
+		t.Errorf("requests %v", e.srv.Requests())
 	}
 }

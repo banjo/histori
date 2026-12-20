@@ -146,6 +146,25 @@ some failures (an unavailable model, for one) with exit 0; histori
 checks the import itself: an import that does not confirm exactly the
 new session id fails with exit 1 and opencode's message.
 
+## From an agent: `threads_resume`
+
+The MCP tool `threads_resume` (served by `histori mcp`) prepares a resume
+and changes nothing: it imports, launches and ingests nothing. It takes
+`uid` and the CLI's options `in`, `last`, `max_tokens`, `tools` and
+`tool_output` (defaults from `[resume]`), and returns:
+
+| field | |
+|---|---|
+| `command`, `argv` | the `histori resume <uid> --in <harness> …` command for the user to run |
+| `action` | `launch` (opens in place), `import` (imports a new copy) or `existing` (reopens the earlier import) |
+| `harness`, `source` | the target and the resolved source uid |
+| `messages`, `omitted`, `estimate_tokens` | the size of a new import, as `histori resume` prints it |
+| `already_resumed_as`, `already_resumed_native_id` | the earlier import on this machine that `command` reopens; `--new` imports a fresh copy |
+
+It reads the index as it is, so an import made in opencode since the
+last ingest shows up only after `histori ingest`; the CLI checks opencode
+first.
+
 ## Trying it in a sandbox
 
 This runs a real opencode against synthetic data and a local fake model

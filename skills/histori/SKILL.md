@@ -1,6 +1,6 @@
 ---
 name: histori
-description: histori, searchable history of past AI agent sessions (opencode, Hermes) via CLI and MCP (threads_search, threads_list, threads_read). Use when the user refers to something from an earlier session or conversation ("what did we decide about X", "that command from last week"), or asks to set up, sync, check, tag or configure histori.
+description: histori, searchable history of past AI agent sessions (opencode, Hermes) via CLI and MCP (threads_search, threads_list, threads_read, threads_resume). Use when the user refers to something from an earlier session or conversation ("what did we decide about X", "that command from last week"), or asks to set up, sync, check, tag or configure histori.
 ---
 
 histori keeps a local SQLite full-text index of the user's agent sessions
@@ -56,13 +56,15 @@ a compacted or delegated session.
 `histori resume <ref>` replaces itself with the harness (opencode, or Hermes
 with `--in hermes`), which then owns the terminal. From an agent:
 
-1. Run it only when the user asked to continue a session. With `--json`
-   nothing starts, but a session that is not opencode's own on this machine
-   (any Hermes chat, anything pulled) is still imported into opencode first:
+1. Prepare it only when the user asked to continue a session. The MCP tool
+   `threads_resume {uid, in?}` changes nothing and returns `command`,
+   `action` and the import's size. The CLI's `--json` launches nothing, but
+   a session that is not opencode's own on this machine (any Hermes chat,
+   anything pulled) is still imported into opencode first:
    `"action": "import"`. `--export -` only converts.
-2. Hand `command` from the JSON to the user to run in their terminal. Done
-   when they have it; `"action": "existing"` means an earlier import is
-   reused (`--new` makes another copy).
+2. Hand `command` to the user to run in their terminal. Done when they have
+   it; `"action": "existing"` means an earlier import is reused (`--new`
+   makes another copy).
 
 A resumed session reads as `lineage: resume of <source uid>` and holds only
 what was said after the import; earlier context is in the source session.
@@ -70,7 +72,7 @@ what was said after the import; earlier context is in the source session.
 ## MCP server
 
 `histori mcp` is a stdio server with read-only tools `threads_search`,
-`threads_list`, `threads_read`. Register it in the client (opencode:
+`threads_list`, `threads_read`, `threads_resume`. Register it in the client (opencode:
 `"mcp": {"histori": {"type": "local", "command": ["histori", "mcp"]}}`;
 Claude Code: `claude mcp add histori -- histori mcp`). Filters match the CLI
 (`tags`, `any_tags`, `not_tags`, `all`, ...). `threads_read` returns at most

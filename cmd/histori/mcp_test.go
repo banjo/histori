@@ -65,7 +65,7 @@ func TestMCPStdio(t *testing.T) {
 	rpc(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}`, true)
 	rpc(`{"jsonrpc":"2.0","method":"notifications/initialized","params":{}}`, false)
 	tools := rpc(`{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}`, true)
-	for _, n := range []string{"threads_search", "threads_list", "threads_read"} {
+	for _, n := range []string{"threads_search", "threads_list", "threads_read", "threads_resume"} {
 		if !strings.Contains(tools, `"name":"`+n+`"`) {
 			t.Fatalf("tools/list missing %s: %s", n, tools)
 		}
@@ -77,6 +77,16 @@ func TestMCPStdio(t *testing.T) {
 	res = rpc(`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"threads_read","arguments":{"uid":"fb55f6c9","limit":1}}}`, true)
 	if !strings.Contains(res, "advanced-delegation flow") || !strings.Contains(res, `\"next_offset\":1`) && !strings.Contains(res, `"next_offset":1`) {
 		t.Fatalf("read: %s", res)
+	}
+	// threads_resume knows this machine (a Hermes session of it opens in
+	// place) and the [resume] defaults (opencode, budgeted import).
+	res = rpc(`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"threads_resume","arguments":{"uid":"fb55f6c9","in":"hermes"}}}`, true)
+	if !strings.Contains(res, `\"action\":\"launch\"`) || !strings.Contains(res, `--in hermes`) {
+		t.Fatalf("resume in hermes: %s", res)
+	}
+	res = rpc(`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"threads_resume","arguments":{"uid":"fb55f6c9"}}}`, true)
+	if !strings.Contains(res, `\"action\":\"import\"`) || !strings.Contains(res, `\"estimate_tokens\":`) {
+		t.Fatalf("resume: %s", res)
 	}
 	inW.Close()
 	select {

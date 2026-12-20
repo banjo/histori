@@ -13,14 +13,16 @@ import (
 func mcpCmd(a *app) *cobra.Command {
 	return &cobra.Command{
 		Use:   "mcp",
-		Short: "Serve threads_search, threads_list and threads_read over MCP (stdio)",
+		Short: "Serve threads_search, threads_list, threads_read and threads_resume over MCP (stdio)",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			idx, err := a.index(cmd.Context())
 			if err != nil {
 				return err
 			}
-			srv := mcp.NewServer(&mcp.Service{Index: idx}, version)
+			hostID, _ := a.knownHostID()
+			svc := &mcp.Service{Index: idx, HostID: hostID, ResumeTarget: a.cfg.Resume.Target, ResumeMaxTokens: a.cfg.Resume.MaxTokens}
+			srv := mcp.NewServer(svc, version)
 			if a.stdin == os.Stdin {
 				return srv.Run(cmd.Context(), &sdk.StdioTransport{})
 			}

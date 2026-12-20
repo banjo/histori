@@ -347,22 +347,7 @@ func (a *app) previousResume(ctx context.Context, idx *index.Index, uid string, 
 	if !ok {
 		return index.SessionInfo{}, false, nil
 	}
-	kids, err := idx.Children(ctx, uid)
-	if err != nil {
-		return index.SessionInfo{}, false, err
-	}
-	var best index.SessionInfo
-	found := false
-	for _, k := range kids {
-		if k.Parent == nil || k.Parent.Kind != model.RelResume || k.HostID != hostID || k.Harness != imp.Harness() ||
-			k.SourceDeleted || k.Profile != model.DefaultProfile {
-			continue
-		}
-		if !found || k.StartedAt.After(best.StartedAt) {
-			best, found = k, true
-		}
-	}
-	return best, found, nil
+	return resume.Previous(ctx, idx, uid, hostID, imp.Harness())
 }
 
 // resumeMissing explains a missing harness binary.

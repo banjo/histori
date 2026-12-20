@@ -49,8 +49,13 @@ func seed(t *testing.T) *index.Index {
 
 func connect(t *testing.T, idx *index.Index) *sdk.ClientSession {
 	t.Helper()
+	return connectService(t, &Service{Index: idx})
+}
+
+func connectService(t *testing.T, svc *Service) *sdk.ClientSession {
+	t.Helper()
 	ctx := context.Background()
-	srv := NewServer(&Service{Index: idx}, "test")
+	srv := NewServer(svc, "test")
 	st, ct := sdk.NewInMemoryTransports()
 	ss, err := srv.Connect(ctx, st, nil)
 	if err != nil {
@@ -94,7 +99,7 @@ func TestToolsListed(t *testing.T) {
 		}
 	}
 	slices.Sort(names)
-	if !slices.Equal(names, []string{"threads_list", "threads_read", "threads_search"}) {
+	if !slices.Equal(names, []string{"threads_list", "threads_read", "threads_resume", "threads_search"}) {
 		t.Fatalf("tools = %v", names)
 	}
 	if cs.InitializeResult().Instructions != Instructions {
@@ -212,5 +217,107 @@ func TestTagFilters(t *testing.T) {
 	res, err := cs.CallTool(ctx, &sdk.CallToolParams{Name: "threads_list", Arguments: map[string]any{"tags": []string{"bad tag"}}})
 	if err != nil || !res.IsError {
 		t.Fatalf("invalid tag: %+v %v", res, err)
+	}
+}
+
+// TestResume: threads_resume reports what `histori resume` would do and
+// the size of the import, and changes nothing in the index.
+func TestResume(t *testing.T) {
+	idx := seed(t)
+	ctx := context.Background()
+	disc, _ := idx.Resolve(ctx, "20261218_164033_fb55f6c9")
+	long := model.Session{Harness: model.HarnessHermes, HostID: "h", HostName: "mini", Profile: "default", NativeID: "long1",
+		Platform: "cli", Title: "Long", StartedAt: t0}
+	long.UID = model.SessionUID(long.Harness, long.HostID, long.Profile, long.NativeID)
+	var msgs []model.Message
+	for i := 0; i < 20; i++ {
+		msgs = append(msgs, model.Message{UID: fmt.Sprint("u", i), Role: model.RoleUser, Text: strings.Repeat("q", 2000), Time: t0.Add(time.Duration(i) * time.Minute)})
+	}
+	if _, err := idx.Apply(ctx, index.Change{Session: long, Replace: true, Messages: msgs}, index.Origin{}); err != nil {
+		t.Fatal(err)
+	}
+	cs := connectService(t, &Service{Index: idx, HostID: "h", ResumeMaxTokens: 60000})
+	snapshot := func() string {
+		list, err := idx.List(ctx, index.Filter{All: true, Limit: 1000})
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := json.Marshal(list)
+		return string(b)
+	}
+	before := snapshot()
+
+	var out ResumeOut
+	call(t, cs, "threads_resume", map[string]any{"uid": "fb55f6c9"}, &out)
+	if out.Action != "import" || out.Harness != "opencode" || out.Source != disc || out.Messages != 2 || out.Omitted != 0 ||
+		out.EstimateTokens <= 0 || out.AlreadyResumedAs != "" || out.Command != "histori resume "+disc+" --in opencode" {
+		t.Fatalf("import: %+v", out)
+	}
+
+	// The CLI's options carry into the command; a small budget omits turns.
+	out = ResumeOut{}
+	call(t, cs, "threads_resume", map[string]any{"uid": "big1", "max_tokens": 0, "tools": "drop", "tool_output": "clip:10", "last": 3}, &out)
+	if want := []string{"histori", "resume", out.Source, "--in", "opencode", "--tool-output", "clip:10", "--tools", "drop",
+		"--last", "3", "--max-tokens", "0"}; !slices.Equal(out.Argv, want) || out.Command != strings.Join(want, " ") {
+		t.Fatalf("argv %q command %q", out.Argv, out.Command)
+	}
+	var budgeted ResumeOut
+	call(t, cs, "threads_resume", map[string]any{"uid": "long1", "max_tokens": 3000}, &budgeted)
+	if budgeted.Omitted == 0 || budgeted.EstimateTokens > 3000 || budgeted.Messages >= 21 {
+		t.Fatalf("budget: %+v", budgeted)
+	}
+
+	// A Hermes session of this host opens in place in Hermes.
+	out = ResumeOut{}
+	call(t, cs, "threads_resume", map[string]any{"uid": "tg1", "in": "hermes"}, &out)
+	if out.Action != "launch" || out.Harness != "hermes" || out.Messages != 0 || !strings.HasSuffix(out.Command, " --in hermes") {
+		t.Fatalf("launch: %+v", out)
+	}
+
+	for _, args := range []map[string]any{
+		{"uid": "tg1", "in": "claude"},
+		{"uid": "tg1", "max_tokens": -1},
+		{"uid": "tg1", "tool_output": "clip:x"},
+		{"uid": "tg1", "tools": "nope"},
+		{"uid": "nope"},
+	} {
+		res, err := cs.CallTool(ctx, &sdk.CallToolParams{Name: "threads_resume", Arguments: args})
+		if err != nil || !res.IsError {
+			t.Fatalf("%v: res=%+v err=%v", args, res, err)
+		}
+	}
+	if after := snapshot(); after != before {
+		t.Fatalf("index changed:\n%s\n%s", before, after)
+	}
+
+	// An earlier import on this host is reported; one on another host,
+	// or on another machine's id, is not.
+	add := func(host, native string, at time.Time) string {
+		s := model.Session{Harness: model.HarnessOpencode, HostID: host, HostName: host, Profile: "default", NativeID: native,
+			Platform: "cli", Title: "↩ Advanced delegation design", StartedAt: at, Parent: &model.Relation{UID: disc, Kind: model.RelResume}}
+		s.UID = model.SessionUID(s.Harness, s.HostID, s.Profile, s.NativeID)
+		if _, err := idx.Apply(ctx, index.Change{Session: s, Replace: true}, index.Origin{}); err != nil {
+			t.Fatal(err)
+		}
+		return s.UID
+	}
+	add("other", "ses_other", t0.Add(3*time.Hour))
+	add("h", "ses_old", t0.Add(time.Hour))
+	newest := add("h", "ses_new", t0.Add(2*time.Hour))
+	out = ResumeOut{}
+	call(t, cs, "threads_resume", map[string]any{"uid": disc}, &out)
+	if out.Action != "existing" || out.AlreadyResumedAs != newest || out.AlreadyResumedNativeID != "ses_new" || out.EstimateTokens <= 0 {
+		t.Fatalf("existing: %+v", out)
+	}
+	// Hermes cannot import a session of another host.
+	res, err := cs.CallTool(ctx, &sdk.CallToolParams{Name: "threads_resume", Arguments: map[string]any{"uid": "ses_other", "in": "hermes"}})
+	if err != nil || !res.IsError {
+		t.Fatalf("hermes import: res=%+v err=%v", res, err)
+	}
+}
+
+func TestShellJoin(t *testing.T) {
+	if got := shellJoin([]string{"histori", "resume", "a/b", "--x", "it's", ""}); got != `histori resume a/b --x 'it'\''s' ''` {
+		t.Fatalf("%s", got)
 	}
 }

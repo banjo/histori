@@ -198,7 +198,7 @@ Details, the source × target matrix and the marker:
 ### MCP
 
 ```sh
-histori mcp    # stdio server with threads_search, threads_list, threads_read
+histori mcp    # stdio server with threads_search, threads_list, threads_read, threads_resume
 ```
 
 For opencode, in `opencode.json`:
@@ -210,6 +210,9 @@ For opencode, in `opencode.json`:
 `threads_read` pages through long transcripts (`offset`/`limit`, at most
 200 KB per call). `threads_list` and `threads_search` filter by `tags`
 (all of), `any_tags` and `not_tags`, and return each session's `tags`.
+`threads_resume` returns the `histori resume` command for a session and
+the size of the import, without importing or launching anything
+([docs/resume.md](docs/resume.md#from-an-agent-threads_resume)).
 
 ## Interactive use
 

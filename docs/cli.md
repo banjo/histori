@@ -107,8 +107,9 @@ An agent, CI job or script should:
   the harness, so an agent prints the plan instead and gives `command` to
   the user. `--json` and `--print` still import a session that is not the
   harness's own (`"action": "import"`); `--export -` converts without
-  importing. Without a terminal resume never asks. See
-  [resume.md](resume.md).
+  importing. Without a terminal resume never asks. Over MCP,
+  `threads_resume` returns the same command and the import's size and
+  imports nothing. See [resume.md](resume.md).
 - **Keep a machine's own sessions local with `sync push off`.** This is
   the same as `config set sync.push false`. The machine still pulls
   everything. `sync status --json` reports the policy and how many

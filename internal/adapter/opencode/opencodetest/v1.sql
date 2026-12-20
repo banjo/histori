@@ -37,3 +37,7 @@ INSERT INTO part VALUES
  ('prt_08', 'msg_03', 'ses_v1a', 1790000008500, 1790000008500, '{"type":"compaction","auto":true}'),
  ('prt_09', 'msg_03', 'ses_v1a', 1790000008600, 1790000008600, '{"type":"text","text":"Summary: loader now reads TOML."}'),
  ('prt_b1', 'msg_b1', 'ses_v1b', 1790000002000, 1790000002000, '{"type":"text","text":"list files under config/"}');
+-- Session metadata (v1 has no tokens, cost or agent).
+UPDATE session SET summary_additions = 7, summary_deletions = 1, summary_files = 1,
+    share_url = 'https://share.invalid/SECRET-SHARE-TOKEN', time_archived = 1790000010000
+  WHERE id = 'ses_v1a';

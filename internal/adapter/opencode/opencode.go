@@ -105,9 +105,19 @@ func (a *Adapter) WatchPaths(src adapter.Source) []string {
 
 const batch = 500
 
-// layout is the set of tables present.
+// layout is the set of tables present, and the columns of the tables
+// metadata is read from (session_v2, session, project).
 type layout struct {
 	v2, parts, v1 bool
+	cols          map[string]map[string]bool
+}
+
+// col is table alias.name if the column exists, else def.
+func (l layout) col(table, alias, name, def string) string {
+	if l.cols[table][name] {
+		return alias + "." + name
+	}
+	return def
 }
 
 func detect(ctx context.Context, db *sql.DB) (layout, error) {
@@ -132,7 +142,39 @@ func detect(ctx context.Context, db *sql.DB) (layout, error) {
 	if !l.v2 && !l.v1 {
 		return l, errors.New("opencode: no known session tables (session_v2 or session/message/part)")
 	}
-	return l, rows.Err()
+	if err := rows.Err(); err != nil {
+		return l, err
+	}
+	rows.Close()
+	l.cols = map[string]map[string]bool{}
+	for _, t := range []string{"session_v2", "session", "project"} {
+		if !have[t] {
+			continue
+		}
+		cols, err := columns(ctx, db, t)
+		if err != nil {
+			return l, err
+		}
+		l.cols[t] = cols
+	}
+	return l, nil
+}
+
+func columns(ctx context.Context, db *sql.DB, table string) (map[string]bool, error) {
+	rows, err := db.QueryContext(ctx, `SELECT name FROM pragma_table_info(?)`, table)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]bool{}
+	for rows.Next() {
+		var n string
+		if err := rows.Scan(&n); err != nil {
+			return nil, err
+		}
+		out[n] = true
+	}
+	return out, rows.Err()
 }
 
 // Changed implements adapter.Adapter. The revision is the session's
@@ -353,7 +395,75 @@ func readSession(ctx context.Context, db *sql.DB, l layout, src adapter.Source, 
 		s.Parent = &model.Relation{UID: src.UID(fork.String), Kind: model.RelFork}
 	}
 	s.Meta = map[string]string{"layout": tbl}
+	if err := readMeta(ctx, db, l, tbl, id, s.Meta); err != nil {
+		return s, "", 0, err
+	}
+	if mdl.Valid {
+		var m struct {
+			ProviderID string `json:"providerID"`
+			Variant    string `json:"variant"`
+		}
+		if json.Unmarshal([]byte(mdl.String), &m) == nil {
+			model.SetMeta(s.Meta, model.MetaProvider, m.ProviderID)
+			model.SetMeta(s.Meta, model.MetaOpencodeModelVariant, m.Variant)
+		}
+	}
 	return s, tbl, updated, nil
+}
+
+// readMeta adds the well-known metadata keys (internal/model/meta.go) of a
+// session row to meta. Columns are probed, so an older opencode schema
+// yields fewer keys. opencode has no end of a session: EndedAt stays empty
+// (time_archived is a UI action, time_idle flips every turn). The share
+// URL is a bearer link: only whether it exists is kept.
+func readMeta(ctx context.Context, db *sql.DB, l layout, tbl, id string, meta map[string]string) error {
+	table := "session"
+	if tbl == "v2" {
+		table = "session_v2"
+	}
+	num := func(c string) string { return "COALESCE(" + l.col(table, "s", c, "NULL") + ", 0)" }
+	text := func(c string) string { return "COALESCE(" + l.col(table, "s", c, "NULL") + ", '')" }
+	ptext := func(c string) string { return "COALESCE(" + l.col("project", "p", c, "NULL") + ", '')" }
+	var (
+		cost                                                          float64
+		in, out, reasoning, cacheRead, cacheWrite, added, removed, nf int64
+		archived, shared                                              int64
+		agent, version, slug, workspace, project, vcs                 string
+	)
+	dest := []any{&added, &removed, &nf, &archived, &shared, &version, &project, &vcs}
+	exprs := []string{num("summary_additions"), num("summary_deletions"), num("summary_files"),
+		l.col(table, "s", "time_archived", "NULL") + " IS NOT NULL",
+		"COALESCE(" + l.col(table, "s", "share_url", "NULL") + ", '') != ''",
+		text("version"), ptext("name"), ptext("vcs")}
+	if tbl == "v2" {
+		dest = append(dest, &cost, &in, &out, &reasoning, &cacheRead, &cacheWrite, &agent, &slug, &workspace)
+		exprs = append(exprs, num("cost"), num("tokens_input"), num("tokens_output"), num("tokens_reasoning"),
+			num("tokens_cache_read"), num("tokens_cache_write"), text("agent"), text("slug"), text("workspace_id"))
+	}
+	q := `SELECT ` + strings.Join(exprs, ", ") + ` FROM ` + table + ` s LEFT JOIN project p ON p.id = s.project_id WHERE s.id = ?`
+	if err := db.QueryRowContext(ctx, q, id).Scan(dest...); err != nil {
+		return fmt.Errorf("opencode %s metadata: %w", id, err)
+	}
+	model.SetMeta(meta, model.MetaAgent, agent)
+	model.SetCount(meta, model.MetaTokensIn, in)
+	model.SetCount(meta, model.MetaTokensOut, out)
+	model.SetCount(meta, model.MetaTokensReasoning, reasoning)
+	model.SetCount(meta, model.MetaTokensCacheRead, cacheRead)
+	model.SetCount(meta, model.MetaTokensCacheWrite, cacheWrite)
+	// opencode prices tokens itself: its cost is an estimate.
+	model.SetCost(meta, model.MetaCostUSD, cost)
+	model.SetFlag(meta, model.MetaCostEstimated, meta[model.MetaCostUSD] != "")
+	model.SetMeta(meta, model.MetaProject, project)
+	model.SetMeta(meta, model.MetaVCS, vcs)
+	model.SetCount(meta, model.MetaLinesAdded, added)
+	model.SetCount(meta, model.MetaLinesRemoved, removed)
+	model.SetCount(meta, model.MetaFilesChanged, nf)
+	model.SetFlag(meta, model.MetaArchived, archived != 0)
+	model.SetMeta(meta, model.MetaOpencodeVersion, version)
+	model.SetMeta(meta, model.MetaOpencodeSlug, slug)
+	model.SetMeta(meta, model.MetaOpencodeWorkspaceID, workspace)
+	model.SetFlag(meta, model.MetaOpencodeShared, shared != 0)
+	return nil
 }
 
 func listMessages(ctx context.Context, db *sql.DB, l layout, tbl, id string) ([]msgRef, error) {

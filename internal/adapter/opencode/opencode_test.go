@@ -3,8 +3,10 @@ package opencode
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -210,5 +212,74 @@ func TestSourcesAutoDetect(t *testing.T) {
 	srcs, _ = New().Sources(context.Background(), host)
 	if len(srcs) != 1 || srcs[0].Profile != "beta" {
 		t.Fatalf("env sources = %+v", srcs)
+	}
+}
+
+// TestMetadataMapping: v2 and v1 sessions carry the well-known metadata
+// keys their schema has; an older schema without the columns still reads.
+func TestMetadataMapping(t *testing.T) {
+	path, _ := fixture(t, "v2_schema.sql", "v2_inline.sql")
+	a, src := source(t, path)
+	all := readAllSessions(t, a, src)
+	want := map[string]string{
+		"layout": "v2", model.MetaProvider: "deepseek", model.MetaAgent: "build",
+		model.MetaTokensIn: "5100", model.MetaTokensOut: "830", model.MetaTokensReasoning: "120",
+		model.MetaTokensCacheRead: "20480", model.MetaTokensCacheWrite: "1024",
+		model.MetaCostUSD: "0.0421", model.MetaCostEstimated: "1",
+		model.MetaProject: "app", model.MetaVCS: "git",
+		model.MetaLinesAdded: "12", model.MetaLinesRemoved: "3", model.MetaFilesChanged: "2",
+		model.MetaOpencodeVersion: "2.3.0", model.MetaOpencodeSlug: "quiet-river", model.MetaOpencodeWorkspaceID: "wrk_1",
+		model.MetaOpencodeModelVariant: "none", model.MetaOpencodeShared: "1",
+	}
+	s := all["ses_v2a"].Session
+	if !reflect.DeepEqual(s.Meta, want) {
+		t.Errorf("v2 meta:\n got %v\nwant %v", s.Meta, want)
+	}
+	if s.EndedAt != nil {
+		t.Errorf("opencode session ended: %v", s.EndedAt)
+	}
+	b, _ := json.Marshal(s)
+	if strings.Contains(string(b), "SECRET") || strings.Contains(string(b), "share.invalid") {
+		t.Errorf("share URL or volatile state stored: %s", b)
+	}
+	if m := all["ses_v2fork"].Session.Meta; m[model.MetaArchived] != "1" || m[model.MetaCostUSD] != "" || m[model.MetaAgent] != "" {
+		t.Errorf("fork meta: %v", m)
+	}
+	if all["ses_v2fork"].Session.EndedAt != nil {
+		t.Error("archived session got an end")
+	}
+
+	path, _ = fixture(t, "v1.sql")
+	a, src = source(t, path)
+	all = readAllSessions(t, a, src)
+	wantV1 := map[string]string{"layout": "v1", model.MetaProject: "old", model.MetaVCS: "git",
+		model.MetaLinesAdded: "7", model.MetaLinesRemoved: "1", model.MetaFilesChanged: "1", model.MetaArchived: "1",
+		model.MetaOpencodeVersion: "1.2.3", model.MetaOpencodeShared: "1"}
+	if got := all["ses_v1a"].Session.Meta; !reflect.DeepEqual(got, wantV1) {
+		t.Errorf("v1 meta:\n got %v\nwant %v", got, wantV1)
+	}
+
+	// An older v2 schema without the metadata columns.
+	dir := t.TempDir()
+	old := filepath.Join(dir, "opencode.db")
+	db, err := sql.Open("sqlite", "file:"+old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`CREATE TABLE project (id text PRIMARY KEY, worktree text NOT NULL);
+		CREATE TABLE session_v2 (id text PRIMARY KEY, project_id text NOT NULL, parent_id text, fork_session_id text,
+			directory text NOT NULL, title text, model text, time_created integer NOT NULL, time_updated integer NOT NULL);
+		CREATE TABLE session_message (id text PRIMARY KEY, session_id text NOT NULL, type text NOT NULL, seq integer NOT NULL,
+			time_created integer NOT NULL, time_updated integer NOT NULL, data text NOT NULL);
+		INSERT INTO project VALUES ('p', '/w');
+		INSERT INTO session_v2 VALUES ('ses_old', 'p', NULL, NULL, '/w', 'old', NULL, 1797580001000, 1797580002000);
+		INSERT INTO session_message VALUES ('m1', 'ses_old', 'user', 1, 1797580001000, 1797580001000, '{"text":"hi"}')`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	a, src = source(t, old)
+	all = readAllSessions(t, a, src)
+	if got := all["ses_old"].Session.Meta; !reflect.DeepEqual(got, map[string]string{"layout": "v2"}) {
+		t.Errorf("old schema meta: %v", got)
 	}
 }

@@ -13,3 +13,11 @@ INSERT INTO session_message (id, session_id, type, seq, time_created, time_updat
  ('msg_m1', 'ses_v2a', 'model-switched', 6, 1797580008500, 1797580008500, '{"time":{"created":1797580008500},"model":{"id":"x"},"previous":{"id":"y"}}'),
  ('msg_cu1', 'ses_v2child', 'user', 1, 1797580003000, 1797580003000, '{"time":{"created":1797580003000},"text":"find uses of parseLine","files":[],"agents":[]}'),
  ('msg_fu1', 'ses_v2fork', 'user', 1, 1797580010000, 1797580010000, '{"time":{"created":1797580010000},"text":"try a mutex instead","files":[],"agents":[]}');
+-- Session metadata: ses_v2a has every mapped column (and a share URL,
+-- which is a bearer link and must not be stored); ses_v2fork is archived.
+UPDATE session_v2 SET agent = 'build', cost = 0.0421, tokens_input = 5100, tokens_output = 830, tokens_reasoning = 120,
+    tokens_cache_read = 20480, tokens_cache_write = 1024, summary_additions = 12, summary_deletions = 3, summary_files = 2,
+    share_url = 'https://share.invalid/SECRET-SHARE-TOKEN', workspace_id = 'wrk_1', time_idle = 1797580008000,
+    idle_outcome = 'done', revert = '{"messageID":"SECRET-REVERT"}', permission = '[]'
+  WHERE id = 'ses_v2a';
+UPDATE session_v2 SET time_archived = 1797580012000 WHERE id = 'ses_v2fork';

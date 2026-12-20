@@ -40,6 +40,9 @@ type Report struct {
 	Devices  *Devices  `json:"devices,omitempty"`
 	// Push is the push policy and what it withholds (nil: not collected).
 	Push *Push `json:"push,omitempty"`
+	// Upgrade is the last release check (nil: off, a dev build, or never
+	// checked).
+	Upgrade *Upgrade `json:"upgrade,omitempty"`
 	// At is when the report was collected.
 	At time.Time `json:"at"`
 }
@@ -100,6 +103,16 @@ type Push struct {
 	ServiceStale bool `json:"service_restart_needed,omitempty"`
 }
 
+// Upgrade is whether a newer release exists, from the cached check.
+type Upgrade struct {
+	Current   string     `json:"current"`
+	Latest    string     `json:"latest"`
+	Available bool       `json:"available"`
+	CheckedAt *time.Time `json:"checked_at,omitempty"`
+	// Command upgrades this install.
+	Command string `json:"command"`
+}
+
 // PushConfig is the configured push policy (Deps.Push).
 type PushConfig struct {
 	Mode  string
@@ -144,6 +157,9 @@ type Deps struct {
 	Now     func() time.Time
 	// Push is the configured push policy (nil: not reported).
 	Push *PushConfig
+	// Upgrade reports the release check (nil: not reported); offline
+	// means the cache only, no request.
+	Upgrade func(ctx context.Context, offline bool) *Upgrade
 }
 
 // Options choose what Collect may touch.
@@ -174,6 +190,9 @@ func Collect(ctx context.Context, d Deps, o Options) Report {
 		r.Push = &Push{Mode: d.Push.Mode, Rules: d.Push.Rules}
 	}
 	collectIndex(ctx, d, now(), &r)
+	if d.Upgrade != nil {
+		r.Upgrade = d.Upgrade(ctx, o.Offline)
+	}
 	switch {
 	case o.Offline:
 		r.Devices = &Devices{Skipped: "offline"}
@@ -453,6 +472,9 @@ func Render(w io.Writer, r Report) {
 			}
 			fmt.Fprintf(w, "devices:   %s\n", strings.Join(names, ", "))
 		}
+	}
+	if u := r.Upgrade; u != nil && u.Available {
+		fmt.Fprintf(w, "upgrade:   %s available (run: %s)\n", u.Latest, u.Command)
 	}
 }
 

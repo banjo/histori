@@ -24,6 +24,11 @@ devices (fetched from the server with a 3 s timeout; --offline skips them).
 --watch opens a dashboard that refreshes every 2 s, with keys to sync
 now and restart the service (needs a terminal).
 
+When a newer release exists, an "upgrade:" line says so. The check asks
+github.com at most once a day (once an hour after a failure) and caches
+the answer in the data dir; --offline and --short use the cache only.
+upgrade.notify = false turns it off.
+
 --short prints one line for shell prompts and status bars; it reads no
 keyring, uses no network and creates no files. status exits 0 unless the
 config cannot be loaded; use "` + brand.Name + ` service status" for an exit code that
@@ -89,6 +94,9 @@ func shortStatus(r status.Report, glyphs bool) string {
 	}
 	if r.Outbox != nil && r.Sync.State != status.SyncLocal {
 		parts = append(parts, fmt.Sprintf("%d pending", *r.Outbox))
+	}
+	if u := r.Upgrade; u != nil && u.Available {
+		parts = append(parts, u.Latest+" available")
 	}
 	sep := ", "
 	if glyphs {

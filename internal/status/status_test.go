@@ -193,3 +193,31 @@ func TestRenderPush(t *testing.T) {
 		t.Fatalf("RenderPush: %q", b.String())
 	}
 }
+
+func TestCollectUpgrade(t *testing.T) {
+	var gotOffline []bool
+	d := Deps{Now: func() time.Time { return now }, Upgrade: func(_ context.Context, offline bool) *Upgrade {
+		gotOffline = append(gotOffline, offline)
+		return &Upgrade{Current: "v0.1.1", Latest: "v0.1.2", Available: true, Command: "histori upgrade"}
+	}}
+	r := Collect(context.Background(), d, Options{Offline: true, NoService: true})
+	Collect(context.Background(), d, Options{NoService: true})
+	if len(gotOffline) != 2 || !gotOffline[0] || gotOffline[1] {
+		t.Errorf("offline passed as %v", gotOffline)
+	}
+	var b bytes.Buffer
+	Render(&b, r)
+	if !strings.HasSuffix(b.String(), "upgrade:   v0.1.2 available (run: histori upgrade)\n") {
+		t.Errorf("render:\n%s", b.String())
+	}
+	r.Upgrade.Available = false
+	b.Reset()
+	Render(&b, r)
+	if strings.Contains(b.String(), "upgrade:") {
+		t.Errorf("render up to date:\n%s", b.String())
+	}
+	r = Collect(context.Background(), Deps{Now: d.Now}, Options{NoService: true})
+	if r.Upgrade != nil {
+		t.Error("upgrade without Deps.Upgrade")
+	}
+}

@@ -309,6 +309,7 @@ func (a *app) statusDeps() status.Deps {
 			return s.Server, ok && err == nil
 		},
 		Devices: a.statusDevices,
+		Upgrade: a.upgradeHint(),
 	}
 	if dir, err := a.dataDir(); err == nil {
 		d.IndexPath = filepath.Join(dir, "index.db")

@@ -13,8 +13,10 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/banjo/histori/internal/service/servicetest"
+	"github.com/banjo/histori/internal/status"
 	"github.com/banjo/histori/internal/upgrade"
 	"github.com/banjo/histori/internal/upgrade/upgradetest"
 )
@@ -520,5 +522,186 @@ func TestUpgradeNotesRateLimited(t *testing.T) {
 	e.expect([]string{"upgrade", "--yes"}, 0, "release notes unavailable (GitHub API rate limit reached): https://github.com/banjo/histori/releases", "upgraded ")
 	if e.binBytes() != "binary v0.1.2" {
 		t.Errorf("binary %q", e.binBytes())
+	}
+}
+
+// dataDir creates the machine's data dir (status never does).
+func (e *upgradeEnv) dataDir() string {
+	e.t.Helper()
+	d := filepath.Join(e.m.home, ".local", "share", "histori")
+	if err := os.MkdirAll(d, 0o755); err != nil {
+		e.t.Fatal(err)
+	}
+	return d
+}
+
+func (e *upgradeEnv) lookups() int { return e.srv.Count("GET /banjo/histori/releases/latest") }
+
+// fakeClock makes upgradeNow return *now.
+func fakeClock(t *testing.T) *time.Time {
+	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	old := upgradeNow
+	upgradeNow = func() time.Time { return now }
+	t.Cleanup(func() { upgradeNow = old })
+	return &now
+}
+
+func TestStatusUpgradeHint(t *testing.T) {
+	e := newUpgradeEnv(t, "v0.1.1", "v0.1.2")
+	fakeClock(t)
+	data := e.dataDir()
+	out := e.m.must("status")
+	if !strings.Contains(out, "upgrade:   v0.1.2 available (run: histori upgrade)\n") {
+		t.Errorf("status:\n%s", out)
+	}
+	if out := e.m.must("status", "--short"); !strings.HasSuffix(strings.TrimSpace(out), ", v0.1.2 available") {
+		t.Errorf("short: %q", out)
+	}
+	jout := e.m.must("status", "--json")
+	var rep struct {
+		Upgrade *status.Upgrade `json:"upgrade"`
+	}
+	if err := json.Unmarshal([]byte(jout), &rep); err != nil {
+		t.Fatal(err)
+	}
+	u := rep.Upgrade
+	if u == nil || u.Current != "v0.1.1" || u.Latest != "v0.1.2" || !u.Available || u.Command != "histori upgrade" || u.CheckedAt == nil {
+		t.Errorf("json upgrade %+v", u)
+	}
+	if st, err := os.Stat(filepath.Join(data, "upgrade-check.json")); err != nil || st.Mode().Perm() != 0o600 {
+		t.Errorf("cache: %v %v", st, err)
+	}
+	if ua := e.srv.UserAgents(); len(ua) != 1 || ua[0] != "histori/v0.1.1" {
+		t.Errorf("requests %v %v", e.srv.Requests(), ua)
+	}
+
+	// Up to date: no line.
+	e.srv.Latest = "v0.1.1"
+	e.m.must("upgrade", "--check") // refreshes the cache
+	if out := e.m.must("status"); strings.Contains(out, "upgrade:") {
+		t.Errorf("status:\n%s", out)
+	}
+}
+
+func TestStatusUpgradeCached(t *testing.T) {
+	e := newUpgradeEnv(t, "v0.1.1", "v0.1.2")
+	now := fakeClock(t)
+	e.dataDir()
+	e.m.must("status")
+	e.m.must("status")
+	if n := e.lookups(); n != 1 {
+		t.Errorf("%d lookups for two runs", n)
+	}
+	*now = now.Add(25 * time.Hour)
+	e.m.must("status")
+	if n := e.lookups(); n != 2 {
+		t.Errorf("%d lookups after a day", n)
+	}
+
+	// One invocation that collects repeatedly (the dashboard) asks once
+	// even without a data dir to cache in.
+	e2 := newUpgradeEnv(t, "v0.1.1", "v0.1.2")
+	a := &app{stdin: strings.NewReader(""), out: io.Discard, errOut: io.Discard}
+	for k, v := range e2.m.env {
+		t.Setenv(k, v)
+	}
+	hint := a.upgradeHint()
+	for range 3 {
+		if u := hint(context.Background(), false); u == nil || !u.Available {
+			t.Fatalf("hint %+v", u)
+		}
+	}
+	if n := e2.lookups(); n != 1 {
+		t.Errorf("%d lookups in one invocation", n)
+	}
+}
+
+func TestStatusUpgradeOffline(t *testing.T) {
+	e := newUpgradeEnv(t, "v0.1.1", "v0.1.2")
+	fakeClock(t)
+	e.dataDir()
+	for _, args := range [][]string{{"status", "--offline"}, {"status", "--short"}} {
+		if out := e.m.must(args...); strings.Contains(out, "available") {
+			t.Errorf("%v without a cache:\n%s", args, out)
+		}
+	}
+	if n := len(e.srv.Requests()); n != 0 {
+		t.Fatalf("%d requests offline", n)
+	}
+	e.expect([]string{"upgrade", "--check"}, 3)
+	e.srv.Reset()
+	e.expect([]string{"status", "--offline"}, 0, "upgrade:   v0.1.2 available")
+	e.expect([]string{"status", "--short"}, 0, "v0.1.2 available")
+	if n := len(e.srv.Requests()); n != 0 {
+		t.Errorf("%d requests offline", n)
+	}
+}
+
+func TestStatusUpgradeNegativeCache(t *testing.T) {
+	e := newUpgradeEnv(t, "v0.1.1", "v0.1.2")
+	now := fakeClock(t)
+	e.dataDir()
+	e.srv.LatestStatus = 500
+	e.m.must("status")
+	*now = now.Add(2 * time.Second)
+	e.m.must("status")
+	if n := e.lookups(); n != 1 {
+		t.Errorf("%d lookups within the hour", n)
+	}
+	e.srv.LatestStatus = 0
+	*now = now.Add(time.Hour)
+	e.expect([]string{"status"}, 0, "upgrade:   v0.1.2 available")
+	if n := e.lookups(); n != 2 {
+		t.Errorf("%d lookups after an hour", n)
+	}
+}
+
+func TestStatusUpgradeOptOut(t *testing.T) {
+	e := newUpgradeEnv(t, "v0.1.1", "v0.1.2")
+	data := e.dataDir()
+	e.m.must("config", "set", "upgrade.notify", "false")
+	out := e.m.must("status", "--json")
+	if strings.Contains(out, `"upgrade"`) {
+		t.Errorf("json:\n%s", out)
+	}
+	e.m.must("status")
+	if n := len(e.srv.Requests()); n != 0 {
+		t.Errorf("%d requests", n)
+	}
+	if _, err := os.Stat(filepath.Join(data, "upgrade-check.json")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("cache written: %v", err)
+	}
+}
+
+func TestStatusUpgradeDevBuild(t *testing.T) {
+	e := newUpgradeEnv(t, "dev", "v0.1.2")
+	e.dataDir()
+	if out := e.m.must("status", "--json"); strings.Contains(out, `"upgrade"`) {
+		t.Errorf("json:\n%s", out)
+	}
+	if n := len(e.srv.Requests()); n != 0 {
+		t.Errorf("%d requests", n)
+	}
+}
+
+func TestStatusUpgradeHomebrew(t *testing.T) {
+	e := newUpgradeEnv(t, "v0.1.1", "v0.1.2")
+	e.dataDir()
+	bin := filepath.Join(e.m.home, "brew", "Cellar", "histori", "0.1.1", "bin", "histori")
+	if err := os.MkdirAll(filepath.Dir(bin), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(bin, []byte(oldBinary), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	upgradeExecutable = func() (string, error) { return bin, nil }
+	e.expect([]string{"status"}, 0, "upgrade:   v0.1.2 available (run: brew upgrade histori && histori service restart)")
+}
+
+func TestStatusUpgradeNoDataDir(t *testing.T) {
+	e := newUpgradeEnv(t, "v0.1.1", "v0.1.2")
+	e.expect([]string{"status"}, 0, "upgrade:   v0.1.2 available")
+	if _, err := os.Stat(filepath.Join(e.m.home, ".local", "share", "histori")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("status created the data dir: %v", err)
 	}
 }

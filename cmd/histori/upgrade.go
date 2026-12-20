@@ -378,6 +378,8 @@ func (a *app) upgradeTarget(ctx context.Context, src upgrade.Source, pinned *upg
 		return *pinned, nil
 	}
 	v, err := src.Latest(ctx)
+	prev, _ := a.loadUpgradeCheck()
+	a.saveUpgradeCheck(prev, v, err)
 	if err != nil {
 		return upgrade.Version{}, reachHint(err)
 	}

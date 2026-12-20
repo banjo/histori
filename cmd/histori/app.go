@@ -23,6 +23,7 @@ import (
 	"github.com/banjo/histori/internal/model"
 	"github.com/banjo/histori/internal/redact"
 	"github.com/banjo/histori/internal/ui"
+	"github.com/banjo/histori/internal/upgrade"
 )
 
 // app holds lazily loaded shared state for one CLI invocation.
@@ -52,6 +53,9 @@ type app struct {
 	// hands the terminal to a harness; nil means the real ones.
 	run    adapter.Runner
 	launch func(adapter.Command) error
+
+	// upgradeCheck is the release check made during this invocation.
+	upgradeCheck *upgrade.Cache
 }
 
 func (a *app) close() {

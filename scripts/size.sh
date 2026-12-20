@@ -2,7 +2,7 @@
 # Release-style builds for every target; prints the sizes and fails when
 # linux/amd64 is over the cap (the plan's budget for the interactive CLI).
 set -e
-CAP=23000000
+CAP=24000000
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 status=0

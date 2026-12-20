@@ -32,6 +32,10 @@ func fixture(t *testing.T) (*index.Index, model.Session) {
 	t.Cleanup(func() { x.Close() })
 	parent := session("p1", "Plan the release")
 	s := session("s1", "Install atuin")
+	s.GitRepo, s.Model = "/srv/app", "claude-opus"
+	s.Meta = map[string]string{model.MetaGitBranch: "main", model.MetaProvider: "openrouter", model.MetaAgent: "build",
+		model.MetaTokensIn: "1200", model.MetaTokensOut: "340", model.MetaTokensCacheRead: "7800",
+		model.MetaCostUSD: "0.0123", model.MetaCostEstimated: "1", model.MetaArchived: "1"}
 	s.Parent = &model.Relation{UID: parent.UID, Kind: model.RelContinuation}
 	child := session("c1", "Look up flags")
 	child.Parent = &model.Relation{UID: s.UID, Kind: model.RelSubagent}
@@ -60,6 +64,10 @@ func TestLoadRender(t *testing.T) {
 	x, s := fixture(t)
 	tr, err := Load(ctx, x, strings.TrimSuffix(s.UID, "1"), 0, 0)
 	if err != nil {
+		t.Fatal(err)
+	}
+	x.SetHostID("h1")
+	if tr, err = Load(ctx, x, s.UID, 0, 0); err != nil {
 		t.Fatal(err)
 	}
 	if tr.Session.UID != s.UID || tr.Parent == nil || tr.Parent.Title != "Plan the release" || len(tr.Children) != 1 || len(tr.Messages) != 4 {
@@ -113,5 +121,35 @@ func golden(t *testing.T, name, got string) {
 	}
 	if got != string(want) {
 		t.Errorf("%s differs:\n--- got\n%s\n--- want\n%s", name, got, want)
+	}
+}
+
+// TestRenderMeta: each metadata line appears only when it has data.
+func TestRenderMeta(t *testing.T) {
+	render := func(s model.Session) string {
+		var b bytes.Buffer
+		Render(&b, Transcript{Session: index.SessionInfo{Session: s}}, false)
+		return b.String()
+	}
+	bare := session("b1", "bare")
+	bare.Cwd = ""
+	out := render(bare)
+	for _, k := range []string{"repo:", "model:", "usage:", "note:", "(this machine)"} {
+		if strings.Contains(out, k) {
+			t.Errorf("bare session has %q:\n%s", k, out)
+		}
+	}
+	s := session("m1", "meta")
+	s.Meta = map[string]string{model.MetaGitBranch: "dev", model.MetaAgent: "plan", model.MetaCostUSD: "2"}
+	out = render(s)
+	for _, want := range []string{"repo:     (dev)\n", "model:    agent plan\n", "usage:    $2\n"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q:\n%s", want, out)
+		}
+	}
+	s.Meta = map[string]string{model.MetaTokensOut: "5"}
+	s.Model = "gpt"
+	if out = render(s); !strings.Contains(out, "usage:    0 in / 5 out tokens\n") || !strings.Contains(out, "model:    gpt\n") {
+		t.Errorf("tokens only:\n%s", out)
 	}
 }

@@ -86,6 +86,7 @@ func Render(w io.Writer, t Transcript, full bool) {
 	if s.Cwd != "" {
 		fmt.Fprintf(w, "cwd:      %s\n", s.Cwd)
 	}
+	writeMeta(w, s.Session)
 	if len(s.Tags) > 0 {
 		fmt.Fprintf(w, "tags:     %s\n", strings.Join(s.Tags, ", "))
 	}
@@ -105,6 +106,9 @@ func Render(w io.Writer, t Transcript, full bool) {
 	}
 	if s.SourceDeleted {
 		fmt.Fprintln(w, "note:     deleted from its source; kept in the index")
+	}
+	if s.Meta[model.MetaArchived] != "" {
+		fmt.Fprintln(w, "note:     archived in "+string(s.Harness))
 	}
 	fmt.Fprintln(w)
 
@@ -170,3 +174,55 @@ func shorten(s string, full bool, lines int) string {
 }
 
 func fmtTime(t time.Time) string { return t.UTC().Format("2006-01-02 15:04") }
+
+// writeMeta prints the repo, model and usage lines of the header, each
+// only when the session has something for it.
+func writeMeta(w io.Writer, s model.Session) {
+	m := s.Meta
+	if repo, branch := s.GitRepo, m[model.MetaGitBranch]; repo != "" || branch != "" {
+		line := repo
+		if branch != "" {
+			line = strings.TrimSpace(line + " (" + branch + ")")
+		}
+		fmt.Fprintf(w, "repo:     %s\n", line)
+	}
+	if mdl, provider, agent := s.Model, m[model.MetaProvider], m[model.MetaAgent]; mdl+provider+agent != "" {
+		var parts []string
+		if mdl != "" {
+			parts = append(parts, mdl)
+		}
+		if provider != "" {
+			parts = append(parts, "via "+provider)
+		}
+		line := strings.Join(parts, " ")
+		if agent != "" {
+			line = strings.TrimPrefix(line+", agent "+agent, ", ")
+		}
+		fmt.Fprintf(w, "model:    %s\n", line)
+	}
+	var usage []string
+	if in, out := m[model.MetaTokensIn], m[model.MetaTokensOut]; in != "" || out != "" {
+		tok := []string{orZero(in) + " in", orZero(out) + " out"}
+		if c := m[model.MetaTokensCacheRead]; c != "" {
+			tok = append(tok, c+" cache")
+		}
+		usage = append(usage, strings.Join(tok, " / ")+" tokens")
+	}
+	if c := m[model.MetaCostUSD]; c != "" {
+		cost := "$" + c
+		if m[model.MetaCostEstimated] != "" {
+			cost += " est."
+		}
+		usage = append(usage, cost)
+	}
+	if len(usage) > 0 {
+		fmt.Fprintf(w, "usage:    %s\n", strings.Join(usage, ", "))
+	}
+}
+
+func orZero(s string) string {
+	if s == "" {
+		return "0"
+	}
+	return s
+}

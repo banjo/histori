@@ -174,8 +174,22 @@ histori tools                # tool names seen, their sizes and the storage rule
 `cli`, `cron`, …), `--host`, `--since` (`12h`, `7d`, `2026-12-01`),
 `--limit`, `--all` (include cron runs, hidden by default), and tags:
 `--tag T` (repeat: all of them), `--any-tag T` (repeat: at least one),
-`--not-tag T` (repeat: none). `stats` takes `--harness`, `--platform`,
-`--host` and the tag filters too.
+`--not-tag T` (repeat: none), `--origin local` (sessions created on this
+machine) or `--origin remote` (created on your other machines). `stats`
+takes `--harness`, `--platform`, `--host`, `--origin` and the tag filters
+too.
+
+`list`, `search` and `browse` show a session created on this machine as
+`<host> (here)`, and `show` ends its `source:` line in `(this machine)`.
+In JSON every session and search hit has `"local": true` or `false`
+(always `false` before this machine has a host ID). This is where a
+session was made, not whether it syncs: `[local-only]` and `--local-only`
+are about the push rules below.
+
+`show` prints the repo and branch, the model with its provider and agent,
+and token and cost usage when the harness recorded them; `show --json`
+has them under `session.meta` (keys:
+[docs/storage.md](docs/storage.md#session-metadata)).
 
 ### Tags
 
@@ -427,7 +441,8 @@ push = false
 
 - Its own sessions are indexed and searchable here (CLI, `browse`, MCP) as
   before. `histori list` marks them `[local-only]`; `histori list --local-only`
-  and `histori search --local-only` show only them.
+  and `histori search --local-only` show only them. (`--origin local` is
+  different: every session created on this machine, synced or not.)
 - Nothing about them is queued or sent: no content, titles, session IDs,
   groups, tags or tag edits, no tombstones (`forget` of a local-only
   session stays local).
@@ -525,7 +540,8 @@ one. A watching machine is nudged by the server (Server-Sent Events) and
 pulls as soon as another machine pushes.
 
 Sessions keep their origin: `histori list --host laptop` shows what came
-from `laptop`, and a session's UID is `harness/host-id/profile/native-id`.
+from `laptop`, `histori list --origin remote` everything from your other
+machines, and a session's UID is `harness/host-id/profile/native-id`.
 
 ## Running the server
 

@@ -40,7 +40,10 @@ query and the list.
   `--print`: chooses the session), `p` toggles the preview, `y` copies
   the UID, `t` edits the session's tags, `/` goes back to the query.
 - Filters: `ctrl+t` tag, `ctrl+h` harness, `ctrl+p` platform, `ctrl+o`
-  host, `ctrl+a` include or hide cron runs.
+  host, `ctrl+a` include or hide cron runs. `--origin local|remote` on the
+  command line shows as an `origin:` chip.
+- A host shown as `<name> (here)` is this machine: the session was
+  created here.
 - Transcript pager: `j`/`k` scroll, `space`/`b` page, `g`/`G` top/end,
   `y` copy the UID, `t` tags, `esc` back.
 
@@ -85,7 +88,10 @@ An agent, CI job or script should:
   `status`, `config list`, `init --yes`, `resume`, `upgrade` and
   `commands` take `--json`.
   The shapes are stable. New fields may appear, and existing ones keep
-  their names.
+  their names. Sessions and search hits carry `local` (`true`: created on
+  this machine); `--origin local|remote` filters by it. It is unrelated to
+  `--local-only` and the `sync` label (`local-only`: withheld from the
+  server by push rules).
 - **Discover the tree with `histori commands --json`.** It gives every
   command with its flags (name, type, default, usage), its exit codes,
   and whether it needs a terminal or a person. It is generated from the

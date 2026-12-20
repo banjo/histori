@@ -36,6 +36,49 @@ output). The decision is made when the message is written, so changing
 `index_input`/`index_output` affects new writes; `histori ingest
 --rebuild` applies it to everything.
 
+## Session metadata
+
+Besides the fixed fields (harness, host, platform, title, cwd, repo,
+model, times, lineage), a session carries a `meta` map of strings. It
+syncs as part of the session, end-to-end encrypted like the transcript.
+`show` prints the repo, model and usage lines from it, and `show --json`
+has it under `session.meta`. The key names are defined once in
+`internal/model/meta.go`.
+
+A key is written only when the source has a value: empty strings and
+zero counts are left out. Counts are decimal strings, flags are `"1"`,
+and costs are US dollars with up to six decimals.
+
+| key | Hermes `sessions` | opencode v2 `session_v2` | opencode v1 `session` |
+|---|---|---|---|
+| `git_branch` | `git_branch` | – | – |
+| `provider` | `billing_provider` | `model.providerID` | – |
+| `agent` | – | `agent` | – |
+| `tokens_in`, `tokens_out`, `tokens_reasoning`, `tokens_cache_read`, `tokens_cache_write` | `input_tokens`, `output_tokens`, `reasoning_tokens`, `cache_read_tokens`, `cache_write_tokens` | `tokens_input`, `tokens_output`, `tokens_reasoning`, `tokens_cache_read`, `tokens_cache_write` | – |
+| `cost_usd`, `cost_estimated` | `actual_cost_usd`; else `estimated_cost_usd` with `cost_estimated` | `cost`, always with `cost_estimated` (opencode prices tokens itself) | – |
+| `tool_calls`, `api_calls` | `tool_call_count`, `api_call_count` | – | – |
+| `archived` | `archived` or `auto_archived` | `time_archived` set | `time_archived` set |
+| `project`, `vcs` | – | `project.name`, `project.vcs` | same |
+| `lines_added`, `lines_removed`, `files_changed` | – | `summary_additions`, `summary_deletions`, `summary_files` | same |
+| `user`, `user_id` | `origin_json.user_name`; `user_id`, else `origin_json.user_id` | – | – |
+| harness extras | `hermes.chat_name`, `hermes.chat_topic`, `hermes.scope_id` (from `origin_json`), `hermes.title_source`, `hermes.cost_status`, `hermes.cost_source`, `hermes.billing_mode`, `hermes.project_id` | `opencode.version`, `opencode.slug`, `opencode.workspace_id`, `opencode.model_variant`, `opencode.shared` | `opencode.version`, `opencode.shared` |
+
+Hermes sessions also keep their older keys (`source`, `created_source`,
+`end_reason`, `session_key`, `chat_id`, `chat_type`, `thread_id`,
+`profile_name`, `lineage_root`, `lineage_depth`), and opencode sessions
+`layout` (`v1` or `v2`). The full Hermes column mapping is in
+[hermes-mapping.md](hermes-mapping.md).
+
+Left out on purpose: prompts and model configuration, billing URLs, the
+rest of Hermes' `origin_json`, and runtime, compression, cache-clock and
+UI state (`last_read_at`, `pinned`, `time_idle`, …), which change without
+saying anything about the session. opencode's `share_url` is a bearer
+link, so only `opencode.shared` records that one exists. opencode
+sessions have no end time: opencode has no notion of one.
+
+`sessions.git_branch` is an indexed column derived from `meta`, so it
+needs no rewrite of older rows; `meta` is what syncs.
+
 ## The tool policy
 
 Every tool input and output goes through one of four modes:

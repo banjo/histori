@@ -42,6 +42,10 @@ those do not say.
    - Cron runs are hidden; add `--all`. Default limits: search 20, list 50.
    - Narrow with `--harness`, `--platform`, `--host` (name or ID), `--since`
      (`12h`, `7d`, `2026-12-01`), `--tag` (all of), `--any-tag`, `--not-tag`.
+   - "On this machine" / "from my other machines": `--origin local|remote`
+     (MCP `origin`). JSON `local: true` marks a session created here; text
+     output shows `<host> (here)`. `--local-only` is something else: sessions
+     withheld from sync.
 3. **Read.** `histori show <ref>` takes a full UID, a UID prefix or a native-ID
    prefix; an ambiguous prefix is an error, so give more characters. Tool
    output is shortened unless `--full`; `--json` gives structured messages.
@@ -75,7 +79,7 @@ what was said after the import; earlier context is in the source session.
 `threads_list`, `threads_read`, `threads_resume`. Register it in the client (opencode:
 `"mcp": {"histori": {"type": "local", "command": ["histori", "mcp"]}}`;
 Claude Code: `claude mcp add histori -- histori mcp`). Filters match the CLI
-(`tags`, `any_tags`, `not_tags`, `all`, ...). `threads_read` returns at most
+(`tags`, `any_tags`, `not_tags`, `origin`, `all`, ...). `threads_read` returns at most
 200 KB; continue from `next_offset` until it is absent. The same freshness
 and privacy rules apply.
 

@@ -177,6 +177,13 @@ type Origin struct {
 	// Remote marks a record pulled from another device: its tags compete
 	// with the stored ones last-writer-wins.
 	Remote bool
+	// MetaVersion is the adapter metadata version the change was read with
+	// (adapter.MetaReader); > 0 stores it in the ingest state.
+	MetaVersion int
+
+	// replaceMeta drops older queued metadata records of the session
+	// before queueing a new one (they are rebuilt from the same row).
+	replaceMeta bool
 }
 
 // Result describes what Apply did.
@@ -211,7 +218,7 @@ func (x *Index) Apply(ctx context.Context, c Change, o Origin) (Result, error) {
 func (x *Index) apply(ctx context.Context, tx *sql.Tx, c Change, o Origin) (Result, error) {
 	s := c.Session
 	if o.SourceID != "" {
-		if err := setState(ctx, tx, o.SourceID, s.NativeID, s.UID, o.Revision, o.Checkpoint, false); err != nil {
+		if err := setState(ctx, tx, o.SourceID, s.NativeID, s.UID, o.Revision, o.Checkpoint, false, o.MetaVersion); err != nil {
 			return Result{}, err
 		}
 	}
@@ -317,6 +324,11 @@ func (x *Index) apply(ctx context.Context, tx *sql.Tx, c Change, o Origin) (Resu
 		return Result{}, err
 	}
 	if o.Emit && state == SyncOK {
+		if o.replaceMeta && kind == record.KindMeta {
+			if _, err := tx.ExecContext(ctx, `DELETE FROM outbox WHERE session_uid = ? AND kind = ?`, s.UID, string(kind)); err != nil {
+				return Result{}, err
+			}
+		}
 		pl := record.Payload{Kind: kind, SessionUID: s.UID, Session: &s, Messages: added, ContentHash: full}
 		if err := x.enqueue(ctx, tx, pl); err != nil {
 			return Result{}, err
@@ -541,11 +553,14 @@ func (x *Index) finish(ctx context.Context, tx *sql.Tx, uid, contentHash string)
 	return err
 }
 
-func setState(ctx context.Context, tx *sql.Tx, sourceID, nativeID, uid, rev, cp string, oos bool) error {
-	_, err := tx.ExecContext(ctx, `INSERT INTO ingest_state (source_id, native_id, session_uid, revision, checkpoint, out_of_scope)
-		VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (source_id, native_id) DO UPDATE SET session_uid = excluded.session_uid,
-		revision = excluded.revision, checkpoint = excluded.checkpoint, out_of_scope = excluded.out_of_scope`,
-		sourceID, nativeID, uid, rev, cp, oos)
+// setState stores a source session's ingest state; metaVersion 0 keeps
+// the stored metadata version.
+func setState(ctx context.Context, tx *sql.Tx, sourceID, nativeID, uid, rev, cp string, oos bool, metaVersion int) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO ingest_state (source_id, native_id, session_uid, revision, checkpoint, out_of_scope,
+		meta_version) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (source_id, native_id) DO UPDATE SET session_uid = excluded.session_uid,
+		revision = excluded.revision, checkpoint = excluded.checkpoint, out_of_scope = excluded.out_of_scope,
+		meta_version = CASE WHEN excluded.meta_version > 0 THEN excluded.meta_version ELSE ingest_state.meta_version END`,
+		sourceID, nativeID, uid, rev, cp, oos, metaVersion)
 	return err
 }
 
@@ -557,7 +572,7 @@ func (x *Index) SetState(ctx context.Context, sourceID, nativeID, uid, rev, cp s
 		return err
 	}
 	defer tx.Rollback()
-	if err := setState(ctx, tx, sourceID, nativeID, uid, rev, cp, false); err != nil {
+	if err := setState(ctx, tx, sourceID, nativeID, uid, rev, cp, false, 0); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -586,7 +601,7 @@ func (x *Index) OutOfScope(ctx context.Context, sourceID, nativeID string) error
 			return err
 		}
 	}
-	if err := setState(ctx, tx, sourceID, nativeID, uid, "", "", true); err != nil {
+	if err := setState(ctx, tx, sourceID, nativeID, uid, "", "", true, 0); err != nil {
 		return err
 	}
 	return tx.Commit()

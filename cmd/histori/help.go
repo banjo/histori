@@ -54,6 +54,7 @@ var commandGroup = map[string]string{
 	"version":    groupMaintenance,
 	"man":        groupMaintenance,
 	"commands":   groupMaintenance,
+	"upgrade":    groupMaintenance,
 	"completion": groupSetup,
 }
 
@@ -73,6 +74,7 @@ var examples = map[string]string{
 	"show":                  "$ show 3f2a\n$ show 3f2a --full\n$ show 3f2a --json",
 	"resume":                "$ resume 3f2a\n$ resume disc0001 --in hermes\n$ resume 3f2a --print",
 	"commands":              "$ commands\n$ commands --json",
+	"upgrade":               "$ upgrade --check\n$ upgrade\n$ upgrade --yes --version v0.1.2",
 	"init":                  "$ init\n$ init --yes --host-name laptop --adapters hermes,opencode --tag work --no-service\n$ init --yes --server https://sync.example.com --json",
 	"settings":              "$ settings\n$ config set adapters.hermes.include_cron true",
 	"browse":                "$ browse\n$ browse atuin --platform discord\n$ show \"$($ browse --print)\"",

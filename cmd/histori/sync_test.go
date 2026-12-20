@@ -136,9 +136,11 @@ func newMachine(t *testing.T, name string) *machine {
 		"HISTORI_SERVER_URL": "",
 		"HISTORI_TOKEN":      "",
 		"HISTORI_KEYRING":    "file",
-		"HERMES_HOME":        filepath.Join(home, ".hermes"),
-		"OPENCODE_DB":        filepath.Join(home, "none.db"),
-		"TZ":                 "UTC",
+		// Nothing may reach GitHub: a closed port.
+		"HISTORI_UPGRADE_URL": "http://127.0.0.1:1",
+		"HERMES_HOME":         filepath.Join(home, ".hermes"),
+		"OPENCODE_DB":         filepath.Join(home, "none.db"),
+		"TZ":                  "UTC",
 	}}
 	cfgDir := filepath.Join(home, ".config", "histori")
 	if err := os.MkdirAll(cfgDir, 0o755); err != nil {

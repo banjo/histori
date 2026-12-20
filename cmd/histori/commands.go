@@ -54,6 +54,7 @@ var commandExitCodes = map[string][]int{
 	"settings":        {0, 1, 2},
 	"service install": {0, 1, 2},
 	"resume":          {0, 1, 2},
+	"upgrade":         {0, 1, 2, 3, 4},
 }
 
 // Commands that need a terminal or a person.
@@ -105,9 +106,9 @@ func describeCommands(root *cobra.Command) commandsDoc {
 	doc := commandsDoc{Name: brand.Name, Version: version, ExitCodes: map[string]string{
 		"0": "success",
 		"1": "error",
-		"2": "init: bad flags, or no terminal without --yes; browse and settings: no terminal; resume: no session and no terminal; service install: unsupported OS",
-		"3": "service status: installed but not running",
-		"4": "service status: not installed",
+		"2": "init and upgrade: bad flags, or no terminal without --yes; browse and settings: no terminal; resume: no session and no terminal; service install and upgrade: unsupported OS",
+		"3": "service status: installed but not running; upgrade --check: another release is available",
+		"4": "service status: not installed; upgrade: not a release install (Homebrew, go install or a dev build), nothing changed",
 		"*": "resume: the launched harness's own exit code",
 	}}
 	root.PersistentFlags().VisitAll(func(f *pflag.Flag) {

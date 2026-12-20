@@ -8,6 +8,7 @@ stdout '"needs_terminal": true'
 stdout '"path": "service status"'
 stdout '"path": "resume"'
 stdout '"exit_code_from": "harness"'
+stdout '"path": "upgrade"'
 ! stdout '"path": "help"'
 ! stderr .
 

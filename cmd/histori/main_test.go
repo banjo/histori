@@ -40,6 +40,8 @@ func TestScripts(t *testing.T) {
 			e.Setenv("OPENCODE_DB", "")
 			e.Setenv("TZ", "UTC")
 			e.Setenv("HISTORI_KEYRING", "file")
+			// Nothing in a script may reach GitHub: a closed port.
+			e.Setenv("HISTORI_UPGRADE_URL", "http://127.0.0.1:1")
 			return os.MkdirAll(home, 0o755)
 		},
 		Cmds: map[string]func(*testscript.TestScript, bool, []string){

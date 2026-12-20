@@ -1,0 +1,297 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/banjo/histori/internal/brand"
+	"github.com/banjo/histori/internal/upgrade"
+)
+
+// Seams for tests: the platform, this binary's path, the release source,
+// the check a new binary must pass and the clock.
+var (
+	upgradeGOOS        = runtime.GOOS
+	upgradeGOARCH      = runtime.GOARCH
+	upgradeExecutable  = os.Executable
+	upgradeSource      = defaultUpgradeSource
+	upgradeCheckBinary = checkBinary
+	upgradeNow         = time.Now
+)
+
+// upgradeURLEnv points upgrade at a mirror or test server that serves
+// both the release pages and the API paths.
+var upgradeURLEnv = brand.Env("UPGRADE_URL")
+
+// upgrade exit codes besides 0, 1 and 2.
+const (
+	upgradeAvailable = 3 // --check: another release is available
+	upgradeRefused   = 4 // Homebrew, go install or a dev build
+)
+
+// checkBinaryTimeout bounds `<new binary> version`.
+const checkBinaryTimeout = 10 * time.Second
+
+func defaultUpgradeSource() upgrade.Source {
+	s := upgrade.Source{UserAgent: brand.Name + "/" + shownVersion()}
+	if u := strings.TrimRight(os.Getenv(upgradeURLEnv), "/"); u != "" {
+		s.Web, s.API = u, u
+	}
+	return s
+}
+
+// checkBinary runs `<path> version` and wants it to report want.
+func checkBinary(ctx context.Context, path string, want upgrade.Version) error {
+	ctx, cancel := context.WithTimeout(ctx, checkBinaryTimeout)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, path, "version").Output()
+	if err != nil {
+		return fmt.Errorf("`%s version`: %w", path, err)
+	}
+	if prefix := brand.Name + " " + want.String() + " "; !strings.HasPrefix(string(out), prefix) {
+		return fmt.Errorf("`%s version` printed %q, want %q…", path, strings.TrimSpace(string(out)), prefix)
+	}
+	return nil
+}
+
+type upgradeFlags struct {
+	check, yes, asJSON bool
+	version            string
+}
+
+// upgradeReport is what upgrade prints with --json.
+type upgradeReport struct {
+	// Current is this binary's version ("dev…" for a development build).
+	Current string `json:"current"`
+	// Latest is the newest release (omitted with --version).
+	Latest string `json:"latest,omitempty"`
+	// Target is the version upgrade installs: --version, else Latest.
+	Target          string `json:"target"`
+	UpdateAvailable bool   `json:"update_available"`
+	Downgrade       bool   `json:"downgrade,omitempty"`
+	// Install is how this binary was installed: release, homebrew,
+	// go-install or dev.
+	Install string `json:"install"`
+	// Command upgrades this binary.
+	Command string `json:"command"`
+	// Path is the file upgrade replaces (symlinks resolved).
+	Path     string `json:"path"`
+	Upgraded bool   `json:"upgraded"`
+	Backup   string `json:"backup,omitempty"`
+	// Service is what happened to the background service after the swap:
+	// restarted, stopped, not-installed, other-binary, unsupported or
+	// failed.
+	Service string `json:"service,omitempty"`
+}
+
+func upgradeCmd(a *app) *cobra.Command {
+	var f upgradeFlags
+	cmd := &cobra.Command{
+		Use:   "upgrade",
+		Short: "Replace this binary with the latest release",
+		Long: `Replace this ` + brand.Name + ` binary with the latest GitHub release (or --version).
+
+It downloads the archive for this OS and CPU, checks its SHA-256 against
+the release's checksums.txt, runs the new binary once, and swaps it in
+with a rename in the same directory: the path always holds a complete
+binary, symlinks to it keep working and the previous one stays next to
+it as .` + brand.Name + `.old. If the new binary fails after the swap, the old
+one is put back. It never uses sudo.
+
+--yes does not ask; without a terminal,
+--yes is required. --check only reports and changes nothing.
+
+A binary installed by Homebrew or go install, or a development build,
+is left alone: upgrade exits 4 and prints the command to use instead.
+
+Exit codes: 0 up to date or upgraded, 1 failed (nothing changed unless
+the message says otherwise), 2 bad flags, no terminal without --yes or
+Windows, 3 --check found another release, 4 not a release install.`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return a.runUpgrade(cmd.Context(), f)
+		},
+	}
+	fl := cmd.Flags()
+	fl.BoolVar(&f.check, "check", false, "only report whether another release is available (exit 3 if so)")
+	fl.StringVar(&f.version, "version", "", "install this release (vX.Y.Z), also an older one")
+	fl.BoolVarP(&f.yes, "yes", "y", false, "do not ask")
+	fl.BoolVar(&f.asJSON, "json", false, usageJSON)
+	cmd.SetFlagErrorFunc(func(c *cobra.Command, err error) error {
+		return &exitError{code: 2, msg: fmt.Sprintf("error: %v\nsee `%s upgrade --help`", flagError(c, err), brand.Name)}
+	})
+	return cmd
+}
+
+func usageExit(format string, args ...any) error {
+	return &exitError{code: 2, msg: fmt.Sprintf("error: "+format, args...)}
+}
+
+func (a *app) runUpgrade(ctx context.Context, f upgradeFlags) error {
+	var pinned *upgrade.Version
+	if f.version != "" {
+		v, err := upgrade.ParseVersion(f.version)
+		if err != nil {
+			return usageExit("--version: %v; see `%s upgrade --help`", err, brand.Name)
+		}
+		pinned = &v
+	}
+	switch {
+	case f.asJSON && !f.check && !f.yes:
+		return usageExit("--json needs --yes (or --check)")
+	case !f.check && !f.yes && !stdinTTY(a.stdin):
+		return &exitError{code: 2, msg: fmt.Sprintf("upgrade needs --yes without a terminal; see `%s upgrade --help`", brand.Name)}
+	}
+	// Human notes go to stderr when stdout carries JSON.
+	info := a.out
+	if f.asJSON {
+		info = a.errOut
+	}
+	exe, err := upgradeExecutable()
+	if err != nil {
+		return fmt.Errorf("cannot find this binary's path: %w", err)
+	}
+	path, err := filepath.Abs(exe)
+	if err == nil {
+		path, err = filepath.EvalSymlinks(path)
+	}
+	if err != nil {
+		return fmt.Errorf("cannot resolve this binary's path: %w", err)
+	}
+	ld, mod := buildVersion()
+	kind := upgrade.Classify(path, ld, mod)
+	cur := shownVersion()
+	rep := upgradeReport{Current: cur, Install: string(kind), Command: kind.Command(), Path: path}
+	if !f.check {
+		if upgradeGOOS == "windows" {
+			return &exitError{code: 2, msg: fmt.Sprintf("upgrade is not supported on Windows yet; download %s_<version>_windows_%s.zip from %s", brand.Name, upgradeGOARCH, brand.ReleasesURL)}
+		}
+		if kind != upgrade.KindRelease {
+			return &exitError{code: upgradeRefused, msg: kind.Refusal(path, cur)}
+		}
+	}
+
+	src := upgradeSource()
+	target, err := a.upgradeTarget(ctx, src, pinned)
+	if err != nil {
+		return err
+	}
+	rep.Target = target.String()
+	if pinned == nil {
+		rep.Latest = target.String()
+	}
+	curV, curErr := upgrade.ParseVersion(cur)
+	rep.UpdateAvailable = curErr != nil || curV != target
+	rep.Downgrade = curErr == nil && target.Less(curV)
+	if kind == upgrade.KindRelease && pinned != nil {
+		rep.Command = brand.Name + " upgrade --version " + target.String()
+	}
+	arrow := " -> "
+	if a.mode.Color {
+		arrow = " → "
+	}
+	if !rep.UpdateAvailable {
+		if f.asJSON {
+			return writeJSON(a.out, rep)
+		}
+		fmt.Fprintf(a.out, "%s %s is up to date\n", brand.Name, cur)
+		return nil
+	}
+	if f.check {
+		if f.asJSON {
+			if err := writeJSON(a.out, rep); err != nil {
+				return err
+			}
+		} else {
+			what := "available"
+			if rep.Downgrade {
+				what = "(downgrade)"
+			}
+			fmt.Fprintf(a.out, "%s %s%s%s %s\nrun: %s\n", brand.Name, cur, arrow, target, what, rep.Command)
+		}
+		return &exitError{code: upgradeAvailable}
+	}
+
+	dir := filepath.Dir(path)
+	probe, err := os.CreateTemp(dir, upgrade.StagePrefix+"*")
+	if err != nil {
+		return fmt.Errorf("cannot write %s: %v; %s never uses sudo; reinstall into a directory you own (install script) or run as its owner", dir, unwrapPath(err), brand.Name)
+	}
+	probe.Close()
+	os.Remove(probe.Name())
+
+	if rep.Downgrade {
+		fmt.Fprintf(info, "downgrading %s%s%s\n", cur, arrow, target)
+	}
+	if !f.yes {
+		fmt.Fprintf(info, "upgrade %s %s%s%s\n  %s\n", brand.Name, cur, arrow, target, path)
+		ans, err := a.readLine("Upgrade? [Y/n] ")
+		if err != nil {
+			return &exitError{code: 1, msg: "nothing changed"}
+		}
+		switch strings.ToLower(ans) {
+		case "", "y", "yes":
+		default:
+			return &exitError{code: 1, msg: "nothing changed"}
+		}
+	}
+
+	upgrade.CleanStale(dir, upgradeNow())
+	staged, err := src.Fetch(ctx, target, upgradeGOOS, upgradeGOARCH, dir)
+	if err != nil {
+		return reachHint(err)
+	}
+	backup, err := upgrade.Replace(path, staged, func(p string) error { return upgradeCheckBinary(ctx, p, target) })
+	var rb *upgrade.RollbackError
+	switch {
+	case errors.As(err, &rb):
+		return &exitError{code: 1, msg: fmt.Sprintf("error: %s %s failed its check after the swap (%v); restored %s", brand.Name, target, rb.Err, cur)}
+	case err != nil:
+		return err
+	}
+	rep.Upgraded, rep.Backup = true, backup
+	if f.asJSON {
+		return writeJSON(a.out, rep)
+	}
+	fmt.Fprintf(a.out, "upgraded %s: %s%s%s\n", path, cur, arrow, target)
+	return nil
+}
+
+// upgradeTarget is the pinned version, else the latest release.
+func (a *app) upgradeTarget(ctx context.Context, src upgrade.Source, pinned *upgrade.Version) (upgrade.Version, error) {
+	if pinned != nil {
+		return *pinned, nil
+	}
+	v, err := src.Latest(ctx)
+	if err != nil {
+		return upgrade.Version{}, reachHint(err)
+	}
+	return v, nil
+}
+
+// reachHint points a network failure at the releases page.
+func reachHint(err error) error {
+	var re *upgrade.ReachError
+	if errors.As(err, &re) {
+		return fmt.Errorf("%w; releases: %s", err, brand.ReleasesURL)
+	}
+	return err
+}
+
+// unwrapPath drops the path from a *PathError (the message names it).
+func unwrapPath(err error) error {
+	var pe *os.PathError
+	if errors.As(err, &pe) {
+		return pe.Err
+	}
+	return err
+}

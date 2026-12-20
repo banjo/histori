@@ -81,7 +81,8 @@ An agent, CI job or script should:
   output is not a terminal anyway, but plain mode makes sure that no
   prompt or menu ever waits for a key.
 - **Read `--json`.** `list`, `search`, `show`, `stats`, `tools`,
-  `status`, `config list`, `init --yes` and `commands` take `--json`.
+  `status`, `config list`, `init --yes`, `resume` and `commands` take
+  `--json`.
   The shapes are stable. New fields may appear, and existing ones keep
   their names.
 - **Discover the tree with `histori commands --json`.** It gives every
@@ -102,6 +103,12 @@ An agent, CI job or script should:
 - **Change one setting with `config set <key> <value>`.** It validates
   the value and keeps comments. `config list --json` shows every key
   with its value and where that value came from.
+- **Resume with `resume <ref> --json`.** A launch hands the terminal to
+  the harness, so an agent prints the plan instead and gives `command` to
+  the user. `--json` and `--print` still import a session that is not the
+  harness's own (`"action": "import"`); `--export -` converts without
+  importing. Without a terminal resume never asks. See
+  [resume.md](resume.md).
 - **Keep a machine's own sessions local with `sync push off`.** This is
   the same as `config set sync.push false`. The machine still pulls
   everything. `sync status --json` reports the policy and how many

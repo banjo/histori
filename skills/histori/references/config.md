@@ -21,7 +21,9 @@ Gotchas:
   `histori config edit`; `config set` does not write rules) withhold only
   some sessions, by `tags`, `paths`, `harness`, `platform` or `profile`;
   first match wins. Check with `histori sync status`; restart the service
-  after a change.
+  after a change. A session made by `histori resume` is this machine's own:
+  it is withheld when its source is, and tag rules see the tags it took from
+  the source.
 - Withheld is sticky. Loosening uploads nothing until
   `histori sync backfill` (asks; `--dry-run` lists, `--yes` skips the
   question). Copies uploaded before stay on the server (`[stopped]` in

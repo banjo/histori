@@ -164,20 +164,36 @@ Search covers user and assistant text, reasoning, tool names, tool-call
 inputs and titles. Tool output is stored and shown but not searched by
 default; turn it on per tool with `index_output = true` (below).
 
-### Resume a session
+### Resume in another harness
 
 ```sh
 histori resume <uid-or-prefix>                 # continue it in opencode
-histori resume disc0001 --in hermes            # a Hermes session, in Hermes
-histori resume <ref> --print                   # print the command, run nothing
+histori resume disc0001                        # a Hermes Discord thread, as a new opencode session
+histori resume disc0001 --in hermes            # a Hermes session of this machine, in Hermes
+histori resume <ref> --print                   # import if needed, print the command, run nothing
+histori resume <ref> --export session.json     # opencode's import JSON, nothing imported
 ```
 
 A session of this machine opens in place in its own harness
-(`opencode -s <id>`, `hermes [-p profile] --resume <id>`), in the
-session's directory when it exists here, else in the current one
-(`--cwd DIR` picks another). histori hands the terminal to the harness
-and exits with its exit code. `--json` prints the plan (action, harness,
-native id, directory, command) instead of running it.
+(`opencode -s <id>`, `hermes [-p profile] --resume <id>`). Any other
+session, such as a Hermes chat from Discord, Telegram or Slack (local or
+pulled through sync) or an opencode session of another machine, is
+imported into opencode as a new session through opencode's own import
+command, then opened. histori never writes a harness database.
+
+The import is a trimmed copy of what histori stored: tool calls become
+compact text lines (`--tools parts` keeps them as tool calls), tool
+output is clipped (`--tool-output`), reasoning and system messages are
+dropped, and the oldest turns are left out to fit `--max-tokens`
+(default 60000). A first note tells the model where the session came
+from. The new session appears in histori as `lineage: resume of <source>`
+with only the messages added after the import, so nothing is indexed
+twice; resuming the same session again opens that import (`--new` makes
+another). histori starts the harness in the session's directory when it
+exists here, else in the current one (`--cwd`), and exits with the
+harness's exit code; `--json` prints the plan instead.
+Details, the source × target matrix and the marker:
+[docs/resume.md](docs/resume.md).
 
 ### MCP
 

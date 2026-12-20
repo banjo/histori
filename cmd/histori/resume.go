@@ -110,7 +110,7 @@ func resumeCmd(a *app) *cobra.Command {
 	f.StringVar(&o.tools, "tools", resume.ToolsText, "tool calls: text (compact lines), parts (real tool calls) or drop")
 	f.StringVar(&o.toolOutput, "tool-output", resume.DefaultToolOutput.String(), "tool output: full, clip:N, summary or drop")
 	f.IntVar(&o.last, "last", 0, "keep only the last N user turns")
-	f.IntVar(&o.maxTokens, "max-tokens", defaultMaxTokens, "drop the oldest turns until the estimate fits (default [resume] max_tokens)")
+	f.IntVar(&o.maxTokens, "max-tokens", defaultMaxTokens, "drop the oldest turns until the estimate fits, 0 for no limit ([resume] max_tokens sets the default)")
 	f.BoolVar(&o.yes, "yes", false, "import without asking, however large")
 	f.BoolVar(&o.fresh, "new", false, "import a fresh copy even if the session was resumed before")
 	return cmd

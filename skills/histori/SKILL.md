@@ -54,9 +54,18 @@ a compacted or delegated session.
 ## Continuing a session
 
 `histori resume <ref>` replaces itself with the harness (opencode, or Hermes
-with `--in hermes`), which then owns the terminal. From an agent, run it with
-`--json` or `--print`: both start nothing and give the exact command, which
-you hand to the user to run in their own terminal.
+with `--in hermes`), which then owns the terminal. From an agent:
+
+1. Run it only when the user asked to continue a session. With `--json`
+   nothing starts, but a session that is not opencode's own on this machine
+   (any Hermes chat, anything pulled) is still imported into opencode first:
+   `"action": "import"`. `--export -` only converts.
+2. Hand `command` from the JSON to the user to run in their terminal. Done
+   when they have it; `"action": "existing"` means an earlier import is
+   reused (`--new` makes another copy).
+
+A resumed session reads as `lineage: resume of <source uid>` and holds only
+what was said after the import; earlier context is in the source session.
 
 ## MCP server
 

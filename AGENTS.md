@@ -13,6 +13,9 @@ every PR and push to `main`.
 - The area goes in the scope, not the type: `fix(watch): ...`,
   `feat(login): ...`, never `watch: ...`.
 - Check a branch before pushing: `scripts/commit-check.sh origin/main..HEAD`.
+- Git hooks run through [lefthook](https://lefthook.dev) (`lefthook.yml`):
+  `brew install lefthook && lefthook install` once per clone, and the
+  `commit-msg` hook rejects a bad subject before the commit is made.
 
 ## Agent skill stays in sync
 

@@ -580,4 +580,23 @@ func TestCommitCheck(t *testing.T) {
 	if strings.Contains(out, "fix(sync): b") {
 		t.Errorf("output lists a good commit:\n%s", out)
 	}
+
+	msg := filepath.Join(t.TempDir(), "COMMIT_EDITMSG")
+	for subject, ok := range map[string]bool{
+		"fix(watch): register watches\n\nbody": true,
+		"\n# comment\nfeat: a":                 true,
+		"Merge branch 'x'":                     true,
+		"fixup! watch: y":                      true,
+		"watch: register watches":              false,
+		"Device description: x":                false,
+		"# only a comment\n":                   false,
+	} {
+		if err := os.WriteFile(msg, []byte(subject), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		out, err := run("sh", script, "--message", msg)
+		if (err == nil) != ok {
+			t.Errorf("--message %q: err=%v, want ok=%v\n%s", subject, err, ok, out)
+		}
+	}
 }

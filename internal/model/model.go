@@ -21,7 +21,9 @@ const (
 	HarnessOpencode Harness = "opencode"
 	// HarnessClaudeCode is Claude Code (the claudecode adapter).
 	HarnessClaudeCode Harness = "claudecode"
-	HarnessFake       Harness = "fake"
+	// HarnessPi is the pi coding agent (the pi adapter).
+	HarnessPi   Harness = "pi"
+	HarnessFake Harness = "fake"
 )
 
 // Role is a normalized message role.

@@ -15,30 +15,18 @@
   <a href="https://github.com/banjo/histori/releases"><b>Releases</b></a>
 </p>
 
-histori reads the sessions of [opencode](https://opencode.ai) and Hermes Agent
-(including the Discord, Telegram and Slack chats its gateway runs) into a local
-SQLite full-text index. You search it from the shell, hand it to an agent over
-MCP, and sync it between your machines through a small server that only ever
-sees ciphertext.
-
-```console
-$ histori search advanced-delegation --platform discord
-2026-12-18 16:23  hermes/discord  laptop  Advanced delegation design
-  hermes/0c622b1e-7f33-4b44-8ecc-38a0c0a47ec3/default/20261218_164033_fb55f6c9
-  [Advanced delegation] design
-$ histori show 20261218_164033
-```
+<p align="center">
+  <img src="assets/demo.gif" alt="histori browse: searching for rate limit and stepping through the matching sessions">
+</p>
 
 ## Highlights
 
-- 🔎 Full-text search: messages, reasoning, tool calls and titles in one SQLite FTS5 index, filtered by harness, platform, host, repo, branch, model and tags.
-- 🔒 End-to-end encrypted sync: a 24-word recovery key and passkeys; the server stores sealed records it can neither read nor alter.
-- 🤖 Built for agents: an MCP server with four `threads_*` tools, `--json` everywhere, and an agent skill in `skills/histori/`.
-- ↩️ Resume anywhere: continue a Hermes Discord thread or another machine's session in opencode with `histori resume`.
-- 👀 Read-only: histori never writes to a harness database; Hermes' `state.db` is opened `mode=ro`.
-- ⚡️ Incremental: each source keeps a checkpoint, and `watch` follows changes with fsnotify.
-- 🧹 Redacted, then trimmed: known secret formats are masked, then a per-tool policy clips or drops bulky tool output.
-- 🏷️ Tags and push rules: label sessions per machine, and keep work sessions off the server with `[[sync.rules]]`.
+- 🔎 Full-text search over [opencode](https://opencode.ai) and Hermes Agent sessions.
+- 🔒 End-to-end encrypted sync between machines.
+- 🤖 An MCP server and agent skill, so agents can search it too.
+- ↩️ Resume any session in opencode with `histori resume`.
+- 👀 Read-only: it never writes to a harness database.
+- 🧹 Secrets are masked before anything is stored.
 
 ## Getting started
 

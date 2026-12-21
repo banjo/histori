@@ -47,26 +47,29 @@ has it under `session.meta`. The key names are defined once in
 
 A key is written only when the source has a value: empty strings and
 zero counts are left out. Counts are decimal strings, flags are `"1"`,
-and costs are US dollars with up to six decimals.
+and costs are US dollars with up to six decimals. `cost_usd` is an
+estimate (the harness prices the tokens itself) unless
+`hermes.cost_status` is `actual`.
 
 | key | Hermes `sessions` | opencode v2 `session_v2` | opencode v1 `session` |
 |---|---|---|---|
-| `git_branch` | `git_branch` | – | – |
+| `repo` | from git (see below) | same | same |
+| `git_branch` | `git_branch`; else from git (see below) | from git | from git |
 | `provider` | `billing_provider` | `model.providerID` | – |
 | `agent` | – | `agent` | – |
 | `tokens_in`, `tokens_out`, `tokens_reasoning`, `tokens_cache_read`, `tokens_cache_write` | `input_tokens`, `output_tokens`, `reasoning_tokens`, `cache_read_tokens`, `cache_write_tokens` | `tokens_input`, `tokens_output`, `tokens_reasoning`, `tokens_cache_read`, `tokens_cache_write` | – |
-| `cost_usd`, `cost_estimated` | `actual_cost_usd`; else `estimated_cost_usd` with `cost_estimated` | `cost`, always with `cost_estimated` (opencode prices tokens itself) | – |
+| `cost_usd` | `actual_cost_usd` when above zero, else `estimated_cost_usd` | `cost` | – |
 | `tool_calls`, `api_calls` | `tool_call_count`, `api_call_count` | – | – |
 | `archived` | `archived` or `auto_archived` | `time_archived` set | `time_archived` set |
-| `project`, `vcs` | – | `project.name`, `project.vcs` | same |
+| `vcs` | – | `project.vcs` | same |
 | `lines_added`, `lines_removed`, `files_changed` | – | `summary_additions`, `summary_deletions`, `summary_files` | same |
 | `user`, `user_id` | `origin_json.user_name`; `user_id`, else `origin_json.user_id` | – | – |
 | harness extras | `hermes.chat_name`, `hermes.chat_topic`, `hermes.scope_id` (from `origin_json`), `hermes.title_source`, `hermes.cost_status`, `hermes.cost_source`, `hermes.billing_mode`, `hermes.project_id` | `opencode.version`, `opencode.slug`, `opencode.workspace_id`, `opencode.model_variant`, `opencode.shared` | `opencode.version`, `opencode.shared` |
 
 Hermes sessions also keep their older keys (`source`, `created_source`,
 `end_reason`, `session_key`, `chat_id`, `chat_type`, `thread_id`,
-`profile_name`, `lineage_root`, `lineage_depth`), and opencode sessions
-`layout` (`v1` or `v2`). The full Hermes column mapping is in
+`profile_name`, `lineage_root`, `lineage_depth`). The full Hermes column
+mapping is in
 [hermes-mapping.md](hermes-mapping.md).
 
 Left out on purpose: prompts and model configuration, billing URLs, the
@@ -76,9 +79,35 @@ saying anything about the session. opencode's `share_url` is a bearer
 link, so only `opencode.shared` records that one exists. opencode
 sessions have no end time: opencode has no notion of one.
 
-`sessions.git_branch` is an indexed column derived from `meta` for the
-`--branch` filter, so it needs no rewrite of older rows; `meta` is what
-syncs.
+`sessions.git_branch` and `sessions.repo` are indexed columns derived
+from `meta` for the `--branch` and `--repo` filters, so they need no
+rewrite of older rows; `meta` is what syncs.
+
+### Repo, branch, model and title
+
+Ingest fills what the harness does not record (`internal/ingest/enrich.go`):
+
+- **Repo.** git is asked about the session's `cwd`, then the harness's
+  repo path. `git_repo` becomes the main checkout (a linked worktree
+  counts as its repo) and `repo` a stable ID from the remote: `origin`,
+  else the first remote, normalised to `host/owner/name` in lower case
+  (`github.com/banjo/histori`); a repo without a remote gets
+  `git:<root commit>`. A directory that exists and is in no repository
+  (home, a temp dir) clears both. When the directory is gone, the stored
+  values stay, and a missing ID is taken from another session of the same
+  host in the same checkout.
+- **Hermes repo.** A session without a `cwd` gets the repo its tool calls
+  point into when one repo holds 60 % of the weight (a write counts 3, a
+  `workdir` or leading `cd` 2, a read 1). It has no branch.
+- **Branch.** The harness's branch wins. Else the branch checked out in
+  the session's `cwd`, but only while the session was active in the last
+  two hours, since an older session may have run on another branch.
+- **Model.** Empty session model: the model of the last message.
+- **Title.** Empty or opencode's default (`New session - <date>`): the
+  first line of the first prompt, at most 80 characters.
+
+`list` hides sessions without messages (unless they are a resume); `--all`
+shows them.
 
 ### After an upgrade
 

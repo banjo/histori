@@ -17,13 +17,14 @@ histori tools                # tool names seen, their sizes and the storage rule
 `list`, `search` and `show` take `--json`. Filters: `--harness`
 (`hermes`, `opencode`), `--platform` (`discord`, `telegram`, `slack`,
 `cli`, `cron`, …), `--host`, `--since` (`12h`, `7d`, `2026-12-01`),
-`--limit`, `--all` (include cron runs, hidden by default), and tags:
+`--limit`, `--all` (include cron runs and, in `list`, sessions without messages, hidden by default), and tags:
 `--tag T` (repeat: all of them), `--any-tag T` (repeat: at least one),
 `--not-tag T` (repeat: none), `--origin local` (sessions created on this
 machine) or `--origin remote` (created on your other machines), and
-where a session worked: `--repo R` (the git repo's path or base name),
+where a session worked: `--repo R` (the repo ID such as `github.com/banjo/histori`, its name, or
+the checkout's path or base name),
 `--branch B`, `--cwd DIR` (that directory or below it) and `--model M`
-(part of the model name, any case). `stats` takes the same filters
+(part of the model name, ignoring case, `.` and `_`). `stats` takes the same filters
 except `--since`, `--limit`, `--all` and `--local-only`. The `resume` picker
 takes them too, except `--cwd` and `--model`, which on `resume` set
 where and with which model the session continues.

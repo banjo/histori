@@ -21,12 +21,19 @@
 
 ## Highlights
 
-- 🔎 Full-text search over [opencode](https://opencode.ai) and Hermes Agent sessions.
+- 🔎 Full-text search over every session from your AI agents.
 - 🔒 End-to-end encrypted sync between machines.
 - 🤖 An MCP server and agent skill, so agents can search it too.
-- ↩️ Resume any session in opencode with `histori resume`.
+- ↩️ Resume a session in your agent, from any machine.
 - 👀 Read-only: it never writes to a harness database.
 - 🧹 Secrets are masked before anything is stored.
+
+## Supported agents
+
+- [opencode](https://opencode.ai)
+- [Hermes Agent](https://github.com/NousResearch/hermes-agent), including the Discord, Telegram and Slack chats its gateway runs
+
+More harnesses will follow.
 
 ## Getting started
 

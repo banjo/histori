@@ -39,12 +39,13 @@ those do not say.
      inputs, titles. Tool **output** is not searched by default; a string that
      only appeared in command output needs `list` plus `show`, or
      `index_output = true` for that tool (see config reference).
-   - Cron runs are hidden; add `--all`. Default limits: search 20, list 50.
+   - Cron runs and empty sessions are hidden; add `--all`. Default limits: search 20, list 50.
    - Narrow with `--harness`, `--platform`, `--host` (name or ID), `--since`
      (`12h`, `7d`, `2026-12-01`), `--tag` (all of), `--any-tag`, `--not-tag`,
      and for "in repo X / on branch Y / in this directory / with model Z":
-     `--repo` (path or base name), `--branch`, `--cwd` (includes
-     subdirectories), `--model` (substring, any case).
+     `--repo` (repo ID like `github.com/banjo/histori`, its name, a path
+     or a base name), `--branch`, `--cwd` (includes subdirectories),
+     `--model` (substring; ignores case, `.` and `_`).
    - "On this machine" / "from my other machines": `--origin local|remote`
      (MCP `origin`). JSON `local: true` marks a session created here; text
      output shows `<host> (here)`. `--local-only` is something else: sessions

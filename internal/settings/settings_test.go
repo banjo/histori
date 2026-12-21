@@ -11,17 +11,17 @@ import (
 	"github.com/banjo/histori/internal/config"
 )
 
-// readmeKeys extracts "table.key" paths from the README's config example.
+// readmeKeys extracts "table.key" paths from the config example in docs/configuration.md.
 func readmeKeys(t *testing.T) []string {
 	t.Helper()
-	b, err := os.ReadFile("../../README.md")
+	b, err := os.ReadFile("../../docs/configuration.md")
 	if err != nil {
 		t.Fatal(err)
 	}
 	s := string(b)
 	i := strings.Index(s, "```toml")
 	if i < 0 {
-		t.Fatal("no toml block in README")
+		t.Fatal("no toml block in docs/configuration.md")
 	}
 	block := s[i+7:]
 	block = block[:strings.Index(block, "```")]
@@ -43,7 +43,7 @@ func readmeKeys(t *testing.T) []string {
 		}
 	}
 	if len(out) < 15 {
-		t.Fatalf("only %d keys found in README", len(out))
+		t.Fatalf("only %d keys found in docs/configuration.md", len(out))
 	}
 	return out
 }

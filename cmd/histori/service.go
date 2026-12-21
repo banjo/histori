@@ -168,7 +168,7 @@ func (a *app) installService(ctx context.Context, out io.Writer, now, linger boo
 	}
 	for _, v := range []string{"HERMES_HOME", "OPENCODE_DB", "XDG_DATA_HOME"} {
 		if os.Getenv(v) != "" {
-			fmt.Fprintf(a.errOut, "note: %s is set in this shell but the service does not inherit it; put the location in the config file (see README) if the service should use it\n", v)
+			fmt.Fprintf(a.errOut, "note: %s is set in this shell but the service does not inherit it; put the location in the config file (see docs/configuration.md) if the service should use it\n", v)
 		}
 	}
 	if m.GOOS == "linux" {

@@ -1,6 +1,51 @@
 # Releases
 
-Versioning policy and the short checklist: [RELEASE.md](../RELEASE.md). Only patch versions (v0.1.x) for now.
+## Versioning policy (early days)
+
+histori is new, so for now **only patch versions are released**: `v0.1.1`,
+`v0.1.2`, `v0.1.3`, ... No minor or major bumps until the maintainer decides
+the project has settled. A breaking change in this phase is still a patch
+release: mark its commit `type!:` and give the migration under
+`### Breaking` in the release notes.
+
+- Next version = latest tag with the patch number plus one.
+- Tags are never moved or deleted (a ruleset enforces it). A broken release
+  is fixed forward with the next patch.
+- No pre-release tags (`-rc.N`) for now: a dry run is the manual
+  **Release** workflow (it builds, never publishes).
+
+## The Breaking section
+
+`scripts/release-notes.sh` puts every `type!:` commit into a leading
+`### Breaking` section. Before replacing the binary, `histori upgrade`
+prints the `### Breaking` (or `## Breaking`) section of every release the
+user crosses and makes "no" the default answer. So:
+
+- Write the migration there: what changed and the command to run (for
+  example `histori service install` when the service definition changed,
+  or the config key to rename).
+- Edit the published release on GitHub to add or fix it: `upgrade` reads
+  the bodies as they are now.
+- Never remove the section from an old release: users several patches
+  behind still cross it.
+
+## Short checklist
+
+```sh
+git switch main && git pull
+gh run list --workflow ci.yml --repo banjo/histori --limit 1   # latest main run must be green
+scripts/release-notes.sh HEAD                                  # preview the notes
+git tag -a v0.1.1 -m "histori v0.1.1"                          # next patch
+git push origin v0.1.1
+gh run watch --repo banjo/histori                              # pick the Release run
+gh release view v0.1.1 --repo banjo/histori                    # 5 archives, install.sh, checksums.txt
+```
+
+The release job also bumps the Homebrew formula in `banjo/homebrew-tap`
+(needs the `HOMEBREW_TAP_TOKEN` repo secret) and attests the archives.
+After it ran: `histori upgrade` on a Homebrew install (it runs
+`brew update && brew upgrade banjo/tap/histori`); before it ran, that
+exits 5 because the tap is behind.
 
 CLI binaries are published as GitHub releases by
 [`.github/workflows/release.yml`](../.github/workflows/release.yml). The
@@ -32,7 +77,7 @@ sync server is deployed separately (see the end of this page).
 
 Tags are never moved or deleted once pushed. If a release is broken, fix
 `main` and tag the next patch version (`v0.1.2`). A tag with a hyphen
-(`v0.1.2-rc.1`) becomes a pre-release (not used for now, see [RELEASE.md](../RELEASE.md)).
+(`v0.1.2-rc.1`) becomes a pre-release (not used for now, see [Versioning policy](#versioning-policy-early-days)).
 
 ## What the workflow does
 
@@ -102,7 +147,7 @@ scripts/bump-formula.sh 0.1.1 --dry-run --out /tmp/histori.rb # only render and 
 
 ## Downloading
 
-See the README's [Install](../README.md#install) section: Homebrew (the
+See [installation.md](installation.md): Homebrew (the
 easiest way to stay up to date: `brew install banjo/tap/histori`),
 `go install`, or the archives without any credentials:
 
@@ -161,7 +206,7 @@ Before asking, `upgrade` prints the `### Breaking` section of every
 release between the running version and the target, read from the
 GitHub API (best effort: 60 requests an hour without a token; when that
 fails it says so and goes on). `scripts/release-notes.sh` fills that
-section from `type!:` commits; see [RELEASE.md](../RELEASE.md).
+section from `type!:` commits; see [The Breaking section](#the-breaking-section).
 
 ## The server is deployed separately
 

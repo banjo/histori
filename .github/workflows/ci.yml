@@ -39,6 +39,22 @@ jobs:
       - name: build darwin/arm64
         run: CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -o dist/histori-darwin-arm64 ./cmd/histori
 
+  commits:
+    # Every commit subject is a conventional commit, so
+    # scripts/release-notes.sh can sort it into the release notes.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: conventional commits
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          case "$BASE" in ''|0000000000000000000000000000000000000000) echo "no base commit, skipping"; exit 0 ;; esac
+          scripts/commit-check.sh "$BASE..HEAD"
+
   secrets:
     # gitleaks over the full history; .gitleaksignore allow-lists the known
     # false positives by fingerprint. Same image as scripts/secret-scan.sh.

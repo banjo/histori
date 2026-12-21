@@ -1,5 +1,19 @@
 # AGENTS.md
 
+## Commit messages
+
+Every commit subject is a conventional commit: `type(scope): text`, with
+scope optional and `!` after it for a breaking change. `scripts/release-notes.sh`
+builds the release notes from them, and CI runs `scripts/commit-check.sh` on
+every PR and push to `main`.
+
+- Types: `feat` and `fix` (Features, Fixes), `perf`, `refactor` and `docs`
+  (Other); `test`, `ci`, `chore`, `style`, `build` and `revert` stay out of
+  the notes.
+- The area goes in the scope, not the type: `fix(watch): ...`,
+  `feat(login): ...`, never `watch: ...`.
+- Check a branch before pushing: `scripts/commit-check.sh origin/main..HEAD`.
+
 ## Agent skill stays in sync
 
 `skills/histori/` is the official agent skill. It is user-facing documentation

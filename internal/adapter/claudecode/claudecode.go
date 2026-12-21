@@ -388,27 +388,47 @@ func (a *Adapter) pathOf(src adapter.Source, id string) (transcript, error) {
 	return t, nil
 }
 
-// Read implements adapter.Adapter.
+// Read implements adapter.Adapter. With a checkpoint that still matches
+// the file it maps only the lines after it (an append delta); otherwise
+// the whole file (a replace).
+//
+// The lines of one assistant message may be split across two reads, and
+// tool results update its calls' statuses. So when a read ends while an
+// assistant message is still open (nothing but its tool results after
+// it), the checkpoint resumes at that message's first line, with the
+// state as it was there: the next read emits the message again under the
+// same UID (updated in place by the index) and its tool results again
+// (unchanged, so skipped).
 func (a *Adapter) Read(_ context.Context, src adapter.Source, ref adapter.SessionRef, from adapter.Checkpoint) (adapter.Delta, error) {
 	t, err := a.pathOf(src, ref.NativeID)
 	if err != nil {
 		return adapter.Delta{}, err
 	}
-	b, err := jsonl.Read(t.path, jsonl.Cursor{}, 0)
+	cp, _ := decodeCheckpoint(from)
+	b, err := jsonl.Read(t.path, cp.Cursor, 0)
 	if errors.Is(err, fs.ErrNotExist) {
 		return adapter.Delta{}, fmt.Errorf("%w: claudecode %s", model.ErrNoSession, ref.NativeID)
 	}
 	if err != nil {
 		return adapter.Delta{}, err
 	}
-	st := state{}
-	p := parser{sessionUID: src.UID(t.id), st: &st}
+	st := cp.State.clone()
+	if b.Replace {
+		st = state{}
+	}
+	var snap state
+	p := parser{sessionUID: src.UID(t.id), st: &st, onGroup: func(int) { snap = st.clone() }}
 	for k, l := range b.Lines {
 		if l.Data != nil {
 			p.line(k, l.Data)
 		}
 	}
-	return adapter.Delta{Session: a.session(src, t, &st), Replace: true, Messages: p.msgs, Revision: b.Revision}, nil
+	next := checkpoint{Cursor: b.Cursor, State: st}
+	if p.open != nil {
+		next = checkpoint{Cursor: b.CursorAt(p.open.line), State: snap}
+	}
+	return adapter.Delta{Session: a.session(src, t, &st), Replace: b.Replace, Messages: p.msgs,
+		Checkpoint: next.encode(), Revision: b.Revision}, nil
 }
 
 // session builds the session row from the state.

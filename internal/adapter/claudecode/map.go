@@ -194,8 +194,8 @@ type parser struct {
 	msgs       []model.Message
 	open       *group
 	st         *state
-	// onGroup is called before a new assistant group starts, with the
-	// index of its first line (the rewind point).
+	// onGroup is called before the first line of a new assistant group
+	// is counted, with that line's index (the rewind point).
 	onGroup func(line int)
 }
 
@@ -222,10 +222,21 @@ func (p *parser) line(k int, data []byte) {
 	if !keptTypes[typ] {
 		return
 	}
+	var m apiMessage
+	if typ == "assistant" {
+		if json.Unmarshal(r.Message, &m) != nil {
+			return
+		}
+		// The state snapshot for a rewind is taken before the first line
+		// of a new message is counted.
+		if p.newGroup(m.ID) && p.onGroup != nil {
+			p.onGroup(k)
+		}
+	}
 	p.st.observeRow(&r)
 	switch typ {
 	case "assistant":
-		p.assistant(k, &r)
+		p.assistant(k, &r, &m)
 	case "user":
 		p.user(&r)
 	case "system":
@@ -251,18 +262,15 @@ func (p *parser) add(m model.Message) {
 // tool results follows.
 func (p *parser) close() { p.open = nil }
 
-func (p *parser) assistant(k int, r *row) {
-	var m apiMessage
-	if json.Unmarshal(r.Message, &m) != nil {
-		return
-	}
-	if p.open == nil || m.ID == "" || p.open.msgID != m.ID {
-		if p.onGroup != nil {
-			p.onGroup(k)
-		}
+// newGroup reports whether an assistant line with message.id id starts
+// a new message.
+func (p *parser) newGroup(id string) bool { return p.open == nil || id == "" || p.open.msgID != id }
+
+func (p *parser) assistant(k int, r *row, m *apiMessage) {
+	if p.newGroup(m.ID) {
 		p.add(model.Message{UID: r.UUID, Role: model.RoleAssistant, Time: parseTime(r.Timestamp)})
 		p.open = &group{msgID: m.ID, idx: len(p.msgs) - 1, calls: map[string]int{}, line: k}
-		p.st.assistantMessage(&m)
+		p.st.assistantMessage(m)
 	}
 	msg := &p.msgs[p.open.idx]
 	if m.Model != "" && m.Model != "<synthetic>" {

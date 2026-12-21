@@ -16,6 +16,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/banjo/histori/internal/adapter"
 	"github.com/banjo/histori/internal/adapter/sqlitero"
@@ -65,7 +67,13 @@ func candidates(explicit string) []string {
 }
 
 // Adapter is the opencode adapter.
-type Adapter struct{ cfg Config }
+type Adapter struct {
+	cfg Config
+	now func() time.Time // for tests; nil is time.Now
+
+	mu    sync.Mutex
+	swept map[string]string // source ID -> schemaStamp of the last full Changed
+}
 
 // New returns an opencode adapter with default config.
 func New() *Adapter { return &Adapter{cfg: Config{Enabled: true}} }
@@ -178,73 +186,71 @@ func columns(ctx context.Context, db *sql.DB, table string) (map[string]bool, er
 }
 
 // Changed implements adapter.Adapter. The revision is the session's
-// time_updated, message count and the newest message/part update.
+// table, time_updated, message count, the newest message/part update and
+// the title.
+//
+// The newest update is the expensive part: no opencode index covers
+// time_updated, so it reads every message and part row. Changed therefore
+// lists all sessions from the indexes only (time_updated, title, message
+// count and newest message creation) and computes the full revision just
+// for sessions that are new, whose cheap fields moved, or that were
+// active within hotWindow (where a streamed message updates in place).
+// The first run in a process, and the first after opencode's schema or
+// migrations change, computes it for every session: that catches the
+// rare in-place update of an old session (a migration rewriting rows).
 func (a *Adapter) Changed(ctx context.Context, src adapter.Source, known map[string]adapter.Revision) ([]adapter.SessionRef, error) {
+	var l layout
+	var stamp string
+	err := sqlitero.With(ctx, src.Path, func(ctx context.Context, db *sql.DB) error {
+		var err error
+		if l, err = detect(ctx, db); err != nil {
+			return err
+		}
+		stamp, err = schemaStamp(ctx, db)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	full := a.sweptStamp(src.ID) != stamp
+	horizon := a.clock().Add(-hotWindow).UnixMilli()
 	var out []adapter.SessionRef
 	present := map[string]bool{}
-	var l layout
-	scan := func(table, q string) error {
-		after := ""
-		for {
-			n := 0
-			err := sqlitero.With(ctx, src.Path, func(ctx context.Context, db *sql.DB) error {
-				var err error
-				if l, err = detect(ctx, db); err != nil {
-					return err
-				}
-				if (table == "v2" && !l.v2) || (table == "v1" && !l.v1) {
-					return nil
-				}
-				pq := q
-				if table == "v2" && l.parts {
-					pq = strings.Replace(q, "0 AS pu", "(SELECT COALESCE(max(p.time_updated), 0) FROM session_part p WHERE p.session_id = s.id) AS pu", 1)
-				}
-				rows, err := db.QueryContext(ctx, pq, after, batch)
-				if err != nil {
-					return err
-				}
-				defer rows.Close()
-				for rows.Next() {
-					var id, title string
-					var upd, cnt, mu, pu int64
-					if err := rows.Scan(&id, &upd, &title, &cnt, &mu, &pu); err != nil {
-						return err
-					}
-					n++
-					after = id
-					if present[id] {
-						continue // v2 wins over v1
-					}
-					present[id] = true
-					rev := fmt.Sprintf("%s|%d|%d|%d|%d|%s", table, upd, cnt, mu, pu, title)
-					if known[id] != rev {
-						out = append(out, adapter.SessionRef{NativeID: id, Revision: rev})
-					}
-				}
-				return rows.Err()
-			})
+	for _, tbl := range []string{"v2", "v1"} {
+		if (tbl == "v2" && !l.v2) || (tbl == "v1" && !l.v1) {
+			continue
+		}
+		rows, err := sqlitero.Pages(ctx, src.Path, batch, func(ctx context.Context, db *sql.DB, after string, limit int) ([]sessionRow, string, error) {
+			return listSessions(ctx, db, tbl, after, limit)
+		})
+		if err != nil {
+			return nil, err
+		}
+		var exact []string
+		for _, r := range rows {
+			if present[r.id] {
+				continue // v2 wins over v1
+			}
+			present[r.id] = true
+			if full || max(r.upd, r.lastCreated) >= horizon || !r.matches(tbl, known[r.id]) {
+				exact = append(exact, r.id)
+			}
+		}
+		err = sqlitero.Chunks(ctx, src.Path, exact, batch, func(ctx context.Context, db *sql.DB, ids []string) error {
+			revs, err := revisions(ctx, db, l, tbl, ids)
 			if err != nil {
 				return err
 			}
-			if n < batch {
-				return nil
+			for _, id := range ids {
+				if rev, ok := revs[id]; ok && known[id] != rev {
+					out = append(out, adapter.SessionRef{NativeID: id, Revision: rev})
+				}
 			}
+			return nil
+		})
+		if err != nil {
+			return nil, err
 		}
-	}
-	err := scan("v2", `SELECT s.id, s.time_updated, COALESCE(s.title, ''),
-		(SELECT count(*) FROM session_message m WHERE m.session_id = s.id),
-		(SELECT COALESCE(max(m.time_updated), 0) FROM session_message m WHERE m.session_id = s.id), 0 AS pu
-		FROM session_v2 s WHERE s.id > ? ORDER BY s.id LIMIT ?`)
-	if err != nil {
-		return nil, err
-	}
-	err = scan("v1", `SELECT s.id, s.time_updated, COALESCE(s.title, ''),
-		(SELECT count(*) FROM message m WHERE m.session_id = s.id),
-		(SELECT COALESCE(max(m.time_updated), 0) FROM message m WHERE m.session_id = s.id),
-		(SELECT COALESCE(max(p.time_updated), 0) FROM part p WHERE p.session_id = s.id)
-		FROM session s WHERE s.id > ? ORDER BY s.id LIMIT ?`)
-	if err != nil {
-		return nil, err
 	}
 	for id := range known {
 		if !present[id] {
@@ -252,7 +258,130 @@ func (a *Adapter) Changed(ctx context.Context, src adapter.Source, known map[str
 		}
 	}
 	slices.SortFunc(out, func(a, b adapter.SessionRef) int { return strings.Compare(a.NativeID, b.NativeID) })
+	if full {
+		a.setSweptStamp(src.ID, stamp)
+	}
 	return out, nil
+}
+
+// hotWindow is how recently a session must have been updated, or have
+// received a message, for Changed to compute its full revision every run.
+const hotWindow = 24 * time.Hour
+
+func (a *Adapter) clock() time.Time {
+	if a.now != nil {
+		return a.now()
+	}
+	return time.Now()
+}
+
+func (a *Adapter) sweptStamp(sourceID string) string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.swept[sourceID]
+}
+
+func (a *Adapter) setSweptStamp(sourceID, stamp string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.swept == nil {
+		a.swept = map[string]string{}
+	}
+	a.swept[sourceID] = stamp
+}
+
+// schemaStamp changes whenever opencode changes its schema or records a
+// migration, the events that may rewrite old rows in place.
+func schemaStamp(ctx context.Context, db *sql.DB) (string, error) {
+	var version int64
+	if err := db.QueryRowContext(ctx, `PRAGMA schema_version`).Scan(&version); err != nil {
+		return "", err
+	}
+	stamp := fmt.Sprint(version)
+	for _, t := range []string{"__drizzle_migrations", "migration"} {
+		var n int64
+		err := db.QueryRowContext(ctx, `SELECT count(*) FROM "`+t+`"`).Scan(&n)
+		if err != nil && !strings.Contains(err.Error(), "no such table") {
+			return "", err
+		}
+		stamp += fmt.Sprintf("|%d", n)
+	}
+	return stamp, nil
+}
+
+// sessionRow is what Changed reads for every session, from indexes only.
+type sessionRow struct {
+	id, title   string
+	upd, cnt    int64
+	lastCreated int64
+}
+
+// matches reports whether rev, a revision from revisions, has the same
+// table, time_updated, message count and title as r.
+func (r sessionRow) matches(tbl string, rev adapter.Revision) bool {
+	f := strings.SplitN(string(rev), "|", 6)
+	return len(f) == 6 && f[0] == tbl && f[1] == fmt.Sprint(r.upd) && f[2] == fmt.Sprint(r.cnt) && f[5] == r.title
+}
+
+func listSessions(ctx context.Context, db *sql.DB, tbl, after string, limit int) ([]sessionRow, string, error) {
+	sessions, messages := "session_v2", "session_message"
+	if tbl == "v1" {
+		sessions, messages = "session", "message"
+	}
+	rows, err := db.QueryContext(ctx, `SELECT s.id, s.time_updated, COALESCE(s.title, ''),
+		(SELECT count(*) FROM `+messages+` m WHERE m.session_id = s.id),
+		(SELECT COALESCE(max(m.time_created), 0) FROM `+messages+` m WHERE m.session_id = s.id)
+		FROM `+sessions+` s WHERE s.id > ? ORDER BY s.id LIMIT ?`, after, limit)
+	if err != nil {
+		return nil, "", err
+	}
+	defer rows.Close()
+	var out []sessionRow
+	for rows.Next() {
+		var r sessionRow
+		if err := rows.Scan(&r.id, &r.upd, &r.title, &r.cnt, &r.lastCreated); err != nil {
+			return nil, "", err
+		}
+		out = append(out, r)
+	}
+	if len(out) == 0 {
+		return nil, after, rows.Err()
+	}
+	return out, out[len(out)-1].id, rows.Err()
+}
+
+// revisions computes the revision of each of ids in tbl. IDs no longer in
+// the table are absent.
+func revisions(ctx context.Context, db *sql.DB, l layout, tbl string, ids []string) (map[string]adapter.Revision, error) {
+	sessions, messages, parts := "session_v2", "session_message", "session_part"
+	switch {
+	case tbl == "v1":
+		sessions, messages, parts = "session", "message", "part"
+	case !l.parts:
+		parts = ""
+	}
+	pu := "0"
+	if parts != "" {
+		pu = `(SELECT COALESCE(max(p.time_updated), 0) FROM ` + parts + ` p WHERE p.session_id = s.id)`
+	}
+	rows, err := db.QueryContext(ctx, `SELECT s.id, s.time_updated, COALESCE(s.title, ''),
+		(SELECT count(*) FROM `+messages+` m WHERE m.session_id = s.id),
+		(SELECT COALESCE(max(m.time_updated), 0) FROM `+messages+` m WHERE m.session_id = s.id), `+pu+`
+		FROM `+sessions+` s WHERE s.id IN (`+placeholders(len(ids))+`)`, anyArgs(ids)...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make(map[string]adapter.Revision, len(ids))
+	for rows.Next() {
+		var id, title string
+		var upd, cnt, mu, pu int64
+		if err := rows.Scan(&id, &upd, &title, &cnt, &mu, &pu); err != nil {
+			return nil, err
+		}
+		out[id] = adapter.Revision(fmt.Sprintf("%s|%d|%d|%d|%d|%s", tbl, upd, cnt, mu, pu, title))
+	}
+	return out, rows.Err()
 }
 
 // checkpoint: the first N message IDs (hashed) are unchanged and nothing
@@ -324,19 +453,16 @@ func (a *Adapter) Read(ctx context.Context, src adapter.Source, ref adapter.Sess
 	}
 	byID := map[string]model.Message{}
 	keep := map[string]bool{}
-	for start := 0; start < len(want); start += batch {
-		ids := want[start:min(start+batch, len(want))]
-		err := sqlitero.With(ctx, src.Path, func(ctx context.Context, db *sql.DB) error {
-			msgs, err := readMessages(ctx, db, l, tbl, d.Session.UID, ids, spillReader(src.Path))
-			for id, m := range msgs {
-				byID[id] = m
-				keep[id] = true
-			}
-			return err
-		})
-		if err != nil {
-			return adapter.Delta{}, err
+	err = sqlitero.Chunks(ctx, src.Path, want, batch, func(ctx context.Context, db *sql.DB, ids []string) error {
+		msgs, err := readMessages(ctx, db, l, tbl, d.Session.UID, ids, spillReader(src.Path))
+		for id, m := range msgs {
+			byID[id] = m
+			keep[id] = true
 		}
+		return err
+	})
+	if err != nil {
+		return adapter.Delta{}, err
 	}
 	for _, id := range want {
 		if keep[id] {
@@ -596,35 +722,32 @@ func (a *Adapter) MetaVersion() int { return metaVersion }
 // adapter.MetaBatch IDs, no message reads.
 func (a *Adapter) ReadMeta(ctx context.Context, src adapter.Source, ids []string) (map[string]model.Session, error) {
 	out := make(map[string]model.Session, len(ids))
-	for start := 0; start < len(ids); start += adapter.MetaBatch {
-		batch := ids[start:min(start+adapter.MetaBatch, len(ids))]
-		err := sqlitero.With(ctx, src.Path, func(ctx context.Context, db *sql.DB) error {
-			l, err := detect(ctx, db)
+	err := sqlitero.Chunks(ctx, src.Path, ids, adapter.MetaBatch, func(ctx context.Context, db *sql.DB, batch []string) error {
+		l, err := detect(ctx, db)
+		if err != nil {
+			return err
+		}
+		for _, id := range batch {
+			s, tbl, _, err := readSession(ctx, db, l, src, id)
+			if errors.Is(err, model.ErrNoSession) {
+				continue
+			}
 			if err != nil {
 				return err
 			}
-			for _, id := range batch {
-				s, tbl, _, err := readSession(ctx, db, l, src, id)
-				if errors.Is(err, model.ErrNoSession) {
-					continue
-				}
-				if err != nil {
-					return err
-				}
-				mk, err := readMarker(ctx, db, l, tbl, id)
-				if err != nil {
-					return err
-				}
-				if mk != nil && mk.ImportID == id {
-					applyMarker(&s, mk)
-				}
-				out[id] = s
+			mk, err := readMarker(ctx, db, l, tbl, id)
+			if err != nil {
+				return err
 			}
-			return nil
-		})
-		if err != nil {
-			return nil, err
+			if mk != nil && mk.ImportID == id {
+				applyMarker(&s, mk)
+			}
+			out[id] = s
 		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	return out, nil
 }

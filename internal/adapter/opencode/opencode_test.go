@@ -7,8 +7,10 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/banjo/histori/internal/adapter"
 	"github.com/banjo/histori/internal/adapter/opencode/opencodetest"
@@ -178,6 +180,65 @@ func TestAppendAndStreamingUpdate(t *testing.T) {
 	}
 	if again, _ := a.Changed(ctx, src, known); len(again) != 0 {
 		t.Fatalf("again = %v", again)
+	}
+}
+
+// TestChangedHotWindowAndSweep: after the first full pass, an in-place
+// update of an old session is only seen when it is active or opencode's
+// schema changes; new messages are always seen.
+func TestChangedHotWindowAndSweep(t *testing.T) {
+	ctx := context.Background()
+	path, db := fixture(t, "v2_schema.sql", "v2_inline.sql")
+	a, src := source(t, path)
+	last := time.UnixMilli(1797580011000) // newest activity in the fixture
+	cold, hot := last.Add(hotWindow+time.Hour), last.Add(time.Hour)
+	a.now = func() time.Time { return cold }
+	known := map[string]adapter.Revision{}
+	changed := func() []string {
+		t.Helper()
+		refs, err := a.Changed(ctx, src, known)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ids []string
+		for _, r := range refs {
+			known[r.NativeID] = r.Revision
+			ids = append(ids, r.NativeID)
+		}
+		return ids
+	}
+	if got := changed(); len(got) != 3 {
+		t.Fatalf("first = %v", got)
+	}
+	exec := func(q string) {
+		t.Helper()
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	exec(`UPDATE session_message SET time_updated = 1797590000000 WHERE id = 'msg_u1'`)
+	if got := changed(); len(got) != 0 {
+		t.Fatalf("cold in-place update = %v", got)
+	}
+	a.now = func() time.Time { return hot }
+	if got := changed(); !slices.Equal(got, []string{"ses_v2a"}) {
+		t.Fatalf("hot in-place update = %v", got)
+	}
+
+	a.now = func() time.Time { return cold }
+	exec(`UPDATE session_message SET time_updated = 1797590001000 WHERE id = 'msg_u1'`)
+	exec(`CREATE TABLE migration (id TEXT PRIMARY KEY, time_completed INTEGER NOT NULL)`)
+	if got := changed(); !slices.Equal(got, []string{"ses_v2a"}) {
+		t.Fatalf("after schema change = %v", got)
+	}
+	if got := changed(); len(got) != 0 {
+		t.Fatalf("again = %v", got)
+	}
+
+	exec(`INSERT INTO session_message VALUES ('msg_u9', 'ses_v2fork', 'user', 1, 1797580012000, 1797580012000, '{"text":"late"}')`)
+	if got := changed(); !slices.Equal(got, []string{"ses_v2fork"}) {
+		t.Fatalf("new message = %v", got)
 	}
 }
 

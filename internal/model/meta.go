@@ -48,6 +48,7 @@ const (
 	MetaHermes     = "hermes."
 	MetaOpencode   = "opencode."
 	MetaClaudeCode = "claudecode."
+	MetaPi         = "pi."
 
 	MetaHermesChatName    = MetaHermes + "chat_name"
 	MetaHermesChatTopic   = MetaHermes + "chat_topic"
@@ -72,6 +73,10 @@ const (
 	MetaClaudeCodePRURL          = MetaClaudeCode + "pr_url"
 	MetaClaudeCodeCompactions    = MetaClaudeCode + "compactions"
 	MetaClaudeCodeAgentID        = MetaClaudeCode + "agent_id"
+
+	MetaPiThinkingLevel = MetaPi + "thinking_level"
+	// MetaPiVersion is the session file format version (the header's).
+	MetaPiVersion = MetaPi + "version"
 )
 
 // SetMeta sets m[k] = v unless v is empty.

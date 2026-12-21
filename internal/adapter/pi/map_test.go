@@ -34,10 +34,20 @@ func install(t *testing.T, fixture string) (*Adapter, adapter.Source, string) {
 
 func read(t *testing.T, a *Adapter, src adapter.Source, from adapter.Checkpoint) adapter.Delta {
 	t.Helper()
+	return readFrom(t, a, src, fixtureID, from)
+}
+
+func readID(t *testing.T, a *Adapter, src adapter.Source, id string) adapter.Delta {
+	t.Helper()
+	return readFrom(t, a, src, id, "")
+}
+
+func readFrom(t *testing.T, a *Adapter, src adapter.Source, id string, from adapter.Checkpoint) adapter.Delta {
+	t.Helper()
 	if _, err := a.Changed(context.Background(), src, nil); err != nil {
 		t.Fatal(err)
 	}
-	d, err := a.Read(context.Background(), src, adapter.SessionRef{NativeID: fixtureID}, from)
+	d, err := a.Read(context.Background(), src, adapter.SessionRef{NativeID: id}, from)
 	if err != nil {
 		t.Fatal(err)
 	}

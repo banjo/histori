@@ -211,6 +211,7 @@ func (p *parser) mapMessage(id string, ts time.Time, m *message) (model.Message,
 			}
 		}
 		out.Text, out.Reasoning = strings.Join(text, "\n\n"), strings.Join(reasoning, "\n\n")
+		p.st.ToolCalls += int64(len(out.ToolCalls))
 		return out, out.Text != "" || out.Reasoning != "" || len(out.ToolCalls) > 0
 	case "toolResult":
 		out.Role, out.ToolCallID, out.ToolName = model.RoleTool, m.ToolCallID, m.ToolName

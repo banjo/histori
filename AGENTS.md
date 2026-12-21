@@ -14,8 +14,10 @@ every PR and push to `main`.
   `feat(login): ...`, never `watch: ...`.
 - Check a branch before pushing: `scripts/commit-check.sh origin/main..HEAD`.
 - Git hooks run through [lefthook](https://lefthook.dev) (`lefthook.yml`):
-  `brew install lefthook && lefthook install` once per clone, and the
-  `commit-msg` hook rejects a bad subject before the commit is made.
+  `brew install lefthook && lefthook install` once per clone. `pre-commit`
+  runs gofmt on the staged Go files and `go vet`, `commit-msg` rejects a bad
+  subject, and `pre-push` rejects a branch not named `<type>/<slug>` (type
+  one of `feat`, `fix`, `docs`, `chore`, `ci`, `refactor`).
 
 ## Agent skill stays in sync
 

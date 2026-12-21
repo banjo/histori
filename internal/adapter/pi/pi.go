@@ -307,10 +307,40 @@ func (a *Adapter) pathOf(ctx context.Context, src adapter.Source, id string) (st
 	return p, nil
 }
 
-// Read implements adapter.Adapter.
-func (a *Adapter) Read(ctx context.Context, src adapter.Source, ref adapter.SessionRef, _ adapter.Checkpoint) (adapter.Delta, error) {
-	if _, err := a.pathOf(ctx, src, ref.NativeID); err != nil {
+// Read implements adapter.Adapter. With a checkpoint that still matches
+// the file it maps only the entries after it (an append delta); a file
+// pi rewrote (a migration to a newer format, a reset) is read whole (a
+// replace). Every entry is one message at most, so nothing is re-read.
+func (a *Adapter) Read(ctx context.Context, src adapter.Source, ref adapter.SessionRef, from adapter.Checkpoint) (adapter.Delta, error) {
+	path, err := a.pathOf(ctx, src, ref.NativeID)
+	if err != nil {
 		return adapter.Delta{}, err
 	}
-	return adapter.Delta{}, fmt.Errorf("%w: pi %s", model.ErrNoSession, ref.NativeID)
+	cp := decodeCheckpoint(from)
+	b, err := jsonl.Read(path, cp.Cursor, 0)
+	if errors.Is(err, fs.ErrNotExist) {
+		return adapter.Delta{}, fmt.Errorf("%w: pi %s", model.ErrNoSession, ref.NativeID)
+	}
+	if err != nil {
+		return adapter.Delta{}, err
+	}
+	st := cp.State.clone()
+	if b.Replace {
+		st = state{}
+	}
+	p := parser{sessionUID: src.UID(ref.NativeID), st: &st}
+	for _, l := range b.Lines {
+		if l.Data != nil {
+			p.line(l.Data)
+		}
+	}
+	next := checkpoint{Cursor: b.Cursor, State: st}
+	return adapter.Delta{Session: a.session(src, ref.NativeID, &st), Replace: b.Replace, Messages: p.msgs,
+		Checkpoint: next.encode(), Revision: b.Revision}, nil
+}
+
+// session builds the session row from the state.
+func (a *Adapter) session(src adapter.Source, id string, st *state) model.Session {
+	return model.Session{UID: src.UID(id), Harness: model.HarnessPi, HostID: src.Host.ID, HostName: src.Host.Name,
+		Profile: src.Profile, NativeID: id, Platform: "cli", Cwd: st.Cwd, StartedAt: st.Started, Meta: map[string]string{}}
 }

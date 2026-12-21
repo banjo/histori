@@ -55,6 +55,7 @@ var commandGroup = map[string]string{
 	"man":        groupMaintenance,
 	"commands":   groupMaintenance,
 	"upgrade":    groupMaintenance,
+	"logs":       groupMaintenance,
 	"completion": groupSetup,
 }
 
@@ -103,6 +104,7 @@ var examples = map[string]string{
 	"sync unpush":           "$ sync unpush 3f2a\n$ sync unpush --stopped --yes",
 	"status":                "$ status\n$ status --short\n$ status --json --offline",
 	"forget":                "$ forget 3f2a\n$ forget 3f2a --yes",
+	"logs":                  "$ logs\n$ logs --errors -n 20\n$ logs -f",
 	"stats":                 "$ stats\n$ stats --harness opencode --top 0\n$ stats --json",
 	"host tag add":          "$ host tag add work\n$ host tag add work laptop --apply-existing",
 	"host tag rm":           "$ host tag rm laptop\n$ host tag rm laptop --keep-existing",

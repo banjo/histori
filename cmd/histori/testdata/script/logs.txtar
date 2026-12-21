@@ -1,0 +1,31 @@
+# No log before anything has run.
+! exec histori logs
+stderr 'no log yet at .*histori\.log'
+! exists home/.local/share/histori/histori.log
+
+# ingest records what changed; an unchanged run adds nothing.
+mkhermes hermes
+exec histori ingest --only hermes
+exec histori ingest --only hermes
+exec histori logs
+stdout 'level=INFO msg=ingest cmd=ingest pid=\d+ sessions=\d+ messages=\d+ removed=0 meta_refreshed=0'
+! stdout 'sessions=0 '
+
+# A failed command is recorded, a usage mistake is not.
+! exec histori show nosuchsession
+! exec histori list --nosuchflag
+exec histori logs --errors
+stdout 'level=ERROR msg="command failed" cmd=show pid=\d+ err="no such session'
+! stdout 'nosuchflag'
+! stdout 'msg=ingest'
+
+exec histori logs -n 1
+stdout 'command failed'
+! stdout 'msg=ingest'
+
+exec histori logs --path
+stdout 'home/.local/share/histori/histori\.log$'
+
+-- home/.config/histori/config.toml --
+[adapters.hermes]
+home = "$WORK/hermes"

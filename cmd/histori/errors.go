@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -107,6 +108,22 @@ func usageHint(err error) string {
 		return "Try `" + brand.Name + " --help`"
 	}
 	return ""
+}
+
+// logError records a failed command in the log. Usage mistakes, Ctrl-C
+// and plain exit codes (status's "stopped") are not failures.
+func (a *app) logError(err error) {
+	var ue *usageError
+	var ee *exitError
+	switch {
+	case a.cmdName == "", errors.As(err, &ue), errors.Is(err, context.Canceled):
+	case errors.As(err, &ee):
+		if ee.msg != "" {
+			a.log().Error("command failed", "exit", ee.code, "err", ee.msg)
+		}
+	default:
+		a.log().Error("command failed", "err", err)
+	}
 }
 
 // printError reports err the way it always has in plain mode

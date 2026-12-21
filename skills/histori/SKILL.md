@@ -96,7 +96,8 @@ It exits 0 whenever the config loads; `histori service status` carries the
 verdict in its exit code: 0 running, 3 stopped, 4 not installed.
 
 - Not syncing: `histori sync` runs one ingest-push-pull round and prints the
-  error; `histori service logs -n 200` shows the watcher's.
+  error. `histori logs --errors` lists earlier failures from every command
+  and the service, with times, for errors that are gone from the terminal.
 - A `sync:` line other than `configured` names the missing step (`login`,
   `setup`); both need the person: [references/setup.md](references/setup.md).
 - After a config change (including hand edits), `histori service restart`:

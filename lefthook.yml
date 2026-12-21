@@ -1,0 +1,5 @@
+# Git hooks: `brew install lefthook`, then `lefthook install` once per clone.
+commit-msg:
+  commands:
+    conventional-commit:
+      run: sh scripts/commit-check.sh --message {1}

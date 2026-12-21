@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/banjo/histori/internal/adapter"
+	"github.com/banjo/histori/internal/gitinfo"
 	"github.com/banjo/histori/internal/index"
 	"github.com/banjo/histori/internal/model"
 	"github.com/banjo/histori/internal/policy"
@@ -30,6 +31,8 @@ type Engine struct {
 	// HostTags are stamped on sessions new to the index ([host] tags).
 	HostTags []string
 	Log      *slog.Logger
+
+	git *gitinfo.Cache
 }
 
 // Stats summarizes one run.
@@ -179,6 +182,7 @@ func (e *Engine) backfill(ctx context.Context, a adapter.Adapter, src adapter.So
 			if !ok {
 				continue // gone from the source; the next run sees it gone
 			}
+			e.enrich(ctx, &s, nil, false)
 			if e.Redactor != nil {
 				e.Redactor.Session(&s)
 			}
@@ -210,6 +214,7 @@ func (e *Engine) session(ctx context.Context, a adapter.Adapter, src adapter.Sou
 		return index.Result{}, err
 	}
 	uid := d.Session.UID
+	e.enrich(ctx, &d.Session, d.Messages, d.Replace)
 	if e.Redactor != nil {
 		e.Redactor.Session(&d.Session)
 		e.Redactor.Messages(d.Messages, func(id string) bool { return e.Index.SensitiveCall(ctx, uid, id) })

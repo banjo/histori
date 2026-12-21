@@ -585,7 +585,8 @@ func readMessages(ctx context.Context, db *sql.DB, l layout, tbl, sessionUID str
 // metaVersion is the version of the metadata mapping (readSession,
 // readMeta). Raise it when the mapping stores more: the next ingest
 // re-reads every session's metadata.
-const metaVersion = 1
+// Version 2 adds the repo ID and fallbacks of ingest.enrich.
+const metaVersion = 2
 
 // MetaVersion implements adapter.MetaReader.
 func (a *Adapter) MetaVersion() int { return metaVersion }

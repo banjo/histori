@@ -349,6 +349,18 @@ func (x *Index) Session(ctx context.Context, uid string) (SessionInfo, error) {
 	return s, err
 }
 
+// RepoForPath is the repo ID most sessions of host in the checkout at
+// path have; empty when none has one.
+func (x *Index) RepoForPath(ctx context.Context, hostID, path string) (string, error) {
+	var id string
+	err := x.db.QueryRowContext(ctx, `SELECT repo FROM sessions WHERE host_id = ? AND git_repo = ? AND repo != ''
+		GROUP BY repo ORDER BY count(*) DESC, repo LIMIT 1`, hostID, path).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return id, err
+}
+
 // Children returns sessions whose parent is uid.
 func (x *Index) Children(ctx context.Context, uid string) ([]SessionInfo, error) {
 	rows, err := x.db.QueryContext(ctx, `SELECT `+sessionCols+` FROM sessions WHERE parent_uid = ? ORDER BY started_at`, uid)

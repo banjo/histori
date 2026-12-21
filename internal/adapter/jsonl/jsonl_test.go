@@ -260,4 +260,3 @@ func BenchmarkRevisionWalk(b *testing.B) {
 		}
 	}
 }
-

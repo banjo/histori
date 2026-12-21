@@ -120,8 +120,8 @@ session ID, tag strings and the key: none may appear.
 `[sync] push = false` in the config (or `histori sync push off`) makes a
 machine pull-only: it indexes its own sessions and pulls everyone
 else's, but uploads nothing of its own. Ordered `[[sync.rules]]` withhold
-only some of them (by tag, path, harness, platform or profile; see the
-README); everything below applies to a session a rule withholds as well.
+only some of them (by tag, path, harness, platform or profile; see
+[sync.md](sync.md#push-rules)); everything below applies to a session a rule withholds as well.
 `TestRulesNeverUpload` checks a machine that pushes its other sessions:
 nothing of the sessions it withholds reaches the server, and every record
 it pushes decrypts to an allowed session.

@@ -14,6 +14,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/banjo/histori/internal/brand"
+	"github.com/banjo/histori/internal/logfile"
 	"github.com/banjo/histori/internal/service"
 	"github.com/banjo/histori/internal/status"
 	"github.com/banjo/histori/internal/syncclient"
@@ -283,6 +284,7 @@ func serviceStatusCmd(a *app) *cobra.Command {
 			out := cmd.OutOrStdout()
 			status.RenderService(out, r.Service)
 			status.RenderSync(out, r)
+			status.RenderErrors(out, r)
 			if code := r.Service.ExitCode(); code != 0 {
 				return &exitError{code: code}
 			}
@@ -313,6 +315,7 @@ func (a *app) statusDeps() status.Deps {
 	}
 	if dir, err := a.dataDir(); err == nil {
 		d.IndexPath = filepath.Join(dir, "index.db")
+		d.LogPath = logfile.Path(dir)
 		pol := a.cfg.Sync
 		d.Push = &status.PushConfig{Mode: pol.Mode(), Rules: pol.RuleCount()}
 		if id, ok := a.knownHostID(); ok {

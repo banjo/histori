@@ -97,12 +97,32 @@ func wrapArgs(c *cobra.Command) {
 	}
 }
 
-// usageHint returns the "Try ... --help" line for usage errors, "" for
-// other errors.
+// logsHint marks a failure of a command whose earlier failures, and the
+// service's, are in histori.log: the error output points there.
+type logsHint struct{ error }
+
+func (e logsHint) Unwrap() error { return e.error }
+
+// logsHintText is the line printed under a logsHint error.
+var logsHintText = "Earlier failures, the service's too: `" + brand.Name + " logs --errors`"
+
+// hintsLogs reports whether a failure of cmd gets a logsHint: the
+// commands that do what the service does in the background.
+func hintsLogs(cmd string) bool {
+	top, _, _ := strings.Cut(cmd, " ")
+	return top == "sync" || top == "ingest" || top == "watch"
+}
+
+// usageHint returns the "Try ... --help" line for usage errors, the logs
+// line for a logsHint, "" for other errors.
 func usageHint(err error) string {
 	var ue *usageError
 	if errors.As(err, &ue) {
 		return "Try `" + ue.path + " --help`"
+	}
+	var lh logsHint
+	if errors.As(err, &lh) {
+		return logsHintText
 	}
 	if strings.HasPrefix(err.Error(), "unknown command ") {
 		return "Try `" + brand.Name + " --help`"
@@ -110,20 +130,24 @@ func usageHint(err error) string {
 	return ""
 }
 
-// logError records a failed command in the log. Usage mistakes, Ctrl-C
-// and plain exit codes (status's "stopped") are not failures.
-func (a *app) logError(err error) {
+// logError records a failed command in the log and reports whether it
+// did. Usage mistakes, Ctrl-C and plain exit codes (status's "stopped")
+// are not failures.
+func (a *app) logError(err error) bool {
 	var ue *usageError
 	var ee *exitError
 	switch {
 	case a.cmdName == "", errors.As(err, &ue), errors.Is(err, context.Canceled):
+		return false
 	case errors.As(err, &ee):
-		if ee.msg != "" {
-			a.log().Error("command failed", "exit", ee.code, "err", ee.msg)
+		if ee.msg == "" {
+			return false
 		}
+		a.log().Error("command failed", "exit", ee.code, "err", ee.msg)
 	default:
 		a.log().Error("command failed", "err", err)
 	}
+	return true
 }
 
 // printError reports err the way it always has in plain mode
@@ -139,11 +163,17 @@ func printError(mode ui.Mode, w io.Writer, err error) {
 		case !isExit:
 			fmt.Fprintln(w, "error:", err)
 		}
+		if errors.As(err, new(logsHint)) {
+			fmt.Fprintln(w, logsHintText)
+		}
 		return
 	}
 	if isExit {
 		if ee.msg != "" {
 			fmt.Fprintln(w, ee.msg)
+		}
+		if errors.As(err, new(logsHint)) {
+			fmt.Fprintln(w, logsHintText)
 		}
 		return
 	}

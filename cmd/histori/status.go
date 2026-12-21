@@ -95,6 +95,13 @@ func shortStatus(r status.Report, glyphs bool) string {
 	if r.Outbox != nil && r.Sync.State != status.SyncLocal {
 		parts = append(parts, fmt.Sprintf("%d pending", *r.Outbox))
 	}
+	if e := r.Errors; e != nil && e.Count > 0 {
+		noun := "errors"
+		if e.Count == 1 {
+			noun = "error"
+		}
+		parts = append(parts, fmt.Sprintf("%d %s in 24h", e.Count, noun))
+	}
 	if u := r.Upgrade; u != nil && u.Available {
 		parts = append(parts, u.Latest+" available")
 	}

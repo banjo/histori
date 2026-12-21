@@ -23,6 +23,21 @@ exec histori logs -n 1
 stdout 'command failed'
 ! stdout 'msg=ingest'
 
+# A failed sync points at the log; status shows the newest error.
+! exec histori sync
+stderr 'sync is not set up'
+stderr '^Earlier failures, the service''s too: `histori logs --errors`$'
+! exec histori show nosuchsession
+! stderr 'logs --errors'
+exec histori status --offline
+stdout '^errors: +3 errors in the last 24h, last .*: show: no such session'
+stdout 'run `histori logs --errors`'
+exec histori status --short
+stdout ', 3 errors in 24h$'
+exec histori status --json --offline
+stdout '"last_24h": 3'
+stdout '"cmd": "show"'
+
 exec histori logs --path
 stdout 'home/.local/share/histori/histori\.log$'
 

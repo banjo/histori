@@ -14,6 +14,7 @@ import (
 
 	"github.com/banjo/histori/internal/brand"
 	"github.com/banjo/histori/internal/index"
+	"github.com/banjo/histori/internal/logfile"
 	"github.com/banjo/histori/internal/service"
 	"github.com/banjo/histori/internal/syncclient"
 )
@@ -43,6 +44,9 @@ type Report struct {
 	// Upgrade is the last release check (nil: off, a dev build, or never
 	// checked).
 	Upgrade *Upgrade `json:"upgrade,omitempty"`
+	// Errors are the errors in histori.log over the last ErrorWindow
+	// (nil: not collected).
+	Errors *Errors `json:"errors,omitempty"`
 	// At is when the report was collected.
 	At time.Time `json:"at"`
 }
@@ -113,6 +117,19 @@ type Upgrade struct {
 	Command string `json:"command"`
 }
 
+// ErrorWindow is how far back status looks for errors in the log.
+const ErrorWindow = 24 * time.Hour
+
+// Errors are the recent errors in histori.log, from every command and
+// the service.
+type Errors struct {
+	// Count is the number of errors within ErrorWindow.
+	Count int            `json:"last_24h"`
+	Last  *logfile.Entry `json:"last,omitempty"`
+	Log   string         `json:"log"`
+	Error string         `json:"error,omitempty"`
+}
+
 // PushConfig is the configured push policy (Deps.Push).
 type PushConfig struct {
 	Mode  string
@@ -161,6 +178,8 @@ type Deps struct {
 	// Upgrade reports the release check (nil: not reported); offline
 	// means the cache only, no request.
 	Upgrade func(ctx context.Context, offline bool) *Upgrade
+	// LogPath is histori.log ("": errors not reported).
+	LogPath string
 }
 
 // Options choose what Collect may touch.
@@ -193,6 +212,14 @@ func Collect(ctx context.Context, d Deps, o Options) Report {
 	collectIndex(ctx, d, now(), &r)
 	if d.Upgrade != nil {
 		r.Upgrade = d.Upgrade(ctx, o.Offline)
+	}
+	if d.LogPath != "" {
+		e := &Errors{Log: d.LogPath}
+		var err error
+		if e.Count, e.Last, err = logfile.Errors(d.LogPath, now().Add(-ErrorWindow)); err != nil {
+			e.Error = err.Error()
+		}
+		r.Errors = e
 	}
 	switch {
 	case o.Offline:
@@ -401,6 +428,32 @@ func RenderSyncState(w io.Writer, r Report) {
 	}
 }
 
+// RenderErrors prints the errors line when the log has errors within
+// ErrorWindow.
+func RenderErrors(w io.Writer, r Report) {
+	e := r.Errors
+	if e == nil || e.Last == nil {
+		return
+	}
+	what := e.Last.Err
+	if what == "" {
+		what = e.Last.Msg
+	}
+	if e.Last.Cmd != "" {
+		what = e.Last.Cmd + ": " + what
+	}
+	if rs := []rune(what); len(rs) > 160 {
+		what = string(rs[:159]) + "…"
+	}
+	noun := "errors"
+	if e.Count == 1 {
+		noun = "error"
+	}
+	fmt.Fprintf(w, "errors:    %d %s in the last 24h, last %s (%s ago): %s\n", e.Count, noun,
+		e.Last.Time.Local().Format(time.DateTime), r.At.Sub(e.Last.Time).Round(time.Second), what)
+	fmt.Fprintf(w, "           run `%s logs --errors` for all of them\n", brand.Name)
+}
+
 // ExitCode is `service status`'s exit code for the report: 0 running,
 // 3 stopped, 4 not installed.
 func (s Service) ExitCode() int {
@@ -451,6 +504,7 @@ func Render(w io.Writer, r Report) {
 		RenderService(w, s)
 	}
 	RenderSync(w, r)
+	RenderErrors(w, r)
 	if r.Index.Exists {
 		fmt.Fprintf(w, "index:     %d sessions, %s (%s)\n", r.Index.Sessions, HumanBytes(r.Index.Bytes), r.Index.Path)
 	}

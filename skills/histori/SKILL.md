@@ -91,13 +91,17 @@ and privacy rules apply.
 ## Health and sync
 
 `histori status --json --offline` is the one-glance check (service, sync set
-up, last sync, outbox pending, index size; drop `--offline` to fetch devices).
+up, last sync, outbox pending, index size, errors in the last 24 hours; drop
+`--offline` to fetch devices).
 It exits 0 whenever the config loads; `histori service status` carries the
 verdict in its exit code: 0 running, 3 stopped, 4 not installed.
 
+- An `errors:` line (JSON `errors.last_24h` > 0) means a command or the
+  service failed within 24 hours; it shows the newest. Read them all with
+  `histori logs --errors` before retrying: the service's errors appear
+  nowhere else. A later `last sync:` than the error means sync has recovered.
 - Not syncing: `histori sync` runs one ingest-push-pull round and prints the
-  error. `histori logs --errors` lists earlier failures from every command
-  and the service, with times, for errors that are gone from the terminal.
+  error.
 - A `sync:` line other than `configured` names the missing step (`login`,
   `setup`); both need the person: [references/setup.md](references/setup.md).
 - After a config change (including hand edits), `histori service restart`:

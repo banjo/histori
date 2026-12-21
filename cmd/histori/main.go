@@ -40,7 +40,9 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	err := root.ExecuteContext(ctx)
 	if err != nil {
-		a.logError(err)
+		if a.logError(err) && hintsLogs(a.cmdName) {
+			err = logsHint{err}
+		}
 		printError(mode, stderr, err)
 		var ee *exitError
 		if errors.As(err, &ee) {

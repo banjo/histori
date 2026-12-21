@@ -64,6 +64,11 @@ histori logs -f              # follow, across rotations
 histori logs --path          # where the file is
 ```
 
+`histori status` and `service status` show an `errors:` line with the
+count and the newest error when the log has any from the last 24 hours
+(`errors` in `status --json`, a count in `status --short`), and a failed
+`sync`, `ingest` or `watch` ends with a pointer to `histori logs --errors`.
+
 `service logs` shows the service's raw output instead. On macOS that is
 `watch.log`, which launchd holds open; the service moves it to
 `watch.log.1` when it passes 1 MB.

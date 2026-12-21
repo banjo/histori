@@ -1,6 +1,13 @@
-# histori
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg">
+    <img src="assets/logo.svg" height="64" alt="histori">
+  </picture>
+</h1>
 
-Search and sync your AI agent session history, across every machine you work on.
+<p align="center">
+  Search and sync your AI agent session history, across every machine you work on.
+</p>
 
 <p align="center">
   <a href="docs/installation.md"><b>Install</b></a> ·

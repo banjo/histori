@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 
 	"charm.land/fang/v2"
@@ -39,6 +40,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	err := root.ExecuteContext(ctx)
 	if err != nil {
+		a.logError(err)
 		printError(mode, stderr, err)
 		var ee *exitError
 		if errors.As(err, &ee) {
@@ -112,7 +114,7 @@ func newRoot(a *app) *cobra.Command {
 	})
 	root.AddCommand(ingestCmd(a), watchCmd(a), listCmd(a), searchCmd(a), browseCmd(a), showCmd(a), mcpCmd(a), configCmd(a), serveCmd(a),
 		loginCmd(a), logoutCmd(a), devicesCmd(a), setupCmd(a), deviceCmd(a), syncCmd(a), forgetCmd(a), statsCmd(a),
-		hostCmd(a), tagCmd(a), resumeCmd(a), toolsCmd(a), serviceCmd(a), statusCmd(a), settingsCmd(a), initCmd(a), commandsCmd(a), upgradeCmd(a), manCmd())
+		hostCmd(a), tagCmd(a), resumeCmd(a), toolsCmd(a), serviceCmd(a), statusCmd(a), settingsCmd(a), initCmd(a), commandsCmd(a), upgradeCmd(a), logsCmd(a), manCmd())
 	// --version is our own flag: cobra's Version support goes through
 	// text/template, which keeps every exported method in the binary
 	// (+3 MB).
@@ -135,6 +137,9 @@ func newRoot(a *app) *cobra.Command {
 	root.SetCompletionCommandGroupID(groupSetup)
 	root.InitDefaultCompletionCmd()
 	root.SetFlagErrorFunc(flagError)
+	root.PersistentPreRun = func(cmd *cobra.Command, _ []string) {
+		a.cmdName = strings.TrimPrefix(cmd.CommandPath(), brand.Name+" ")
+	}
 	wrapArgs(root)
 	decorateHelp(root)
 	registerCompletions(a, root)

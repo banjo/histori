@@ -45,7 +45,9 @@ func (a *app) syncEngine(ctx context.Context) (*syncclient.Engine, bool, error) 
 		return nil, false, err
 	}
 	return &syncclient.Engine{Client: c, Index: idx, Keys: keys, HostID: h.ID, Description: cfg.Host.Description,
-		Log: slog.New(slog.NewTextHandler(a.errOut, &slog.HandlerOptions{Level: slog.LevelWarn}))}, true, nil
+		Log: slog.New(slog.NewMultiHandler(
+			slog.NewTextHandler(a.errOut, &slog.HandlerOptions{Level: slog.LevelWarn}),
+			a.log().Handler()))}, true, nil
 }
 
 func syncCmd(a *app) *cobra.Command {
@@ -73,6 +75,7 @@ func syncCmd(a *app) *cobra.Command {
 					return err
 				}
 				fmt.Fprintf(cmd.OutOrStdout(), "ingest: %s\n", st)
+				a.logIngest(st, nil)
 			}
 			st, err := eng.Sync(ctx)
 			line := "sync: " + st.String()
@@ -80,6 +83,9 @@ func syncCmd(a *app) *cobra.Command {
 				line += fmt.Sprintf(", %d withheld", c.Total())
 			}
 			fmt.Fprintln(cmd.OutOrStdout(), line)
+			if err == nil {
+				a.logSync(st, nil)
+			}
 			a.backfillHint(ctx, a.errOut)
 			return err
 		},
@@ -338,8 +344,12 @@ func (a *app) attachSync(ctx context.Context, w *ingest.Watcher) error {
 			after(ctx, ist, ierr)
 		}
 		st, err := eng.Sync(ctx)
+		if ctx.Err() != nil {
+			return
+		}
+		a.logSync(st, err)
 		switch {
-		case err != nil && ctx.Err() == nil:
+		case err != nil:
 			fmt.Fprintf(a.errOut, "%s sync: %v\n", time.Now().Format(time.TimeOnly), err)
 		case st.Pushed > 0 || st.Applied > 0 || st.Failed > 0:
 			fmt.Fprintf(a.errOut, "%s sync: %s\n", time.Now().Format(time.TimeOnly), st)
@@ -451,4 +461,24 @@ an index rebuilt after the upload, which no longer knows about it).`,
 	cmd.Flags().BoolVar(&stopped, "stopped", false, "every withheld session that was uploaded earlier")
 	cmd.Flags().BoolVar(&force, "force", false, "also sessions this index thinks were never uploaded")
 	return cmd
+}
+
+// logSync records a sync round that did something, or failed.
+func (a *app) logSync(st syncclient.Stats, err error) {
+	switch {
+	case err != nil:
+		a.log().Error("sync failed", "err", err, "pushed", st.Pushed, "pulled", st.Pulled)
+	case st.Pushed > 0 || st.Pulled > 0 || st.Failed > 0:
+		a.log().Info("sync", "pushed", st.Pushed, "pulled", st.Pulled, "applied", st.Applied, "unreadable", st.Failed)
+	}
+}
+
+// logIngest records an ingest that changed something, or failed.
+func (a *app) logIngest(st ingest.Stats, err error) {
+	if err != nil {
+		a.log().Error("ingest failed", "err", err)
+	}
+	if st.Sessions > 0 || st.Removed > 0 || st.Refreshed > 0 {
+		a.log().Info("ingest", "sessions", st.Sessions, "messages", st.Messages, "removed", st.Removed, "meta_refreshed", st.Refreshed)
+	}
 }

@@ -53,6 +53,7 @@ messages, tags and checkpoints alone.`,
 				line += ", 0 metadata refreshed"
 			}
 			fmt.Fprintln(a.out, line)
+			a.logIngest(st, nil)
 			if refreshMeta && err == nil {
 				a.hostTagHint(cmd.Context())
 			}

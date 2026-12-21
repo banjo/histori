@@ -254,8 +254,9 @@ What it touches:
   credentials from the OS keyring or the 0600 credentials file;
 - the log: the user journal on Linux (`histori service logs`, or
   `journalctl --user -u histori`), `<data dir>/watch.log` on macOS
-  (mode follows your umask; it holds timestamps, counts and errors,
-  never message text).
+  (mode follows your umask), and `<data dir>/histori.log` (0600,
+  `histori logs`), which every command writes to. They hold timestamps,
+  counts and errors, never message text.
 
 The service definition holds the absolute path of the binary, `--config`
 if you gave one, and only the `HISTORI_*` variables that point at

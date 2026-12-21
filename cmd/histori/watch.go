@@ -3,13 +3,36 @@ package main
 import (
 	"context"
 	"fmt"
+	"os"
 	"time"
 
 	"github.com/spf13/cobra"
 
 	"github.com/banjo/histori/internal/index"
 	"github.com/banjo/histori/internal/ingest"
+	"github.com/banjo/histori/internal/logfile"
+	"github.com/banjo/histori/internal/service"
 )
+
+// serviceLogMax is the size at which the LaunchAgent's watch.log is
+// moved to watch.log.1: launchd keeps the file open and never rotates it.
+const serviceLogMax = 1 << 20
+
+// rotateServiceLog keeps watch.log (the service's stderr on macOS) small.
+// Everything worth keeping is in histori.log as well.
+func (a *app) rotateServiceLog() {
+	f, ok := a.errOut.(*os.File)
+	if !ok {
+		return
+	}
+	dir, err := a.dataDir()
+	if err != nil {
+		return
+	}
+	if err := logfile.TruncateOver(f, (&service.Manager{DataDir: dir}).LogPath(), serviceLogMax); err != nil {
+		a.log().Warn("rotating watch.log", "err", err)
+	}
+}
 
 func watchCmd(a *app) *cobra.Command {
 	var only []string
@@ -35,6 +58,10 @@ func watchCmd(a *app) *cobra.Command {
 			a.backfillHint(ctx, a.errOut)
 			w := &ingest.Watcher{Engine: eng, Only: only, Debounce: debounce, Poll: poll}
 			w.AfterRun = func(ctx context.Context, st ingest.Stats, err error) {
+				a.rotateServiceLog()
+				if ctx.Err() == nil {
+					a.logIngest(st, err)
+				}
 				if err != nil {
 					fmt.Fprintf(a.errOut, "%s ingest: %v\n", time.Now().Format(time.TimeOnly), err)
 				}
@@ -48,6 +75,7 @@ func watchCmd(a *app) *cobra.Command {
 				}
 			}
 			w.OnReady = func() {
+				a.log().Info("watch started", "version", version, "debounce", debounce.String(), "poll", poll.String(), "sync", !noSync)
 				fmt.Fprintf(a.errOut, "watching (debounce %s, poll %s); Ctrl-C to stop\n", debounce, poll)
 			}
 			return w.Run(ctx)

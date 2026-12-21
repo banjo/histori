@@ -49,6 +49,25 @@ histori service stop|start|restart
 histori service uninstall    # removes the service; keeps index, config and credentials
 ```
 
+### The log
+
+Every command, the service included, appends to `histori.log` in the
+data dir: failed commands, ingest and sync rounds that changed something
+or failed (a server `500` shows up here with its time), and the service
+starting with its version. It is rotated at 5 MB, and the last three
+rotated files are kept (`histori.log.1` is the newest).
+
+```sh
+histori logs                 # last 50 lines
+histori logs --errors -n 20  # only errors and warnings
+histori logs -f              # follow, across rotations
+histori logs --path          # where the file is
+```
+
+`service logs` shows the service's raw output instead. On macOS that is
+`watch.log`, which launchd holds open; the service moves it to
+`watch.log.1` when it passes 1 MB.
+
 `install` is safe to repeat: it rewrites the definition and restarts the
 service only when something changed (e.g. the binary moved; the unit
 holds its absolute path, and `status` warns when that file is gone).

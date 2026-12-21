@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"time"
@@ -20,6 +21,7 @@ import (
 	"github.com/banjo/histori/internal/config"
 	"github.com/banjo/histori/internal/index"
 	"github.com/banjo/histori/internal/ingest"
+	"github.com/banjo/histori/internal/logfile"
 	"github.com/banjo/histori/internal/model"
 	"github.com/banjo/histori/internal/redact"
 	"github.com/banjo/histori/internal/ui"
@@ -56,12 +58,42 @@ type app struct {
 
 	// upgradeCheck is the release check made during this invocation.
 	upgradeCheck *upgrade.Cache
+
+	// cmdName is the command being run ("sync", "service install"); it
+	// goes on every log line.
+	cmdName string
+	logw    *logfile.Writer
+	logger  *slog.Logger
 }
 
 func (a *app) close() {
 	if a.idx != nil {
 		a.idx.Close()
 	}
+	if a.logw != nil {
+		a.logw.Close()
+	}
+}
+
+// log is the persistent log in the data dir (histori.log, rotated by
+// size). It records errors and what ingest and sync did, for debugging
+// after the fact; without a data dir it discards.
+func (a *app) log() *slog.Logger {
+	if a.logger != nil {
+		return a.logger
+	}
+	a.logger = slog.New(slog.DiscardHandler)
+	if dir, err := a.dataDir(); err == nil {
+		if w, err := logfile.Open(logfile.Path(dir)); err == nil {
+			a.logw = w
+			l := slog.New(slog.NewTextHandler(w, &slog.HandlerOptions{Level: slog.LevelInfo}))
+			if a.cmdName != "" {
+				l = l.With("cmd", a.cmdName)
+			}
+			a.logger = l.With("pid", os.Getpid())
+		}
+	}
+	return a.logger
 }
 
 // config loads the config file and applies adapter sections.

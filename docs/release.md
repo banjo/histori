@@ -39,6 +39,7 @@ git tag -a v0.1.1 -m "histori v0.1.1"                          # next patch
 git push origin v0.1.1
 gh run watch --repo banjo/histori                              # pick the Release run
 gh release view v0.1.1 --repo banjo/histori                    # 5 archives, install.sh, checksums.txt
+gh release edit v0.1.1 --repo banjo/histori --notes-file …     # add "Notes for the next release" below, then empty it
 ```
 
 The release job also bumps the Homebrew formula in `banjo/homebrew-tap`
@@ -50,6 +51,34 @@ exits 5 because the tap is behind.
 CLI binaries are published as GitHub releases by
 [`.github/workflows/release.yml`](../.github/workflows/release.yml). The
 sync server is deployed separately (see the end of this page).
+
+## Notes for the next release
+
+Hand-written notes the commit subjects cannot carry. After tagging, add
+them to the top of the release body (`gh release view <tag> --json body
+-q .body`, prepend, `gh release edit <tag> --notes-file …`) and remove
+them here in the next commit.
+
+### New adapters: Claude Code and pi (off by default)
+
+- histori can now ingest [Claude Code](https://claude.com/claude-code)
+  transcripts (`~/.claude/projects`) and [pi](https://github.com/badlogic/pi-mono)
+  sessions (`~/.pi/agent/sessions`). Both adapters are **off by default**:
+  upgrading never ingests or pushes these sessions on its own.
+- Turn them on in `histori settings`, or with
+  `histori config set adapters.claudecode.enabled true` (or
+  `adapters.pi.enabled`), then `histori service restart`. A fresh
+  `histori init` lists them in the agent picker and pre-selects the ones
+  it finds; `--adapters` accepts `claudecode` and `pi`.
+- Once on, their sessions are pushed to the sync server like any other,
+  unless the machine has `[sync] push = false` or a `[[sync.rules]]`
+  entry withholds them. Sessions whose cwd is under `/tmp` are skipped
+  (`exclude_cwd`), and so are Claude Code sessions started inside
+  `~/.hermes` (`include_hermes = false`).
+- Older clients (v0.1.5 and earlier) show synced Claude Code and pi
+  sessions in `list`, `show`, `search` and `resume`, but cannot filter by
+  them in the browse harness picker or complete them for `--harness`. No
+  minimum version is needed.
 
 ## Cutting a release
 

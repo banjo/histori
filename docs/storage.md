@@ -322,6 +322,25 @@ Other numbers on the same data (16-core x86-64):
   output until `histori ingest --rebuild` (75 s here), after which the
   file is 140 MB, the same as a fresh ingest.
 
+### Claude Code first ingest
+
+`BenchmarkClaudeCodeIngest` writes a synthetic projects dir of 100
+transcripts (92 MB, fake text, the real line mix: API request records,
+tool results of a few KB with an occasional 100–260 KB one, assistant
+messages split over several lines) and ingests it through the real
+engine with the default policy:
+
+```sh
+go test ./internal/adapter/claudecode -run '^$' -bench ClaudeCodeIngest -benchtime 3x
+```
+
+On a 16-core x86-64 it takes 10.8 s per first ingest (8.5 MB/s of
+transcript). About 80% of that is the secret-redaction regexps over the
+stored text, the same pass every adapter's messages go through; reading
+and mapping the JSON lines is under 10%. `api-request*` records are
+skipped by their `type` before they are decoded. A second ingest of an
+unchanged tree reads only file sizes and mtimes and takes about 0.01 s.
+
 ## How Atuin differs
 
 histori borrows from Atuin's design but is not the same:

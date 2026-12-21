@@ -19,7 +19,7 @@ var testHost = adapter.Host{ID: "h1", Name: "box"}
 
 // sandbox points HOME and the Claude Code and Hermes env vars at temp
 // dirs, so nothing reads the real ones.
-func sandbox(t *testing.T) (home string) {
+func sandbox(t testing.TB) (home string) {
 	t.Helper()
 	home = t.TempDir()
 	t.Setenv("HOME", home)

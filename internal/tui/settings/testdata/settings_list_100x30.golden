@@ -8,6 +8,7 @@ General
     redact_patterns                                                            default
 Host
     host.tags                                ["work"]                          file
+    host.description                                                           default
 Sync
     sync.push                                                                  default
     server.url                                                                 default
@@ -23,7 +24,6 @@ opencode
     adapters.opencode.db                                                       default
     adapters.opencode.reasoning                                                default
 Tool policies
-    edit hermes tool policies
 
 this machine's display name on new sessions (default: the OS host name)
 ────────────────────────────────────────────────────────────────────────────────────────────────────

@@ -430,3 +430,38 @@ func TestTagsLastWriterWins(t *testing.T) {
 		t.Fatal("meta record resurrected a forgotten session")
 	}
 }
+
+func TestSyncSendsDeviceDescriptionOnce(t *testing.T) {
+	_, a, _ := engines(t)
+	ctx := context.Background()
+	a.Description = "work laptop"
+	if _, err := a.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	devs, err := a.Client.Devices(ctx)
+	if err != nil || len(devs) == 0 {
+		t.Fatalf("devices: %v %v", devs, err)
+	}
+	var cur *protocol.Device
+	for i := range devs {
+		if devs[i].Current {
+			cur = &devs[i]
+		}
+	}
+	if cur == nil || cur.Description != "work laptop" {
+		t.Fatalf("description not sent: %+v", devs)
+	}
+	// An edit elsewhere (web app) survives syncs while the config is unchanged.
+	if err := a.Client.DescribeDevice(ctx, 0, "edited"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	devs, _ = a.Client.Devices(ctx)
+	for _, d := range devs {
+		if d.Current && d.Description != "edited" {
+			t.Fatalf("overwritten: %+v", d)
+		}
+	}
+}

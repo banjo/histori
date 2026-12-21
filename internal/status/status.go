@@ -124,10 +124,11 @@ type PushConfig struct {
 
 // Device is one signed-in machine.
 type Device struct {
-	ID       int64      `json:"id"`
-	Name     string     `json:"name"`
-	LastUsed *time.Time `json:"last_used,omitempty"`
-	Current  bool       `json:"current"`
+	ID          int64      `json:"id"`
+	Name        string     `json:"name"`
+	Description string     `json:"description,omitempty"`
+	LastUsed    *time.Time `json:"last_used,omitempty"`
+	Current     bool       `json:"current"`
 }
 
 // Devices is the account's device list.
@@ -465,6 +466,9 @@ func Render(w io.Writer, r Report) {
 			var names []string
 			for _, dev := range d.List {
 				n := dev.Name
+				if dev.Description != "" {
+					n += " [" + dev.Description + "]"
+				}
 				if dev.Current {
 					n += " (this machine)"
 				}

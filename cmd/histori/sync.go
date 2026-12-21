@@ -40,7 +40,11 @@ func (a *app) syncEngine(ctx context.Context) (*syncclient.Engine, bool, error) 
 	if err != nil {
 		return nil, false, err
 	}
-	return &syncclient.Engine{Client: c, Index: idx, Keys: keys, HostID: h.ID,
+	cfg, err := a.config()
+	if err != nil {
+		return nil, false, err
+	}
+	return &syncclient.Engine{Client: c, Index: idx, Keys: keys, HostID: h.ID, Description: cfg.Host.Description,
 		Log: slog.New(slog.NewTextHandler(a.errOut, &slog.HandlerOptions{Level: slog.LevelWarn}))}, true, nil
 }
 

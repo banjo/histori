@@ -344,7 +344,7 @@ func (a *app) statusDevices(ctx context.Context) ([]status.Device, error) {
 	}
 	out := make([]status.Device, 0, len(ds))
 	for _, d := range ds {
-		out = append(out, status.Device{ID: d.ID, Name: d.Device, LastUsed: d.LastUsedAt, Current: d.Current})
+		out = append(out, status.Device{ID: d.ID, Name: d.Device, Description: d.Description, LastUsed: d.LastUsedAt, Current: d.Current})
 	}
 	return out, nil
 }

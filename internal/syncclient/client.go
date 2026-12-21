@@ -219,6 +219,16 @@ func (c *Client) Devices(ctx context.Context) ([]protocol.Device, error) {
 	return out.Devices, err
 }
 
+// DescribeDevice sets the description of a device by id; id 0 is the
+// client's own device. An empty description clears it.
+func (c *Client) DescribeDevice(ctx context.Context, id int64, description string) error {
+	path := "/v1/devices/current"
+	if id != 0 {
+		path = "/v1/devices/" + strconv.FormatInt(id, 10)
+	}
+	return c.json(ctx, "PATCH", path, protocol.DeviceUpdate{Description: description}, nil)
+}
+
 // RevokeSelf revokes the client's own token (sign out).
 func (c *Client) RevokeSelf(ctx context.Context) error {
 	return c.json(ctx, "DELETE", "/v1/devices/current", nil, nil)

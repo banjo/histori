@@ -22,8 +22,12 @@ prints the command. `histori login` alone installs nothing.
 and otherwise the hosted `https://histori.banjoanton.com`.
 
 `histori sync` does one round (ingest, push, pull) and exits.
-`histori devices` lists signed-in machines; `histori logout` revokes this
-one. A watching machine is nudged by the server (Server-Sent Events) and
+`histori devices` lists signed-in machines with their description. Set
+this machine's with `histori config set host.description "work laptop"`
+(or in `histori settings`); the next sync sends it to the server. The web
+app shows it too and can edit it per device ("Add note"). The config value
+is only sent when it changes, so a later edit in the web app stays.
+`histori logout` revokes this machine. A watching machine is nudged by the server (Server-Sent Events) and
 pulls as soon as another machine pushes.
 
 Sessions keep their origin: `histori list --host laptop` shows what came

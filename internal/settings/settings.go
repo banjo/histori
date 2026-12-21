@@ -13,6 +13,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/BurntSushi/toml"
 
@@ -114,6 +116,17 @@ var (
 	policyModes   = []string{"full", "clip:N", "drop", "summary"}
 )
 
+func description(v any) error {
+	d := strings.TrimSpace(v.(string))
+	if n := utf8.RuneCountInString(d); n > config.MaxDescription {
+		return fmt.Errorf("%d characters, at most %d", n, config.MaxDescription)
+	}
+	if strings.ContainsFunc(d, unicode.IsControl) {
+		return errors.New("no control characters")
+	}
+	return nil
+}
+
 func positive(v any) error {
 	if v.(int64) <= 0 {
 		return errors.New("want a positive number of bytes")
@@ -145,6 +158,7 @@ var static = []Setting{
 	{Path: "upgrade.notify", Group: GroupGeneral, Type: Bool, Help: "show in `histori status` when a newer release exists (checks github.com at most once a day)", Effect: EffectNone},
 	{Path: "redact_patterns", Group: GroupGeneral, Type: List, Help: "extra regular expressions to mask before storing", Effect: EffectNextIngest, validate: regexps},
 	{Path: "host.tags", Group: GroupHost, Type: Tags, Help: "tags stamped on every new session from this machine", Effect: EffectHostTags},
+	{Path: "host.description", Group: GroupHost, Type: String, Help: "what this machine is, shown next to its name in the devices list and the web app (sent to the sync server)", Effect: EffectRestart, validate: description},
 	{Path: "sync.push", Group: GroupSync, Type: Bool, Help: "upload this machine's sessions; false = pull-only (they stay local)", Effect: EffectRestart},
 	{Path: "server.url", Group: GroupSync, Type: URL, Help: "sync server URL", Effect: EffectReadOnlySignedIn, Env: brand.Env("SERVER_URL")},
 	{Path: "adapters.hermes.enabled", Group: GroupHermes, Type: Bool, Help: "ingest Hermes Agent sessions", Effect: EffectRestart},

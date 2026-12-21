@@ -158,10 +158,10 @@ function renderApp() {
   let panel;
   if (app.tab === "devices") {
     panel = `<h1>Devices</h1><p class="lead">Terminals signed in to your account.</p>` +
-      (app.devices.map((d) => `<div class="row"><div><span class="n">${esc(d.device)}</span><small>since ${esc(d.created_at.slice(0, 10))}</small></div>
+      (app.devices.map((d) => `<div class="row"><div><span class="n">${esc(d.device)}</span>${d.description ? `<small>${esc(d.description)}</small>` : ""}<small>since ${esc(d.created_at.slice(0, 10))}</small></div>
         <div class="acts">${app.confirm === String(d.id)
           ? `<button class="btn sm" data-act="cancel">Cancel</button><button class="btn sm bad" data-act="revoke" data-arg="${esc(d.id)}">Revoke?</button>`
-          : `<button class="btn sm" data-act="revoke" data-arg="${esc(d.id)}">Revoke</button>`}</div></div>`).join("")
+          : `<button class="btn sm" data-act="describe" data-arg="${esc(d.id)}">${d.description ? "Edit note" : "Add note"}</button><button class="btn sm" data-act="revoke" data-arg="${esc(d.id)}">Revoke</button>`}</div></div>`).join("")
         || `<div class="empty">None yet. Open the <em>Connect a device</em> tab.</div>`);
   } else if (app.tab === "connect") {
     panel = `<h1>Connect a device</h1><p class="lead">Run this in a terminal, then enter the code it shows.</p>
@@ -187,6 +187,11 @@ async function onAct(a, arg) {
     else if (a === "revoke") {
       if (app.confirm === arg) { await api("DELETE", "/v1/devices/" + encodeURIComponent(arg)); app.devices = (await api("GET", "/v1/devices")).devices; app.confirm = null; say("Device revoked.", "ok"); }
       else { app.confirm = arg; say(""); }
+    }
+    else if (a === "describe") {
+      const d = app.devices.find((x) => String(x.id) === arg);
+      const v = prompt("What is " + d.device + "? (up to 200 characters; empty clears it)", d.description || "");
+      if (v !== null) { await api("PATCH", "/v1/devices/" + encodeURIComponent(arg), { description: v }); app.devices = (await api("GET", "/v1/devices")).devices; say("Note saved.", "ok"); }
     }
     else if (a === "cancel") app.confirm = null;
     else if (a === "addkey") {

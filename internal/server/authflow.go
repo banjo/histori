@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/banjo/histori/internal/protocol"
 )
@@ -202,6 +204,23 @@ func (s *Store) RevokeUserToken(ctx context.Context, userID, id int64) error {
 	return nil
 }
 
+// MaxDescription is the longest device description, in characters.
+const MaxDescription = 200
+
+// SetTokenDescription sets the description of a user's device. An empty
+// description clears it.
+func (s *Store) SetTokenDescription(ctx context.Context, userID, id int64, description string) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE tokens SET description = ? WHERE id = ? AND user_id = ? AND revoked_at IS NULL`,
+		description, id, userID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return fmt.Errorf("device %d: %w", id, ErrNotFound)
+	}
+	return nil
+}
+
 // --- handlers --------------------------------------------------------
 
 func (s *Server) flowRoutes() {
@@ -210,6 +229,8 @@ func (s *Server) flowRoutes() {
 	s.route("POST /v1/auth/device/approve", routeOpts{auth: authSession, limited: true}, s.deviceApprove)
 	s.route("POST /v1/auth/token", routeOpts{}, s.token)
 	s.route("GET /v1/devices", routeOpts{auth: authAny}, s.devices)
+	s.route("PATCH /v1/devices/current", routeOpts{auth: authAny}, s.describeCurrent)
+	s.route("PATCH /v1/devices/{id}", routeOpts{auth: authAny}, s.describeDevice)
 	s.route("DELETE /v1/devices/current", routeOpts{auth: authAny}, s.revokeCurrent)
 	s.route("DELETE /v1/devices/{id}", routeOpts{auth: authAny}, s.revokeDevice)
 }
@@ -325,10 +346,55 @@ func (s *Server) devices(w http.ResponseWriter, r *http.Request, p Principal) er
 		if t.RevokedAt != nil {
 			continue
 		}
-		out.Devices = append(out.Devices, protocol.Device{ID: t.ID, Device: t.Device, CreatedAt: t.CreatedAt,
+		out.Devices = append(out.Devices, protocol.Device{ID: t.ID, Device: t.Device, Description: t.Description, CreatedAt: t.CreatedAt,
 			LastUsedAt: t.LastUsedAt, Current: p.Via == "token" && t.ID == p.TokenID})
 	}
 	writeJSON(w, http.StatusOK, out)
+	return nil
+}
+
+// describe validates and stores the description from the request body.
+func (s *Server) describe(r *http.Request, p Principal, id int64) error {
+	var in protocol.DeviceUpdate
+	if err := decodeJSON(r, &in); err != nil {
+		return err
+	}
+	d := strings.TrimSpace(in.Description)
+	if utf8.RuneCountInString(d) > MaxDescription {
+		return badRequest("description is longer than %d characters", MaxDescription)
+	}
+	for _, c := range d {
+		if unicode.IsControl(c) {
+			return badRequest("description cannot contain control characters")
+		}
+	}
+	if err := s.store.SetTokenDescription(r.Context(), p.UserID, id, d); err != nil {
+		return err
+	}
+	info(r).attrs = append(info(r).attrs, "described_token", id)
+	return nil
+}
+
+func (s *Server) describeDevice(w http.ResponseWriter, r *http.Request, p Principal) error {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		return badRequest("bad device id %q", r.PathValue("id"))
+	}
+	if err := s.describe(r, p, id); err != nil {
+		return err
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+func (s *Server) describeCurrent(w http.ResponseWriter, r *http.Request, p Principal) error {
+	if p.Via != "token" {
+		return badRequest("PATCH /v1/devices/current needs a device token; use PATCH /v1/devices/{id} from a browser")
+	}
+	if err := s.describe(r, p, p.TokenID); err != nil {
+		return err
+	}
+	w.WriteHeader(http.StatusNoContent)
 	return nil
 }
 

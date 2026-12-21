@@ -51,11 +51,18 @@ type TokenResponse struct {
 
 // Device is one device token of the signed-in user.
 type Device struct {
-	ID         int64      `json:"id"`
-	Device     string     `json:"device"`
-	CreatedAt  time.Time  `json:"created_at"`
-	LastUsedAt *time.Time `json:"last_used_at"`
-	Current    bool       `json:"current"`
+	ID          int64      `json:"id"`
+	Device      string     `json:"device"`
+	Description string     `json:"description"`
+	CreatedAt   time.Time  `json:"created_at"`
+	LastUsedAt  *time.Time `json:"last_used_at"`
+	Current     bool       `json:"current"`
+}
+
+// DeviceUpdate is the body of PATCH /v1/devices/{id} and
+// PATCH /v1/devices/current. An empty description clears it.
+type DeviceUpdate struct {
+	Description string `json:"description"`
 }
 
 // DeviceList is the body of GET /v1/devices.

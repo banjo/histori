@@ -2,6 +2,8 @@ package syncclient
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -17,6 +19,8 @@ import (
 const (
 	stateCursor  = "pull_cursor"
 	stateHostSeq = "host_seq"
+	// stateDeviceDescription prefixes the key of the description last sent.
+	stateDeviceDescription = "device_description:"
 	// StateLastSync is the Unix time of the last complete sync.
 	StateLastSync = "last_sync"
 )
@@ -30,6 +34,9 @@ type Engine struct {
 	Keys   crypto.Keys
 	HostID string
 	Log    *slog.Logger
+	// Description is this machine's device description from the config
+	// ([host] description); Sync sends it to the server when it changed.
+	Description string
 }
 
 // Stats counts what one sync did.
@@ -57,6 +64,7 @@ func (e *Engine) log() *slog.Logger {
 // Sync pushes, then pulls.
 func (e *Engine) Sync(ctx context.Context) (Stats, error) {
 	var st Stats
+	e.pushDescription(ctx)
 	if err := e.Push(ctx, &st); err != nil {
 		return st, err
 	}
@@ -64,6 +72,25 @@ func (e *Engine) Sync(ctx context.Context) (Stats, error) {
 		return st, err
 	}
 	return st, e.Index.PutStateInt(ctx, StateLastSync, time.Now().Unix())
+}
+
+// pushDescription sends the configured device description when it differs
+// from the one sent last. The server keeps what was sent last, so an edit
+// made in the web app stays until the config changes. A failure only
+// logs: an older server without the endpoint must not stop the sync.
+func (e *Engine) pushDescription(ctx context.Context) {
+	// Per token: a new sign-in is a new device on the server.
+	sum := sha256.Sum256([]byte(e.Client.Token))
+	key := stateDeviceDescription + hex.EncodeToString(sum[:4])
+	last, err := e.Index.GetState(ctx, key)
+	if err != nil || last == e.Description {
+		return
+	}
+	if err := e.Client.DescribeDevice(ctx, 0, e.Description); err != nil {
+		e.log().Warn("device description not sent", "err", err)
+		return
+	}
+	_ = e.Index.PutState(ctx, key, e.Description)
 }
 
 // Push seals and sends the outbox in batches within the protocol limits,

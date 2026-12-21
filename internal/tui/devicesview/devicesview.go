@@ -107,6 +107,9 @@ func (m Model) View() tea.View {
 				line = t.Accent.Render(line + "  (this machine)")
 			}
 			body += "\n" + line
+			if dev.Description != "" {
+				body += "\n" + t.Muted.Render("       "+tui.Truncate(tui.Clean(dev.Description), 70))
+			}
 		}
 		status = t.Muted.Render(fmt.Sprintf("%d devices", len(d.list)))
 	}

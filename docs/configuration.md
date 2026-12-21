@@ -17,6 +17,7 @@ url = "https://histori.example.com"  # $HISTORI_SERVER_URL overrides
 
 [host]
 tags = ["jobb"]                       # stamped on new sessions from this machine (histori host tag)
+description = "work laptop, the M5"   # shown next to the device name in `histori devices` and the web app (max 200 characters)
 
 [sync]
 push = true                           # false = pull-only: this machine's sessions stay local (histori sync push off)

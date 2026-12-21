@@ -106,7 +106,9 @@ verdict in its exit code: 0 running, 3 stopped, 4 not installed.
   set it before `histori service install`.
 - An `upgrade:` line means a newer release exists; upgrading:
   [references/setup.md](references/setup.md#upgrading).
-- `histori devices` lists signed-in machines; `histori logout` revokes this one.
+- `histori devices` lists signed-in machines and their description (set this
+one with `histori config set host.description "<text>"`, sent on the next
+sync, max 200 characters); `histori logout` revokes this one.
 - A machine's own sessions missing on the others: check `histori sync status`
   on it. `push: off (pull-only)` keeps them local on purpose; `histori list
   --local-only` lists them. Changing that is the user's decision.

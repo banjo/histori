@@ -184,7 +184,7 @@ func devicesCmd(a *app) *cobra.Command {
 				if d.LastUsedAt != nil {
 					used = d.LastUsedAt.Local().Format(time.DateTime)
 				}
-				fmt.Fprintf(tw, "%d\t%s\t%s\t%s\n", d.ID, d.Device, used, cur)
+				fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\n", d.ID, d.Device, used, cur, d.Description)
 			}
 			return tw.Flush()
 		},

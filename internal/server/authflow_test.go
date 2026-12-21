@@ -158,3 +158,37 @@ func TestDevicesListAndRevoke(t *testing.T) {
 		t.Fatalf("current from a browser: %d", st)
 	}
 }
+
+func TestDeviceDescription(t *testing.T) {
+	e, _ := authEnv(t, Config{Signup: SignupOpen})
+	b := signedIn(t, e, "anton@example.com")
+	u, _ := e.srv.Store().UserByEmail(t.Context(), "anton@example.com")
+	laptop, lt, _ := e.srv.Store().CreateToken(t.Context(), u.ID, "BMC-GT91PH6G3W")
+	eva := e.user("eva@example.com")
+
+	if st, m := e.device(laptop, "PATCH", "/v1/devices/current", protocol.DeviceUpdate{Description: "  work laptop  "}); st != 204 {
+		t.Fatalf("describe current: %d %v", st, m)
+	}
+	var list protocol.DeviceList
+	if st, _ := b.call("GET", "/v1/devices", nil, &list); st != 200 || list.Devices[0].Description != "work laptop" {
+		t.Fatalf("description not shown: %+v", list)
+	}
+	if st, m := b.call("PATCH", "/v1/devices/"+itoa(lt.ID), protocol.DeviceUpdate{Description: "the M5"}, nil); st != 204 {
+		t.Fatalf("describe from browser: %d %v", st, m)
+	}
+	if st, _ := e.device(eva, "PATCH", "/v1/devices/"+itoa(lt.ID), protocol.DeviceUpdate{Description: "mine"}); st != 404 {
+		t.Fatalf("describe someone else's device: %d", st)
+	}
+	if st, _ := e.device(laptop, "PATCH", "/v1/devices/current", protocol.DeviceUpdate{Description: strings.Repeat("x", MaxDescription+1)}); st != 400 {
+		t.Fatalf("too long: %d", st)
+	}
+	if st, _ := b.call("PATCH", "/v1/devices/current", protocol.DeviceUpdate{}, nil); st != 400 {
+		t.Fatalf("current from a browser: %d", st)
+	}
+	if st, _ := e.device(laptop, "PATCH", "/v1/devices/current", protocol.DeviceUpdate{}); st != 204 {
+		t.Fatalf("clear: %d", st)
+	}
+	if st, _ := b.call("GET", "/v1/devices", nil, &list); st != 200 || list.Devices[0].Description != "" {
+		t.Fatalf("not cleared: %+v", list)
+	}
+}

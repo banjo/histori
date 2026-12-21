@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/BurntSushi/toml"
 
@@ -36,7 +37,14 @@ type Host struct {
 	// Tags are stamped on every session this machine ingests for the first
 	// time (normalized on load).
 	Tags []string `toml:"tags"`
+	// Description says what this machine is. It is sent to the sync server
+	// and shown next to the device name (devices list, web app).
+	Description string `toml:"description"`
 }
+
+// MaxDescription is the longest [host] description, in characters (the
+// server's limit).
+const MaxDescription = 200
 
 // Resume is the [resume] section: defaults of `histori resume`.
 type Resume struct {
@@ -192,6 +200,10 @@ func Parse(b []byte, path string) (*Config, error) {
 		return nil, fmt.Errorf("%s: [host] tags: %w", path, err)
 	}
 	c.Host.Tags = tags
+	c.Host.Description = strings.TrimSpace(c.Host.Description)
+	if n := utf8.RuneCountInString(c.Host.Description); n > MaxDescription {
+		return nil, fmt.Errorf("%s: [host] description: %d characters, at most %d", path, n, MaxDescription)
+	}
 	if err := c.Sync.Validate(); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
@@ -329,7 +341,7 @@ func (c *Config) Describe(adapters []adapter.Adapter) string {
 	fmt.Fprintf(&b, "clip_bytes = %d\n", c.ClipBytes)
 	fmt.Fprintf(&b, "redact_patterns = %s\n", TOMLStrings(c.RedactPatterns))
 	fmt.Fprintf(&b, "\n[server]\nurl = %q\n", c.ServerURL())
-	fmt.Fprintf(&b, "\n[host]\ntags = %s\n", TOMLStrings(c.Host.Tags))
+	fmt.Fprintf(&b, "\n[host]\ntags = %s\ndescription = %q\n", TOMLStrings(c.Host.Tags), c.Host.Description)
 	fmt.Fprintf(&b, "\n# push = false keeps this machine's sessions local (pull-only); the first matching [[sync.rules]] wins.\n[sync]\npush = %v\n", c.Sync.PushDefault())
 	for _, r := range c.Sync.Rules {
 		fmt.Fprintf(&b, "[[sync.rules]]\npush = %v\n", r.Push == nil || *r.Push)

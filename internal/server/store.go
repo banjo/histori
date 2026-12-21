@@ -150,13 +150,14 @@ func (s *Store) Users(ctx context.Context) ([]User, error) {
 // Token is a device token's metadata. The secret itself is only known
 // when it is created; the database keeps its SHA-256.
 type Token struct {
-	ID         int64      `json:"id"`
-	UserID     int64      `json:"user_id"`
-	Email      string     `json:"email"`
-	Device     string     `json:"device"`
-	CreatedAt  time.Time  `json:"created_at"`
-	LastUsedAt *time.Time `json:"last_used_at"`
-	RevokedAt  *time.Time `json:"revoked_at"`
+	ID          int64      `json:"id"`
+	UserID      int64      `json:"user_id"`
+	Email       string     `json:"email"`
+	Device      string     `json:"device"`
+	Description string     `json:"description"`
+	CreatedAt   time.Time  `json:"created_at"`
+	LastUsedAt  *time.Time `json:"last_used_at"`
+	RevokedAt   *time.Time `json:"revoked_at"`
 }
 
 // TokenPrefix starts every device token, so they are easy to spot in
@@ -191,7 +192,7 @@ func (s *Store) CreateToken(ctx context.Context, userID int64, device string) (s
 
 // Tokens lists the tokens of one user, or of everyone when userID is 0.
 func (s *Store) Tokens(ctx context.Context, userID int64) ([]Token, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT t.id, t.user_id, u.email, t.device, t.created_at,
+	rows, err := s.db.QueryContext(ctx, `SELECT t.id, t.user_id, u.email, t.device, t.description, t.created_at,
 		t.last_used_at, t.revoked_at FROM tokens t JOIN users u ON u.id = t.user_id
 		WHERE ? = 0 OR t.user_id = ? ORDER BY t.id`, userID, userID)
 	if err != nil {
@@ -203,7 +204,7 @@ func (s *Store) Tokens(ctx context.Context, userID int64) ([]Token, error) {
 		var t Token
 		var created int64
 		var used, revoked sql.NullInt64
-		if err := rows.Scan(&t.ID, &t.UserID, &t.Email, &t.Device, &created, &used, &revoked); err != nil {
+		if err := rows.Scan(&t.ID, &t.UserID, &t.Email, &t.Device, &t.Description, &created, &used, &revoked); err != nil {
 			return nil, err
 		}
 		t.CreatedAt = fromMS(created)

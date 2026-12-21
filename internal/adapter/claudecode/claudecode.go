@@ -390,5 +390,30 @@ func (a *Adapter) pathOf(src adapter.Source, id string) (transcript, error) {
 
 // Read implements adapter.Adapter.
 func (a *Adapter) Read(_ context.Context, src adapter.Source, ref adapter.SessionRef, from adapter.Checkpoint) (adapter.Delta, error) {
-	return adapter.Delta{}, fmt.Errorf("%w: claudecode %s", model.ErrNoSession, ref.NativeID)
+	t, err := a.pathOf(src, ref.NativeID)
+	if err != nil {
+		return adapter.Delta{}, err
+	}
+	b, err := jsonl.Read(t.path, jsonl.Cursor{}, 0)
+	if errors.Is(err, fs.ErrNotExist) {
+		return adapter.Delta{}, fmt.Errorf("%w: claudecode %s", model.ErrNoSession, ref.NativeID)
+	}
+	if err != nil {
+		return adapter.Delta{}, err
+	}
+	st := state{}
+	p := parser{sessionUID: src.UID(t.id), st: &st}
+	for k, l := range b.Lines {
+		if l.Data != nil {
+			p.line(k, l.Data)
+		}
+	}
+	return adapter.Delta{Session: a.session(src, t, &st), Replace: true, Messages: p.msgs, Revision: b.Revision}, nil
+}
+
+// session builds the session row from the state.
+func (a *Adapter) session(src adapter.Source, t transcript, st *state) model.Session {
+	s := model.Session{UID: src.UID(t.id), Harness: model.HarnessClaudeCode, HostID: src.Host.ID, HostName: src.Host.Name,
+		Profile: src.Profile, NativeID: t.id, Platform: "cli", Cwd: st.Cwd, StartedAt: st.Started, Meta: map[string]string{}}
+	return s
 }

@@ -1,4 +1,7 @@
-# How Hermes and opencode map to the histori model
+# How the harnesses map to the histori model
+
+Hermes, opencode and Claude Code below; every adapter only reads its
+source and never changes it.
 
 ## Hermes (`~/.hermes/state.db`, schema v35)
 
@@ -89,3 +92,75 @@ Verified on 2026-12-18 against a read-only copy of a local opencode 2.3.0
 database (v2 inline, empty `session_part`): 3 sessions, 450 messages, 285
 tool calls all with output, re-ingest a no-op. The v1 and v2-parts layouts
 are covered by synthetic fixtures only.
+
+## Claude Code (`~/.claude/projects/<encoded-cwd>/<session>.jsonl`)
+
+Off until you turn it on: `histori init` (the agent picker, or
+`--adapters claudecode`) or `histori config set adapters.claudecode.enabled
+true`, then `histori service restart`. Root: `[adapters.claudecode] dir`,
+else `$CLAUDE_CONFIG_DIR/projects`, else `~/.claude/projects`. Files are
+opened read-only, one at a time, and closed after each read; histori never
+writes, moves or locks them.
+
+Transcripts: `<root>/<project>/<session>.jsonl` (main sessions),
+`<root>/<project>/<session>/subagents/agent-<id>.jsonl` and the older
+`<root>/<project>/agent-<id>.jsonl` (subagents). `subagents/workflows/` is
+not read.
+
+| histori | Claude Code |
+|---|---|
+| `Session.NativeID` | the file name without `.jsonl` (`<session uuid>` or `agent-<id>`) |
+| `Session.UID` | `claudecode/<host-id>/default/<native id>` |
+| `Session.Platform` | `cli` |
+| `Session.Title` | last `custom-title`, else last `ai-title`, else last `summary` row; a subagent: `description` from `agent-<id>.meta.json` |
+| `Session.Cwd`, `StartedAt` | the first row's `cwd` and `timestamp`; no end time (the format has no end marker) |
+| `Session.Model` | the last assistant `message.model` |
+| `Session.Parent` | subagent → its main session (`subagent`); `forkedFrom.sessionId` → `fork`; `derived-from` (written before a compaction) → `continuation` |
+| `Session.Meta` | `git_branch` (last `gitBranch`), `provider` (`api-request-route.provider`, else `anthropic`), `tokens_in/out/cache_read/cache_write` (assistant `usage`, counted once per `message.id`), `tokens_reasoning` (`cost-state.modelUsage[*].thinkingTokens`), `cost_usd`, `lines_added`, `lines_removed` (last `cost-state`), `tool_calls`, `api_calls` (distinct `requestId`), `agent` (subagent `agentType`), `claudecode.entrypoint`, `claudecode.version`, `claudecode.permission_mode` (last), `claudecode.pr_url` (last `pr-link`), `claudecode.compactions` (`compact_boundary` rows), `claudecode.agent_id` |
+| `Message.UID` | the row's `uuid` (`<uuid>#<n>` for the n-th further `tool_result` of one row) |
+| `user` | a `user` row with text: prompt text with `<system-reminder>` spans removed, `<command-name>/x</command-name>…<command-args>a</command-args>` as `/x a`, images as `[image]`; a prompt queued while the agent was busy (`queued_command` attachment with `commandMode: prompt`) |
+| `system` | text Claude Code writes itself: `<task-notification>`, `<local-command-stdout/stderr/caveat>`, `[Request interrupted`, a non-human `origin`; `system` rows of subtype `local_command` |
+| `assistant` | the lines of one API message (same `message.id`) merged into one message: `text` blocks → Text, non-empty `thinking` → Reasoning, `tool_use` → ToolCalls (`id`, `name`, `input` JSON) |
+| `tool` | one per `tool_result` block: ToolCallID, the call's name, the text (string or text blocks); `is_error` marks the call's status `error`, else `completed` |
+| `summary` | a `user` row with `isCompactSummary` (the rows before the compaction stay) |
+
+**Never read.** Row types are whitelisted (`user`, `assistant`, `system`,
+`attachment`, plus the title, `cost-state`, `pr-link`, `derived-from` and
+`api-request-route.provider` fields above), and each row is decoded into a
+struct holding only the fields listed here. So these are never stored:
+`api-request`, `api-request-blob`, `api-request-shape` (full requests,
+system prompts, message copies), `api-request-route.credential`,
+`session-owner` (account and organization IDs), `data-flow-records`,
+`atis-latch`, `queue-operation`, `last-prompt`, `tools-used`, `mode`,
+attachments other than queued prompts, `toolUseResult` (whole files,
+patches, stdout copies), thinking signatures, `redacted_thinking`, `isMeta`
+rows, `<system-reminder>` spans, and the `tool-results/` spill files next
+to the transcripts. Tool output is the preview inside the `tool_result`.
+
+**Scope** (`[adapters.claudecode]`). `exclude_cwd` (default `["/tmp",
+"/private/tmp"]`) skips sessions whose cwd is, or lies under, an entry; an
+entry may start with `~` and hold glob characters, matched against the cwd
+and each parent, e.g. `"~/code/bench-*"` for throwaway benchmark runs.
+`include_hermes = false` (default) also skips sessions run under the Hermes
+home (`$HERMES_HOME`, else `~/.hermes`): those are Hermes driving Claude
+Code itself, and histori has them from Hermes already. The cwd decides, not
+`entrypoint` (`cli`, `sdk-cli`, `sdk-ts`, …), which only describes how
+Claude Code was started and is kept as `claudecode.entrypoint`. A subagent
+follows its main session's scope. A session that leaves the scope is removed
+from this index on the next ingest; one whose file is gone (Claude Code
+deletes transcripts after `cleanupPeriodDays`, default 30) keeps its
+histori copy.
+
+**Change detection.** Revision = file size and mtime (stat only; a file
+is opened once per process for its cwd, then only when it changed). The
+checkpoint holds the byte offset after the last complete line, digests of
+line 1 and of the line before the offset, and the session totals at that
+point. A read continues after the offset (append); a trailing line without
+its newline waits for the next read. When the file shrank, or line 1 or the
+checkpoint line changed, the whole file is read again (replace). When a read
+ends inside an assistant message (only its tool results after it), the
+checkpoint resumes at that message's first line, so its later lines and
+results update it in place. The watcher follows the root, new project
+directories, and the project directories active in the last 7 days (with
+their session and `subagents` directories, at most 256); the 60 s poll
+covers the rest.

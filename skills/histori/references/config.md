@@ -33,13 +33,33 @@ Gotchas:
 
 ## Which sessions are read
 
-`adapters.<hermes|opencode>.enabled`; Hermes: `sources` (default discord,
+`adapters.<hermes|opencode|claudecode>.enabled`; Hermes: `sources` (default discord,
 telegram, slack, cli, oneshot, subagent), `include_cron`, `profiles` (extra
 `~/.hermes/profiles/<name>/state.db`), `home`; opencode: `db` (`""` =
 auto-detect). Narrowing the scope removes those sessions from **this**
 index on the next ingest only: copies already synced stay on the server and
 other machines (use `forget` for that). A session deleted in the harness
-keeps its histori copy.
+keeps its histori copy (Claude Code deletes transcripts after 30 days by
+default; histori keeps them).
+
+Claude Code (`adapters.claudecode`) is off until the user turns it on:
+`histori config set adapters.claudecode.enabled true`, then
+`histori service restart`. Ask first: its sessions then sync like the
+rest (a `[[sync.rules]]` entry with `harness = ["claudecode"]` keeps them
+local). Keys:
+
+- `dir`: the projects dir; `""` is `$CLAUDE_CONFIG_DIR/projects`, else
+  `~/.claude/projects`.
+- `exclude_cwd`: sessions whose cwd is, or lies under, an entry are skipped
+  (default `/tmp`, `/private/tmp`). Entries take `~` and globs, e.g.
+  `histori config set adapters.claudecode.exclude_cwd /tmp /private/tmp '~/code/bench-*'`
+  for throwaway benchmark runs.
+- `include_hermes` (default false): sessions run under the Hermes home
+  (`$HERMES_HOME`, else `~/.hermes`) are Hermes driving Claude Code; histori
+  already has them from Hermes, so they are skipped. The cwd decides, not
+  `claudecode.entrypoint` (that only says how Claude Code was started).
+- A subagent is its own session (`agent-<id>`), a child of the main one, and
+  follows its scope.
 
 ## Removing a session
 

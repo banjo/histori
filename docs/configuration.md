@@ -48,10 +48,24 @@ db = ""                               # "" = auto-detect ($OPENCODE_DB, ~/.local
 reasoning = "full"
 [adapters.opencode.tools.bash]
 index_output = true                   # make bash output searchable
+
+[adapters.claudecode]
+enabled = false                       # off until histori init or `config set adapters.claudecode.enabled true`
+dir = ""                              # "" = $CLAUDE_CONFIG_DIR/projects, else ~/.claude/projects
+exclude_cwd = ["/tmp", "/private/tmp", "~/code/bench-*"]  # skip sessions run in or under these (globs allowed); default ["/tmp", "/private/tmp"]
+include_hermes = false                # sessions run under $HERMES_HOME (~/.hermes) are Hermes's own: skipped
+reasoning = "full"
 ```
 
-Narrowing `sources` or turning off `include_cron` removes the affected
-sessions from the local index on the next ingest. How each harness maps
+Claude Code is the one adapter that is off by default: turning it on
+in `histori init` (the agent picker, or `--adapters claudecode`) or with
+`histori config set adapters.claudecode.enabled true` (then `histori
+service restart`) is what makes histori read, index and sync those
+sessions. An upgrade never turns it on.
+
+Narrowing `sources`, turning off `include_cron` or adding an
+`exclude_cwd` entry removes the affected sessions from the local index on
+the next ingest. How each harness maps
 to the model: [hermes-mapping.md](hermes-mapping.md).
 
 Push settings (`[sync] push`, `[[sync.rules]]`): [sync.md](sync.md#pull-only-machines).
@@ -64,8 +78,12 @@ Each adapter ships built-in per-tool defaults (Hermes:
 arguments summarized; opencode, both v1 and v2 names: `shell`/`bash`,
 `read`, `task`/`subagent`, `execute` 16 KiB, `webfetch`/`websearch`/`grep`/`glob`
 8 KiB, `edit`/`patch` input 16 KiB and output 2 KiB, `write` summarized,
-`skill` output dropped, `question`/`todowrite` kept in full; MCP tools fall
-back to `[tools.default]`). Your `[adapters.<name>.tools.<glob>]` entries come
+`skill` output dropped, `question`/`todowrite` kept in full; Claude Code:
+`Bash`, `BashOutput`, `Read`, `Agent`/`Task`, `Monitor` 16 KiB,
+`WebFetch`/`WebSearch`/`Grep`/`Glob`/`LS` 8 KiB, `Edit`/`MultiEdit`/`NotebookEdit`
+input 16 KiB and output 2 KiB, `Write` summarized, `Skill`/`ToolSearch`
+output dropped, `TodoWrite`/`AskUserQuestion`/`ExitPlanMode` kept in full;
+MCP tools fall back to `[tools.default]`). Your `[adapters.<name>.tools.<glob>]` entries come
 first and merge field by field over a built-in entry of the same name;
 unset fields fall back to `[tools.default]`. Tools are keyed per adapter
 because harnesses name them differently (Hermes `terminal`, opencode
@@ -86,10 +104,11 @@ changed (and syncs it) and compacts the index. Details and measurements:
 `HISTORI_CONFIG`, `HISTORI_CONFIG_DIR`, `HISTORI_DATA`,
 `HISTORI_SERVER_URL`, `HISTORI_KEYRING=file` (skip the OS keyring),
 `HISTORI_TOKEN` (device token override), `HISTORI_PLAIN=1` (plain
-output), `NO_COLOR`, `HERMES_HOME`, `OPENCODE_DB`. The full table:
+output), `NO_COLOR`, `HERMES_HOME`, `OPENCODE_DB`, `CLAUDE_CONFIG_DIR`. The full table:
 [cli.md](cli.md#environment).
 
 The [background service](sync.md#background-service) does not inherit
-`HERMES_HOME`, `OPENCODE_DB` or `XDG_*` from your shell; put source
-locations in the config file (`[adapters.hermes] home`,
-`[adapters.opencode] db`) if the service should use them.
+`HERMES_HOME`, `OPENCODE_DB`, `CLAUDE_CONFIG_DIR` or `XDG_*` from your
+shell; put source locations in the config file (`[adapters.hermes] home`,
+`[adapters.opencode] db`, `[adapters.claudecode] dir`) if the service
+should use them.

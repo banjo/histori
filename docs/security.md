@@ -1,7 +1,7 @@
 # Security model
 
-histori copies agent transcripts (opencode, Hermes Agent and its Discord,
-Telegram and Slack chats) into a local index and, optionally, between
+histori copies agent transcripts (opencode, Claude Code, Hermes Agent and
+its Discord, Telegram and Slack chats) into a local index and, optionally, between
 your machines through a sync server. Transcripts are sensitive: they hold
 code, file contents, command output and sometimes secrets. This document
 says what is protected, how, and what is not.

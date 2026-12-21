@@ -7,6 +7,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/banjo/histori/internal/adapters"
 	"github.com/banjo/histori/internal/brand"
 )
 
@@ -70,7 +71,7 @@ messages, tags and checkpoints alone.`,
 			return eng.Index.Compact(cmd.Context())
 		},
 	}
-	cmd.Flags().StringSliceVar(&only, "only", nil, "only these adapters (hermes, opencode)")
+	cmd.Flags().StringSliceVar(&only, "only", nil, "only these adapters ("+strings.Join(adapters.Names(), ", ")+")")
 	cmd.Flags().BoolVar(&rebuild, "rebuild", false, "re-read every session and re-apply the tool policy")
 	cmd.Flags().BoolVar(&refreshMeta, "refresh-meta", false, "re-read every session's metadata (no messages) and sync what changed")
 	cmd.MarkFlagsMutuallyExclusive("rebuild", "refresh-meta")

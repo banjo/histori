@@ -4,10 +4,12 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
 
+	"github.com/banjo/histori/internal/adapters"
 	"github.com/banjo/histori/internal/index"
 	"github.com/banjo/histori/internal/ingest"
 	"github.com/banjo/histori/internal/logfile"
@@ -81,7 +83,7 @@ func watchCmd(a *app) *cobra.Command {
 			return w.Run(ctx)
 		},
 	}
-	cmd.Flags().StringSliceVar(&only, "only", nil, "only these adapters (hermes, opencode)")
+	cmd.Flags().StringSliceVar(&only, "only", nil, "only these adapters ("+strings.Join(adapters.Names(), ", ")+")")
 	cmd.Flags().DurationVar(&debounce, "debounce", 2*time.Second, "wait this long after a change before ingesting")
 	cmd.Flags().DurationVar(&poll, "poll", 60*time.Second, "fallback poll interval")
 	cmd.Flags().BoolVar(&noSync, "no-sync", false, "do not push or pull even when sync is set up")

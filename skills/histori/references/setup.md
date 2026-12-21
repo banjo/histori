@@ -15,9 +15,11 @@ Each step ends on an observable state; check it before the next.
    Done when `histori version` prints a version. Use `histori service`, not
    `brew services`. Later versions: [Upgrading](#upgrading).
 2. **Local index.**
-   `histori init --yes --json [--host-name N] [--adapters hermes,opencode] [--tag T] [--no-ingest]`
+   `histori init --yes --json [--host-name N] [--adapters hermes,opencode,claudecode] [--tag T] [--no-ingest]`
    writes the config and runs the first ingest without prompting; omitted
-   flags take the detected values. On a later run it changes only the keys
+   flags take the detected values (an agent whose data exists here is
+   turned on). Pass `--adapters` to choose: indexing Claude Code sessions
+   means syncing them too, which is the user's call. On a later run it changes only the keys
    its flags name. Done when `histori list` shows sessions (or the user
    confirms this machine has none yet).
 3. **Sync (optional).** Needs a server the user runs (there is no public

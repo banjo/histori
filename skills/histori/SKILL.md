@@ -1,10 +1,11 @@
 ---
 name: histori
-description: histori, searchable history of past AI agent sessions (opencode, Hermes) via CLI and MCP (threads_search, threads_list, threads_read, threads_resume). Use when the user refers to something from an earlier session or conversation ("what did we decide about X", "that command from last week"), or asks to set up, upgrade, sync, check, tag or configure histori.
+description: histori, searchable history of past AI agent sessions (opencode, Hermes, Claude Code) via CLI and MCP (threads_search, threads_list, threads_read, threads_resume). Use when the user refers to something from an earlier session or conversation ("what did we decide about X", "that command from last week"), or asks to set up, upgrade, sync, check, tag or configure histori.
 ---
 
 histori keeps a local SQLite full-text index of the user's agent sessions
-(opencode, Hermes Agent and its Discord/Telegram/Slack/CLI chats) and syncs it
+(opencode, Claude Code once turned on, Hermes Agent and its
+Discord/Telegram/Slack/CLI chats) and syncs it
 end-to-end encrypted between their machines. The index is a copy of private
 chats.
 
@@ -106,10 +107,11 @@ verdict in its exit code: 0 running, 3 stopped, 4 not installed.
   `setup`); both need the person: [references/setup.md](references/setup.md).
 - After a config change (including hand edits), `histori service restart`:
   the watcher reads the config once at start.
-- The service does not see `HERMES_HOME`, `OPENCODE_DB` or `XDG_*` from the
-  shell. A source found by `histori ingest` but missed by the service needs
-  its path in the config (`adapters.hermes.home`, `adapters.opencode.db`);
-  set it before `histori service install`.
+- The service does not see `HERMES_HOME`, `OPENCODE_DB`, `CLAUDE_CONFIG_DIR`
+  or `XDG_*` from the shell. A source found by `histori ingest` but missed by
+  the service needs its path in the config (`adapters.hermes.home`,
+  `adapters.opencode.db`, `adapters.claudecode.dir`); set it before
+  `histori service install`.
 - An `upgrade:` line means a newer release exists; upgrading:
   [references/setup.md](references/setup.md#upgrading).
 - `histori devices` lists signed-in machines and their description (set this

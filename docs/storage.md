@@ -51,20 +51,20 @@ and costs are US dollars with up to six decimals. `cost_usd` is an
 estimate (the harness prices the tokens itself) unless
 `hermes.cost_status` is `actual`.
 
-| key | Hermes `sessions` | opencode v2 `session_v2` | opencode v1 `session` |
-|---|---|---|---|
-| `repo` | from git (see below) | same | same |
-| `git_branch` | `git_branch`; else from git (see below) | from git | from git |
-| `provider` | `billing_provider` | `model.providerID` | – |
-| `agent` | – | `agent` | – |
-| `tokens_in`, `tokens_out`, `tokens_reasoning`, `tokens_cache_read`, `tokens_cache_write` | `input_tokens`, `output_tokens`, `reasoning_tokens`, `cache_read_tokens`, `cache_write_tokens` | `tokens_input`, `tokens_output`, `tokens_reasoning`, `tokens_cache_read`, `tokens_cache_write` | – |
-| `cost_usd` | `actual_cost_usd` when above zero, else `estimated_cost_usd` | `cost` | – |
-| `tool_calls`, `api_calls` | `tool_call_count`, `api_call_count` | – | – |
-| `archived` | `archived` or `auto_archived` | `time_archived` set | `time_archived` set |
-| `vcs` | – | `project.vcs` | same |
-| `lines_added`, `lines_removed`, `files_changed` | – | `summary_additions`, `summary_deletions`, `summary_files` | same |
-| `user`, `user_id` | `origin_json.user_name`; `user_id`, else `origin_json.user_id` | – | – |
-| harness extras | `hermes.chat_name`, `hermes.chat_topic`, `hermes.scope_id` (from `origin_json`), `hermes.title_source`, `hermes.cost_status`, `hermes.cost_source`, `hermes.billing_mode`, `hermes.project_id` | `opencode.version`, `opencode.slug`, `opencode.workspace_id`, `opencode.model_variant`, `opencode.shared` | `opencode.version`, `opencode.shared` |
+| key | Hermes `sessions` | opencode v2 `session_v2` | opencode v1 `session` | Claude Code transcript |
+|---|---|---|---|---|
+| `repo` | from git (see below) | same | same | same |
+| `git_branch` | `git_branch`; else from git (see below) | from git | from git | last `gitBranch` |
+| `provider` | `billing_provider` | `model.providerID` | – | `api-request-route.provider`, else `anthropic` |
+| `agent` | – | `agent` | – | subagent `agentType` (`agent-<id>.meta.json`) |
+| `tokens_in`, `tokens_out`, `tokens_reasoning`, `tokens_cache_read`, `tokens_cache_write` | `input_tokens`, `output_tokens`, `reasoning_tokens`, `cache_read_tokens`, `cache_write_tokens` | `tokens_input`, `tokens_output`, `tokens_reasoning`, `tokens_cache_read`, `tokens_cache_write` | – | assistant `usage` once per `message.id`; reasoning from `cost-state.modelUsage[*].thinkingTokens` |
+| `cost_usd` | `actual_cost_usd` when above zero, else `estimated_cost_usd` | `cost` | – | last `cost-state.totalCostUSD` |
+| `tool_calls`, `api_calls` | `tool_call_count`, `api_call_count` | – | – | `tool_use` blocks, distinct `requestId` |
+| `archived` | `archived` or `auto_archived` | `time_archived` set | `time_archived` set | – |
+| `vcs` | – | `project.vcs` | same | – |
+| `lines_added`, `lines_removed`, `files_changed` | – | `summary_additions`, `summary_deletions`, `summary_files` | same | last `cost-state.totalLinesAdded`, `totalLinesRemoved` |
+| `user`, `user_id` | `origin_json.user_name`; `user_id`, else `origin_json.user_id` | – | – | – |
+| harness extras | `hermes.chat_name`, `hermes.chat_topic`, `hermes.scope_id` (from `origin_json`), `hermes.title_source`, `hermes.cost_status`, `hermes.cost_source`, `hermes.billing_mode`, `hermes.project_id` | `opencode.version`, `opencode.slug`, `opencode.workspace_id`, `opencode.model_variant`, `opencode.shared` | `opencode.version`, `opencode.shared` | `claudecode.entrypoint`, `claudecode.version`, `claudecode.permission_mode`, `claudecode.pr_url`, `claudecode.compactions`, `claudecode.agent_id` |
 
 Hermes sessions also keep their older keys (`source`, `created_source`,
 `end_reason`, `session_key`, `chat_id`, `chat_type`, `thread_id`,
@@ -158,7 +158,7 @@ store still has them as long as the harness keeps them.
 
 `reasoning` is set per adapter: `full` (kept, clipped at `clip_bytes`),
 `marker` (`[reasoning omitted by policy: 1.2 KB]`) or `drop`. Default
-`full` for Hermes and opencode. Kept reasoning is searchable.
+`full` for every adapter. Kept reasoning is searchable.
 
 ### Built-in defaults
 
@@ -202,8 +202,23 @@ Run `histori tools` on each machine to see which names your opencode
 version actually produces, their sizes as stored, and the rule each one
 gets.
 
+Claude Code (`claudecode.DefaultToolPolicy()`), sized like the opencode
+tools that do the same job:
+
+| tool | input | output | why |
+|---|---|---|---|
+| `Bash`, `BashOutput`, `Monitor` | default | `clip:16384` | like opencode `bash`: head and tail of a long log keep the result and errors |
+| `Read` | default | `clip:16384` | the file is on disk and in git |
+| `Agent` (`Task` in older versions) | default | `clip:16384` | the subagent's answer; its transcript is its own session |
+| `Write` | `summary` | default | the input is the whole file |
+| `Edit`, `MultiEdit`, `NotebookEdit` | `clip:16384` | `clip:2048` | the change itself is worth keeping; the output is a confirmation |
+| `WebFetch`, `WebSearch`, `Grep`, `Glob`, `LS` | default | `clip:8192` | pages and match lists; the URL or pattern (input) is what you search for |
+| `TodoWrite`, `AskUserQuestion`, `ExitPlanMode` | `full` | `full` | the plan and the user's answers: small and worth keeping |
+| `Skill`, `ToolSearch` | default | `drop` | re-read instructions and tool schemas; the input names them |
+| MCP tools (`mcp__<server>__<tool>`), the rest | default | default | `histori tools --harness claudecode` lists them; add `[adapters.claudecode.tools."mcp__<server>__*"]` entries |
+
 Tools are keyed per adapter because harnesses name them differently
-(Hermes `terminal`, opencode `bash`/`shell`). Unknown tools use
+(Hermes `terminal`, opencode `bash`/`shell`, Claude Code `Bash`). Unknown tools use
 `[tools.default]`.
 
 ### Overriding

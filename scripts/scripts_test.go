@@ -506,6 +506,7 @@ func TestReleaseNotes(t *testing.T) {
 	commit("ci: faster")
 	b := commit("refactor(b)!: drop the old flag")
 	c := commit("feat(x)!: new config layout")
+	u := commit("Device description: no type")
 	git("tag", "-a", "v0.2.0", "-m", "v0.2.0")
 	commit("feat: after the tag")
 
@@ -521,11 +522,62 @@ func TestReleaseNotes(t *testing.T) {
 	}
 	want := "### Breaking\n\n- **b:** drop the old flag (" + b + ")\n- **x:** new config layout (" + c + ")\n\n" +
 		"### Features\n\n- **a:** x (" + a + ")\n\n### Fixes\n\n- y (" + y + ")\n\n" +
-		"### Other\n\n- w (" + w + ")\n\nChanges since v0.1.0.\n"
+		"### Other\n\n- w (" + w + ")\n- Device description: no type (" + u + ")\n\nChanges since v0.1.0.\n"
 	if got := notes("v0.2.0"); got != want {
 		t.Errorf("v0.2.0 notes:\n%s\nwant:\n%s", got, want)
 	}
 	if got, want := notes("v0.1.0"), "### Features\n\n- the beginning ("+first+")\n"; got != want {
 		t.Errorf("first tag notes:\n%q\nwant:\n%q", got, want)
+	}
+}
+
+func TestCommitCheck(t *testing.T) {
+	need(t, "sh", "git", "grep")
+	script, err := filepath.Abs("commit-check.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := t.TempDir()
+	gitEnv := append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1",
+		"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com")
+	run := func(name string, args ...string) (string, error) {
+		cmd := exec.Command(name, args...)
+		cmd.Dir, cmd.Env = repo, gitEnv
+		out, err := cmd.CombinedOutput()
+		return strings.TrimSpace(string(out)), err
+	}
+	commit := func(subject string) {
+		t.Helper()
+		if out, err := run("git", "commit", "-q", "--allow-empty", "-m", subject); err != nil {
+			t.Fatalf("git commit: %v\n%s", err, out)
+		}
+	}
+	if out, err := run("git", "init", "-q", "-b", "main"); err != nil {
+		t.Fatalf("git init: %v\n%s", err, out)
+	}
+	commit("feat: base")
+	if out, err := run("git", "tag", "base"); err != nil {
+		t.Fatalf("git tag: %v\n%s", err, out)
+	}
+	for _, s := range []string{"feat: a", "fix(sync): b", "refactor(web/ui)!: c", "docs: d", "revert: e"} {
+		commit(s)
+	}
+	if out, err := run("sh", script, "base..HEAD"); err != nil {
+		t.Fatalf("conventional commits rejected: %v\n%s", err, out)
+	}
+	for _, s := range []string{"Device description: x", "login: y", "feat:no space", "Feat: z"} {
+		commit(s)
+	}
+	out, err := run("sh", script, "base..HEAD")
+	if err == nil {
+		t.Fatalf("bad commits accepted:\n%s", out)
+	}
+	for _, s := range []string{"Device description: x", "login: y", "feat:no space", "Feat: z"} {
+		if !strings.Contains(out, s) {
+			t.Errorf("output does not list %q:\n%s", s, out)
+		}
+	}
+	if strings.Contains(out, "fix(sync): b") {
+		t.Errorf("output lists a good commit:\n%s", out)
 	}
 }

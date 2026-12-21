@@ -7,9 +7,10 @@
 # A breaking commit ("type!:" or "type(scope)!:", any type) goes to a
 # leading Breaking section; `histori upgrade` prints that section to
 # everyone who upgrades across the release. The rest: feat → Features,
-# fix → Fixes, perf/refactor/docs → Other; test, ci, chore, style and
-# build are left out, as are merge commits. "type(scope): text" becomes
-# "**scope:** text (sha)".
+# fix → Fixes, perf/refactor/docs → Other; test, ci, chore, style, build
+# and revert are left out, as are merge commits. An unknown type
+# (scripts/commit-check.sh rejects them) goes to Other with its full
+# subject. "type(scope): text" becomes "**scope:** text (sha)".
 set -eu
 
 tag=${1:?usage: release-notes.sh <tag>}
@@ -38,6 +39,7 @@ git log --no-merges --format='%h %s' "$range" | awk -v prev="$prev" '
     else if (type == "feat") feat[++nf] = line
     else if (type == "fix") fix[++nx] = line
     else if (type == "perf" || type == "refactor" || type == "docs") other[++no] = line
+    else if (type !~ /^(test|ci|chore|style|build|revert)$/) other[++no] = "- " subject " (" sha ")"
   }
   function section(title, arr, n,   k) {
     if (n == 0) return

@@ -107,8 +107,9 @@ Tags are never moved or deleted once pushed. If a release is broken, fix
   checksums, writes the release notes with
   [`scripts/release-notes.sh`](../scripts/release-notes.sh) (the commits
   since the previous tag grouped into Features, Fixes and Other by their
-  conventional-commit type; `test`, `ci`, `chore`, `style` and `build`
-  are left out), attests build provenance for the archives, `install.sh`
+  conventional-commit type; `test`, `ci`, `chore`, `style`, `build` and
+  `revert` are left out, and a subject without a known type lands in Other
+  as is; CI's `commits` job rejects those), attests build provenance for the archives, `install.sh`
   and `checksums.txt` (`actions/attest-build-provenance`; skipped with a
   warning while the repository is private), and runs
   `gh release create <tag> --notes-file … --generate-notes` with all of

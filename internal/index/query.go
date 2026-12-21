@@ -135,7 +135,8 @@ type Filter struct {
 	Host     string // host name or host ID
 	Since    time.Time
 	Limit    int
-	// All includes platform=cron sessions in listings.
+	// All includes platform=cron sessions and sessions without messages
+	// in listings.
 	All bool
 	// Tags must all be on a session; AnyTags at least one; NotTags none.
 	Tags, AnyTags, NotTags []string
@@ -282,6 +283,10 @@ func (f Filter) limit(def int) int {
 // List returns sessions, most recently active first.
 func (x *Index) List(ctx context.Context, f Filter) ([]SessionInfo, error) {
 	where, args := f.where("s", x.hostID)
+	if !f.All {
+		// An empty session is noise, unless it points somewhere (a resume).
+		where += " AND (s.msg_count > 0 OR s.parent_uid IS NOT NULL)"
+	}
 	args = append(args, f.limit(50))
 	rows, err := x.db.QueryContext(ctx, `SELECT `+sessionCols+` FROM sessions s WHERE `+where+
 		` ORDER BY last_at DESC, uid LIMIT ?`, args...)

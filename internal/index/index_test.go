@@ -196,3 +196,26 @@ func TestReemitOwnStableIDs(t *testing.T) {
 		t.Fatal("new key did not re-key")
 	}
 }
+
+func TestListHidesEmpty(t *testing.T) {
+	x := open(t)
+	ctx := context.Background()
+	full, empty := sess("full", "cli", "a"), sess("empty", "cli", "b")
+	for _, c := range []Change{
+		{Session: full, Replace: true, Messages: []model.Message{msg("m1", model.RoleUser, "hello", 0)}},
+		{Session: empty, Replace: true},
+	} {
+		if _, err := x.Apply(ctx, c, Origin{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, all := range []bool{false, true} {
+		got, err := x.List(ctx, Filter{All: all})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := map[bool]int{false: 1, true: 2}[all]; len(got) != want {
+			t.Fatalf("all=%v: %d sessions, want %d", all, len(got), want)
+		}
+	}
+}

@@ -41,15 +41,15 @@ type Filter struct {
 	Host     string   `json:"host,omitempty" jsonschema:"only this host (name or id)"`
 	Since    string   `json:"since,omitempty" jsonschema:"only activity since, e.g. 7d, 12h or 2026-12-01"`
 	Limit    int      `json:"limit,omitempty" jsonschema:"maximum results"`
-	All      bool     `json:"all,omitempty" jsonschema:"include cron sessions"`
+	All      bool     `json:"all,omitempty" jsonschema:"include cron sessions and sessions without messages"`
 	Tags     []string `json:"tags,omitempty" jsonschema:"only sessions carrying all of these tags"`
 	AnyTags  []string `json:"any_tags,omitempty" jsonschema:"only sessions carrying at least one of these tags"`
 	NotTags  []string `json:"not_tags,omitempty" jsonschema:"skip sessions carrying any of these tags"`
 	Origin   string   `json:"origin,omitempty" jsonschema:"local: only sessions created on this machine; remote: only sessions created on another"`
-	Repo     string   `json:"repo,omitempty" jsonschema:"only sessions in this git repo (path or base name)"`
+	Repo     string   `json:"repo,omitempty" jsonschema:"only sessions in this git repo: repo ID (github.com/owner/name), its name, a path or a base name"`
 	Branch   string   `json:"branch,omitempty" jsonschema:"only sessions on this git branch"`
 	Cwd      string   `json:"cwd,omitempty" jsonschema:"only sessions whose working directory is this one or below it"`
-	Model    string   `json:"model,omitempty" jsonschema:"only sessions whose model contains this, ignoring case"`
+	Model    string   `json:"model,omitempty" jsonschema:"only sessions whose model contains this, ignoring case, . and _"`
 }
 
 func (f Filter) toIndex(now time.Time) (index.Filter, error) {
@@ -350,7 +350,7 @@ func NewServer(s *Service, version string) *sdk.Server {
 			return nil, out, err
 		})
 	sdk.AddTool(srv, &sdk.Tool{Name: "threads_list", Annotations: ro,
-		Description: "List past agent sessions, most recently active first. Cron sessions are hidden unless all is true or platform is cron."},
+		Description: "List past agent sessions, most recently active first. Cron sessions are hidden unless all is true or platform is cron; sessions without messages unless all is true."},
 		func(ctx context.Context, _ *sdk.CallToolRequest, in Filter) (*sdk.CallToolResult, ListOut, error) {
 			out, err := s.List(ctx, in)
 			return nil, out, err

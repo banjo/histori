@@ -4,6 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0c0e11">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon.png" sizes="48x48" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <title>{{NAME}}</title>
 <style>
 *{box-sizing:border-box}
@@ -16,8 +20,8 @@ button{cursor:pointer}
 code,pre,.mono{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace}
 [hidden]{display:none!important}
 .top{display:flex;justify-content:space-between;align-items:center;padding:20px var(--pad);max-width:1080px;margin:0 auto}
-.logo{font:600 17px ui-monospace,"SF Mono",Menlo,monospace;text-decoration:none}
-.logo b{color:var(--accent)}
+.logo{display:block;color:var(--ink);text-decoration:none}
+.logo .mark{display:block;height:24px;width:auto}
 .who{display:flex;align-items:center;gap:14px;font-size:14px;color:var(--dim)}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;background:var(--panel);border:1px solid var(--line);color:var(--ink);border-radius:9px;padding:8px 14px;font-size:14px;text-decoration:none;transition:transform 160ms cubic-bezier(.23,1,.32,1),border-color 150ms ease-out}
 .btn:active{transform:scale(.97)}
@@ -68,7 +72,7 @@ details label{margin-top:14px}
 </style>
 </head>
 <body>
-<div class="top"><a class="logo" href="/">{{NAME}}<b>_</b></a><div class="who" id="who"></div></div>
+<div class="top"><a class="logo" href="/" aria-label="{{NAME}}">{{WORDMARK}}</a><div class="who" id="who"></div></div>
 <main id="main"></main>
 <script>
 "use strict";

@@ -235,7 +235,14 @@ histori never writes to harness databases. The Hermes adapter opens
 connection per batch of at most 500 rows under a 2 s deadline, and never
 holds it open between batches; a test proves the file's hash is unchanged
 and a concurrent writer is never blocked. opencode's database is read the
-same way.
+same way. An opencode batch that does not finish within 2 s (a large
+database, or a background service the OS throttles) is cut off and read
+again in halves, so the deadline holds without the ingest failing. To find
+changed opencode sessions without reading every message row on each run,
+histori compares fields that opencode's indexes cover. It reads message
+update times only for sessions active within the last 24 hours, for
+sessions whose indexed fields moved, and for every session on the
+first run of a process and after an opencode schema change.
 
 ## Background service
 

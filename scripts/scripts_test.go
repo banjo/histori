@@ -600,3 +600,31 @@ func TestCommitCheck(t *testing.T) {
 		}
 	}
 }
+
+func TestBranchCheck(t *testing.T) {
+	need(t, "sh", "grep")
+	script, err := filepath.Abs("branch-check.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	zero := strings.Repeat("0", 40)
+	for line, ok := range map[string]bool{
+		"refs/heads/x abc refs/heads/main def":                  true,
+		"refs/heads/x abc refs/heads/build/v1 def":              true,
+		"refs/tags/v1 abc refs/tags/v0.1.4 " + zero:             true,
+		"refs/heads/x abc refs/heads/fix/watch-race " + zero:    true,
+		"refs/heads/x abc refs/heads/ci/conventional-commits 1": true,
+		"(delete) " + zero + " refs/heads/cli-ux def":           true,
+		"refs/heads/x abc refs/heads/fix-watch-race " + zero:    false,
+		"refs/heads/x abc refs/heads/feature/x " + zero:         false,
+		"refs/heads/x abc refs/heads/feat/Big " + zero:          false,
+		"refs/heads/x abc refs/heads/feat/ " + zero:             false,
+	} {
+		cmd := exec.Command("sh", script)
+		cmd.Stdin = strings.NewReader(line + "\n")
+		out, err := cmd.CombinedOutput()
+		if (err == nil) != ok {
+			t.Errorf("%q: err=%v, want ok=%v\n%s", line, err, ok, out)
+		}
+	}
+}

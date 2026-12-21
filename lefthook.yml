@@ -1,5 +1,21 @@
 # Git hooks: `brew install lefthook`, then `lefthook install` once per clone.
+# The full gate is scripts/gate.sh and CI; these are its fast parts.
+pre-commit:
+  commands:
+    gofmt:
+      glob: "*.go"
+      run: test -z "$(gofmt -l {staged_files})" || { echo "gofmt needed:"; gofmt -l {staged_files}; exit 1; }
+    vet:
+      glob: "*.go"
+      run: go vet ./...
+
 commit-msg:
   commands:
     conventional-commit:
       run: sh scripts/commit-check.sh --message {1}
+
+pre-push:
+  commands:
+    branch-name:
+      use_stdin: true
+      run: sh scripts/branch-check.sh

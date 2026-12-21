@@ -6,6 +6,15 @@
 <title>{{NAME}} – search and sync your agent history</title>
 <meta name="description" content="Search and sync your AI agent history across devices. End-to-end encrypted, local-first, with an MCP server.">
 <meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0c0e11">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon.png" sizes="48x48" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta property="og:type" content="website">
+<meta property="og:title" content="{{NAME}}">
+<meta property="og:description" content="Search and sync your AI agent history across devices. End-to-end encrypted, local-first, with an MCP server.">
+{{SOCIAL}}
+<meta name="twitter:card" content="summary_large_image">
 <style>
 *{box-sizing:border-box}
 :root{--bg:#0c0e11;--ink:#e8ecf1;--dim:#7d8896;--line:#222831;--accent:#f5a524;--pad:clamp(22px,6vw,64px)}
@@ -16,8 +25,8 @@ button{font:inherit;cursor:pointer}
 code,.mono{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace}
 .wrap{max-width:1080px;margin:0 auto;padding:0 var(--pad) 56px}
 header{display:flex;justify-content:space-between;align-items:center;padding:24px 0}
-.logo{font:600 17px ui-monospace,"SF Mono",Menlo,monospace;text-decoration:none}
-.logo b{color:var(--accent)}
+.logo{display:block;color:var(--ink);text-decoration:none}
+.logo .mark{display:block;height:24px;width:auto}
 nav{display:flex;gap:22px;font-size:14px;color:var(--dim);align-items:center}
 nav a{text-decoration:none;transition:color 150ms ease-out}
 @media (hover:hover){nav a:hover{color:var(--ink)}}
@@ -59,7 +68,7 @@ footer a{margin-left:16px;text-decoration:none}
 <body>
 <div class="wrap">
   <header>
-    <a class="logo" href="/">{{NAME}}<b>_</b></a>
+    <a class="logo" href="/" aria-label="{{NAME}}">{{WORDMARK}}</a>
     <nav><a class="hide-s" href="{{REPO_URL}}">GitHub</a><a href="/login">Sign in</a></nav>
   </header>
   <main class="hero">

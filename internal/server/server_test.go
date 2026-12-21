@@ -198,9 +198,9 @@ func TestLandingPage(t *testing.T) {
 		strings.Contains(csp, "connect-src") {
 		t.Fatalf("/: %d %s %.80s", res.StatusCode, csp, body)
 	}
-	// The page makes no requests: no directive beyond these.
+	// The page loads only its own icons: no directive beyond these.
 	if want := "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; " +
-		"base-uri 'none'; form-action 'none'; frame-ancestors 'none'"; csp != want {
+		"img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"; csp != want {
 		t.Errorf("landing CSP %q, want %q", csp, want)
 	}
 	// Every install method is in the page itself, so it works without JS.
@@ -217,5 +217,26 @@ func TestLandingPage(t *testing.T) {
 	}
 	if res, _ := e.do("", "GET", "/nope", nil, ""); res.StatusCode == 200 {
 		t.Fatalf("unknown path served the landing page: %d", res.StatusCode)
+	}
+	if strings.Contains(string(body), "og:image") {
+		t.Error("og:image announced without a public URL")
+	}
+}
+
+func TestWebIcons(t *testing.T) {
+	e := newEnv(t, Config{PublicURL: "https://histori.example/"})
+	for path, typ := range map[string]string{"/favicon.svg": "image/svg+xml", "/favicon.png": "image/png",
+		"/favicon.ico": "image/png", "/apple-touch-icon.png": "image/png", "/og.png": "image/png"} {
+		res, body := e.do("", "GET", path, nil, "")
+		if res.StatusCode != 200 || res.Header.Get("Content-Type") != typ || len(body) == 0 {
+			t.Errorf("%s: %d %s", path, res.StatusCode, res.Header.Get("Content-Type"))
+		}
+	}
+	_, body := e.do("", "GET", "/", nil, "")
+	for _, want := range []string{`href="/favicon.svg"`, `<svg class="mark"`,
+		`<meta property="og:image" content="https://histori.example/og.png">`} {
+		if !strings.Contains(string(body), want) {
+			t.Errorf("/ lacks %q", want)
+		}
 	}
 }

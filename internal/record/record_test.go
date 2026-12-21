@@ -105,7 +105,7 @@ func TestDecodeBombGuard(t *testing.T) {
 // them, so an older client decodes the same record.
 func TestMetaKeysRoundTrip(t *testing.T) {
 	s := model.Session{UID: "a/b/c/d", Meta: map[string]string{model.MetaGitBranch: "main", model.MetaTokensIn: "12",
-		model.MetaCostUSD: "0.5", model.MetaCostEstimated: "1", model.MetaHermesChatName: "Budget DM",
+		model.MetaCostUSD: "0.5", model.MetaHermesChatName: "Budget DM",
 		model.MetaOpencodeVersion: "2.3.0", "a.future_key": "x"}}
 	for name, enc := range map[string]func(Payload) ([]byte, error){"v2": Encode, "v1": EncodeV1} {
 		b, err := enc(Payload{Kind: KindMeta, SessionUID: s.UID, Session: &s})

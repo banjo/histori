@@ -190,6 +190,17 @@ func TestMetaFilters(t *testing.T) {
 	add("b", "/srv/other-histori", "feat/x", "/a/b", "deepseek-flash")
 	add("c", "/srv/hist%ri", "", "/a/bc", "GPT-5")
 	add("d", "/srv/hist_ri", "main", "/a/b/c", "")
+	withID := func(native, path, mdl string) {
+		s := sess(native, "cli", "zebra "+native)
+		s.GitRepo, s.Model = path, mdl
+		s.Meta = map[string]string{model.MetaRepo: "github.com/banjo/nota"}
+		c := Change{Session: s, Replace: true, Messages: []model.Message{msg(native+"m", model.RoleUser, "zebra", 0)}}
+		if _, err := x.Apply(ctx, c, Origin{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	withID("e", "/Users/u/code/nota-old", "claude-opus-5-5[1m]")
+	withID("f", "/root/code/nota", "gaih-claude-opus-5.5")
 	names := func(f Filter) string {
 		t.Helper()
 		l, err := x.List(ctx, f)
@@ -224,7 +235,14 @@ func TestMetaFilters(t *testing.T) {
 		{Filter{Cwd: "/a/b/"}, "b,d"},
 		{Filter{Cwd: "/home/u/code"}, "a"},
 		{Filter{Cwd: "/"}, "a,b,c,d"},
-		{Filter{Model: "OPUS"}, "a"}, // case-insensitive substring
+		{Filter{Repo: "nota"}, "e,f"},                  // repo ID name, whatever the path
+		{Filter{Repo: "Banjo/Nota"}, "e,f"},            // owner/name, any case
+		{Filter{Repo: "github.com/banjo/nota"}, "e,f"}, // whole ID
+		{Filter{Repo: "anjo/nota"}, ""},                // not a suffix match on a segment
+		{Filter{Repo: "nota-old"}, "e"},                // the path still matches
+		{Filter{Model: "opus-5.5"}, "e,f"},             // "." and "-" are the same
+		{Filter{Model: "claude_opus"}, "a,e,f"},
+		{Filter{Model: "OPUS"}, "a,e,f"}, // case-insensitive substring
 		{Filter{Model: "gpt"}, "c"},
 		{Filter{Model: "flash", Branch: "feat/x"}, "b"},
 		{Filter{Model: "flash", Branch: "main"}, ""},

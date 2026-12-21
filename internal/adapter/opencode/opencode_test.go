@@ -141,7 +141,7 @@ func TestV1AndV2SameSessionPrefersV2(t *testing.T) {
 	}
 	a, src := source(t, path)
 	all := readAllSessions(t, a, src)
-	if all["ses_v1a"].Session.Title != "v2 copy" || all["ses_v1a"].Session.Meta["layout"] != "v2" {
+	if all["ses_v1a"].Session.Title != "v2 copy" {
 		t.Fatalf("got %+v", all["ses_v1a"].Session)
 	}
 }
@@ -222,11 +222,10 @@ func TestMetadataMapping(t *testing.T) {
 	a, src := source(t, path)
 	all := readAllSessions(t, a, src)
 	want := map[string]string{
-		"layout": "v2", model.MetaProvider: "deepseek", model.MetaAgent: "build",
+		model.MetaProvider: "deepseek", model.MetaAgent: "build",
 		model.MetaTokensIn: "5100", model.MetaTokensOut: "830", model.MetaTokensReasoning: "120",
 		model.MetaTokensCacheRead: "20480", model.MetaTokensCacheWrite: "1024",
-		model.MetaCostUSD: "0.0421", model.MetaCostEstimated: "1",
-		model.MetaProject: "app", model.MetaVCS: "git",
+		model.MetaCostUSD: "0.0421", model.MetaVCS: "git",
 		model.MetaLinesAdded: "12", model.MetaLinesRemoved: "3", model.MetaFilesChanged: "2",
 		model.MetaOpencodeVersion: "2.3.0", model.MetaOpencodeSlug: "quiet-river", model.MetaOpencodeWorkspaceID: "wrk_1",
 		model.MetaOpencodeModelVariant: "none", model.MetaOpencodeShared: "1",
@@ -252,7 +251,7 @@ func TestMetadataMapping(t *testing.T) {
 	path, _ = fixture(t, "v1.sql")
 	a, src = source(t, path)
 	all = readAllSessions(t, a, src)
-	wantV1 := map[string]string{"layout": "v1", model.MetaProject: "old", model.MetaVCS: "git",
+	wantV1 := map[string]string{model.MetaVCS: "git",
 		model.MetaLinesAdded: "7", model.MetaLinesRemoved: "1", model.MetaFilesChanged: "1", model.MetaArchived: "1",
 		model.MetaOpencodeVersion: "1.2.3", model.MetaOpencodeShared: "1"}
 	if got := all["ses_v1a"].Session.Meta; !reflect.DeepEqual(got, wantV1) {
@@ -279,7 +278,7 @@ func TestMetadataMapping(t *testing.T) {
 	db.Close()
 	a, src = source(t, old)
 	all = readAllSessions(t, a, src)
-	if got := all["ses_old"].Session.Meta; !reflect.DeepEqual(got, map[string]string{"layout": "v2"}) {
+	if got := all["ses_old"].Session.Meta; len(got) != 0 {
 		t.Errorf("old schema meta: %v", got)
 	}
 }

@@ -254,7 +254,6 @@ func TestApplyMetaSize(t *testing.T) {
 		model.SetCount(m, model.MetaTokensCacheRead, 780000)
 		model.SetCount(m, model.MetaTokensCacheWrite, 12000)
 		model.SetCost(m, model.MetaCostUSD, 1.234567)
-		model.SetFlag(m, model.MetaCostEstimated, true)
 		model.SetCount(m, model.MetaToolCalls, 42)
 		model.SetCount(m, model.MetaAPICalls, 57)
 		model.SetMeta(m, model.MetaUser, "Some User Name")

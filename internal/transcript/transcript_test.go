@@ -35,7 +35,7 @@ func fixture(t *testing.T) (*index.Index, model.Session) {
 	s.GitRepo, s.Model = "/srv/app", "claude-opus"
 	s.Meta = map[string]string{model.MetaGitBranch: "main", model.MetaProvider: "openrouter", model.MetaAgent: "build",
 		model.MetaTokensIn: "1200", model.MetaTokensOut: "340", model.MetaTokensCacheRead: "7800",
-		model.MetaCostUSD: "0.0123", model.MetaCostEstimated: "1", model.MetaArchived: "1"}
+		model.MetaCostUSD: "0.0123", model.MetaArchived: "1"}
 	s.Parent = &model.Relation{UID: parent.UID, Kind: model.RelContinuation}
 	child := session("c1", "Look up flags")
 	child.Parent = &model.Relation{UID: s.UID, Kind: model.RelSubagent}
@@ -142,7 +142,16 @@ func TestRenderMeta(t *testing.T) {
 	s := session("m1", "meta")
 	s.Meta = map[string]string{model.MetaGitBranch: "dev", model.MetaAgent: "plan", model.MetaCostUSD: "2"}
 	out = render(s)
-	for _, want := range []string{"repo:     (dev)\n", "model:    agent plan\n", "usage:    $2\n"} {
+	for _, want := range []string{"repo:     (dev)\n", "model:    agent plan\n", "usage:    $2 est.\n"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q:\n%s", want, out)
+		}
+	}
+	s.GitRepo = "/home/u/code/nota"
+	s.Meta = map[string]string{model.MetaRepo: "github.com/banjo/nota", model.MetaGitBranch: "dev",
+		model.MetaCostUSD: "2", model.MetaHermesCostStatus: "actual"}
+	out = render(s)
+	for _, want := range []string{"repo:     github.com/banjo/nota (dev)\n", "usage:    $2\n"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q:\n%s", want, out)
 		}

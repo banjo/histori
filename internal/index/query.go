@@ -145,14 +145,30 @@ type Filter struct {
 	// Origin keeps sessions created on this machine (OriginLocal) or on
 	// others (OriginRemote); "" keeps both.
 	Origin string
-	// Repo keeps sessions whose git repo is Repo or has the base name Repo.
+	// Repo keeps sessions whose repo ID (meta repo, any case) is Repo or
+	// ends in "/"+Repo, or whose git repo path is Repo or has the base name
+	// Repo: "nota", "banjo/nota" and "github.com/banjo/nota" all match
+	// github.com/banjo/nota on every machine.
 	Repo string
 	// Branch keeps sessions on this git branch (meta git_branch).
 	Branch string
 	// Cwd keeps sessions whose working directory is Cwd or under it.
 	Cwd string
-	// Model keeps sessions whose model contains Model, ignoring case.
+	// Model keeps sessions whose model contains Model, ignoring case and
+	// the difference between ".", "-" and "_" (see ModelKey).
 	Model string
+}
+
+// ModelKey is how a model name is compared: lower case with "." and "_"
+// as "-", so claude-opus-5.5, gaih-claude-opus-5-5 and
+// claude-opus-5-5_gb_2 all contain "claude-opus-5-5".
+func ModelKey(s string) string {
+	return strings.NewReplacer(".", "-", "_", "-").Replace(strings.ToLower(s))
+}
+
+// modelKey is ModelKey in SQL.
+func modelKey(col string) string {
+	return "replace(replace(lower(" + col + "), '.', '-'), '_', '-')"
 }
 
 // likeEscape escapes s for a LIKE pattern with ESCAPE '\'.
@@ -218,8 +234,10 @@ func (f Filter) where(alias, hostID string) (string, []any) {
 	}
 	if f.Repo != "" {
 		repo := strings.TrimRight(f.Repo, "/")
-		conds = append(conds, "("+alias+".git_repo = ? OR "+alias+`.git_repo LIKE ? ESCAPE '\')`)
-		args = append(args, repo, "%/"+likeEscape(repo))
+		id := strings.ToLower(repo)
+		conds = append(conds, "("+alias+".repo = ? OR "+alias+`.repo LIKE ? ESCAPE '\' OR `+
+			alias+".git_repo = ? OR "+alias+`.git_repo LIKE ? ESCAPE '\')`)
+		args = append(args, id, "%/"+likeEscape(id), repo, "%/"+likeEscape(repo))
 	}
 	if f.Branch != "" {
 		conds = append(conds, alias+".git_branch = ?")
@@ -235,8 +253,8 @@ func (f Filter) where(alias, hostID string) (string, []any) {
 		}
 	}
 	if f.Model != "" {
-		conds = append(conds, "instr(lower("+alias+".model), lower(?)) > 0")
-		args = append(args, f.Model)
+		conds = append(conds, "instr("+modelKey(alias+".model")+", ?) > 0")
+		args = append(args, ModelKey(f.Model))
 	}
 	switch {
 	case f.Origin == OriginLocal && hostID == "":

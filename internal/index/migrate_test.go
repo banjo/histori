@@ -447,3 +447,40 @@ func schemaOf(t *testing.T, x *Index) string {
 	}
 	return b.String()
 }
+
+// TestMigrateRepo: version 8 derives repo from meta for rows written
+// before it, without rewriting them, and indexes it.
+func TestMigrateRepo(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "index.db")
+	x, err := openAt(ctx, path, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := sess("r1", "cli", "in a repo")
+	a.Meta = map[string]string{"repo": "github.com/banjo/nota"}
+	b := sess("r2", "cli", "no repo")
+	seedLegacy(t, x, Change{Session: a, Replace: true}, Change{Session: b, Replace: true})
+	x.Close()
+	x, err = Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer x.Close()
+	for uid, want := range map[string]string{a.UID: "github.com/banjo/nota", b.UID: ""} {
+		var got string
+		if err := x.db.QueryRow(`SELECT repo FROM sessions WHERE uid = ?`, uid).Scan(&got); err != nil || got != want {
+			t.Errorf("%s: repo %q %v, want %q", uid, got, err, want)
+		}
+	}
+	var detail string
+	if err := x.db.QueryRow(`EXPLAIN QUERY PLAN SELECT uid FROM sessions WHERE repo = 'x'`).Scan(new(int), new(int), new(int), &detail); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(detail, "sessions_repo") {
+		t.Errorf("repo lookup does not use the index: %s", detail)
+	}
+	if got, want := schemaOf(t, x), schemaOf(t, open(t)); got != want {
+		t.Errorf("migrated schema differs from fresh:\n%s\n---\n%s", got, want)
+	}
+}

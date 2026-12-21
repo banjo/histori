@@ -204,9 +204,8 @@ func readMeta(ctx context.Context, db *sql.DB, sc schema, id string, meta map[st
 	model.SetCount(meta, model.MetaTokensCacheWrite, cacheWrite)
 	if actual > 0 {
 		model.SetCost(meta, model.MetaCostUSD, actual)
-	} else if estimated > 0 {
+	} else {
 		model.SetCost(meta, model.MetaCostUSD, estimated)
-		model.SetFlag(meta, model.MetaCostEstimated, meta[model.MetaCostUSD] != "")
 	}
 	model.SetCount(meta, model.MetaToolCalls, tools)
 	model.SetCount(meta, model.MetaAPICalls, apiCalls)

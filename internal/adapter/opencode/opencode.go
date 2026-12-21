@@ -394,7 +394,7 @@ func readSession(ctx context.Context, db *sql.DB, l layout, src adapter.Source, 
 	case fork.Valid && fork.String != "":
 		s.Parent = &model.Relation{UID: src.UID(fork.String), Kind: model.RelFork}
 	}
-	s.Meta = map[string]string{"layout": tbl}
+	s.Meta = map[string]string{}
 	if err := readMeta(ctx, db, l, tbl, id, s.Meta); err != nil {
 		return s, "", 0, err
 	}
@@ -428,13 +428,13 @@ func readMeta(ctx context.Context, db *sql.DB, l layout, tbl, id string, meta ma
 		cost                                                          float64
 		in, out, reasoning, cacheRead, cacheWrite, added, removed, nf int64
 		archived, shared                                              int64
-		agent, version, slug, workspace, project, vcs                 string
+		agent, version, slug, workspace, vcs                          string
 	)
-	dest := []any{&added, &removed, &nf, &archived, &shared, &version, &project, &vcs}
+	dest := []any{&added, &removed, &nf, &archived, &shared, &version, &vcs}
 	exprs := []string{num("summary_additions"), num("summary_deletions"), num("summary_files"),
 		l.col(table, "s", "time_archived", "NULL") + " IS NOT NULL",
 		"COALESCE(" + l.col(table, "s", "share_url", "NULL") + ", '') != ''",
-		text("version"), ptext("name"), ptext("vcs")}
+		text("version"), ptext("vcs")}
 	if tbl == "v2" {
 		dest = append(dest, &cost, &in, &out, &reasoning, &cacheRead, &cacheWrite, &agent, &slug, &workspace)
 		exprs = append(exprs, num("cost"), num("tokens_input"), num("tokens_output"), num("tokens_reasoning"),
@@ -450,10 +450,7 @@ func readMeta(ctx context.Context, db *sql.DB, l layout, tbl, id string, meta ma
 	model.SetCount(meta, model.MetaTokensReasoning, reasoning)
 	model.SetCount(meta, model.MetaTokensCacheRead, cacheRead)
 	model.SetCount(meta, model.MetaTokensCacheWrite, cacheWrite)
-	// opencode prices tokens itself: its cost is an estimate.
 	model.SetCost(meta, model.MetaCostUSD, cost)
-	model.SetFlag(meta, model.MetaCostEstimated, meta[model.MetaCostUSD] != "")
-	model.SetMeta(meta, model.MetaProject, project)
 	model.SetMeta(meta, model.MetaVCS, vcs)
 	model.SetCount(meta, model.MetaLinesAdded, added)
 	model.SetCount(meta, model.MetaLinesRemoved, removed)

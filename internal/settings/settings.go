@@ -20,7 +20,7 @@ import (
 
 	"github.com/banjo/histori/internal/adapter"
 	"github.com/banjo/histori/internal/adapter/hermes"
-	"github.com/banjo/histori/internal/adapter/opencode"
+	"github.com/banjo/histori/internal/adapters"
 	"github.com/banjo/histori/internal/brand"
 	"github.com/banjo/histori/internal/config"
 	"github.com/banjo/histori/internal/model"
@@ -112,7 +112,6 @@ var (
 	hermesSources = []string{"discord", "telegram", "slack", "cli", "oneshot", "subagent", "cron"}
 	reasoning     = []string{policy.ReasoningFull, policy.ReasoningMarker, policy.ReasoningDrop}
 	toolFields    = []string{"input", "output", "index_input", "index_output"}
-	adapters      = []string{"hermes", "opencode"}
 	policyModes   = []string{"full", "clip:N", "drop", "summary"}
 )
 
@@ -235,7 +234,7 @@ func Lookup(path string) (Setting, []string, string, error) {
 			return s, parts[:len(parts)-1], parts[len(parts)-1], nil
 		}
 	}
-	if len(parts) == 5 && parts[0] == "adapters" && slices.Contains(adapters, parts[1]) && parts[2] == "tools" &&
+	if len(parts) == 5 && parts[0] == "adapters" && slices.Contains(adapters.Names(), parts[1]) && parts[2] == "tools" &&
 		slices.Contains(toolFields, parts[4]) {
 		if _, err := pathMatch(parts[3]); err != nil {
 			return Setting{}, nil, "", err
@@ -341,7 +340,7 @@ func (s Setting) Unset() config.Change {
 }
 
 // NewAdapters returns fresh adapters for validating a config.
-func NewAdapters() []adapter.Adapter { return []adapter.Adapter{hermes.New(), opencode.New()} }
+func NewAdapters() []adapter.Adapter { return adapters.All() }
 
 // ValidateText checks a whole config file text: it must parse and every
 // adapter section must configure.
@@ -451,7 +450,7 @@ func Format(v any) string {
 // entry configured in the file, in display order.
 func All(cfg *config.Config) []Setting {
 	out := Static()
-	for _, a := range adapters {
+	for _, a := range adapters.Names() {
 		for _, glob := range cfg.ToolPatterns(a) {
 			for _, f := range toolFields {
 				out = append(out, ToolSetting(a, glob, f))

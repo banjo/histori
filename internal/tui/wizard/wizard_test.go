@@ -35,7 +35,7 @@ func TestConfigFormAccessible(t *testing.T) {
 		"Work, ci", // tags
 	}}
 	var out bytes.Buffer
-	for _, next := range ConfigForms(&ans, Detected{Hermes: true}, []string{"discord", "telegram", "slack"}) {
+	for _, next := range ConfigForms(&ans, Detected{"hermes": true}, []string{"discord", "telegram", "slack"}) {
 		f := next()
 		if f == nil {
 			continue

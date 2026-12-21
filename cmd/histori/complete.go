@@ -9,15 +9,15 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 
+	"github.com/banjo/histori/internal/adapters"
 	"github.com/banjo/histori/internal/index"
-	"github.com/banjo/histori/internal/model"
 	"github.com/banjo/histori/internal/transcript"
 )
 
 // Known values offered for --harness and --platform even before anything
 // is ingested.
 var (
-	knownHarnesses = []string{string(model.HarnessHermes), string(model.HarnessOpencode)}
+	knownHarnesses = adapters.Names()
 	knownPlatforms = []string{"discord", "telegram", "slack", "cli", "cron", "oneshot", "subagent"}
 	knownAdapters  = knownHarnesses
 )

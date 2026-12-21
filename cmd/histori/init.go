@@ -15,6 +15,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/banjo/histori/internal/adapter/hermes"
+	"github.com/banjo/histori/internal/adapters"
 	"github.com/banjo/histori/internal/brand"
 	"github.com/banjo/histori/internal/config"
 	"github.com/banjo/histori/internal/settings"
@@ -63,7 +64,7 @@ exits 2. Exit codes: 0 done, 1 failed, 2 bad flags or no terminal.`,
 	fl := cmd.Flags()
 	fl.BoolVarP(&f.yes, "yes", "y", false, "do not ask; use the flags and defaults")
 	fl.StringVar(&f.hostName, "host-name", "", "this machine's name (default: the OS host name)")
-	fl.StringVar(&f.adapters, "adapters", "", "agents to index, comma-separated: hermes,opencode (default: the ones found)")
+	fl.StringVar(&f.adapters, "adapters", "", "agents to index, comma-separated: "+strings.Join(adapters.Names(), ",")+" (default: the ones found)")
 	fl.StringVar(&f.hermesSources, "hermes-sources", "", "Hermes sources, comma-separated (default: "+strings.Join(hermes.DefaultSources, ",")+")")
 	fl.BoolVar(&f.includeCron, "include-cron", false, "also index Hermes cron sessions")
 	fl.StringArrayVar(&f.tags, "tag", nil, "tag for every session from this machine (repeatable)")
@@ -100,7 +101,7 @@ func (a *app) runInit(cmd *cobra.Command, f initFlags) error {
 
 // detectAdapters checks which harnesses have data on this machine.
 func (a *app) detectAdapters(ctx context.Context) wizard.Detected {
-	var d wizard.Detected
+	d := wizard.Detected{}
 	if _, err := a.config(); err != nil {
 		return d
 	}
@@ -110,13 +111,7 @@ func (a *app) detectAdapters(ctx context.Context) wizard.Detected {
 	}
 	for _, ad := range a.adapters {
 		srcs, err := ad.Sources(ctx, host)
-		found := err == nil && len(srcs) > 0
-		switch ad.Name() {
-		case "hermes":
-			d.Hermes = found
-		case "opencode":
-			d.Opencode = found
-		}
+		d[ad.Name()] = err == nil && len(srcs) > 0
 	}
 	return d
 }
@@ -128,11 +123,10 @@ func (a *app) initDefaults(det wizard.Detected) wizard.Answers {
 	if h, err := a.hostInfo(); err == nil {
 		ans.HostName = h.Name
 	}
-	if det.Hermes {
-		ans.Adapters = append(ans.Adapters, "hermes")
-	}
-	if det.Opencode {
-		ans.Adapters = append(ans.Adapters, "opencode")
+	for _, n := range adapters.Names() {
+		if det[n] {
+			ans.Adapters = append(ans.Adapters, n)
+		}
 	}
 	if cfg, err := a.config(); err == nil {
 		ans.Tags = strings.Join(cfg.Host.Tags, " ")
@@ -155,7 +149,7 @@ func initChanges(ans wizard.Answers, keys map[string]bool) ([]config.Change, err
 		ch = append(ch, config.Change{Key: "host_name", Value: strings.TrimSpace(ans.HostName)})
 	}
 	if want("adapters") {
-		for _, n := range []string{"hermes", "opencode"} {
+		for _, n := range adapters.Names() {
 			ch = append(ch, config.Change{Table: []string{"adapters", n}, Key: "enabled", Value: slices.Contains(ans.Adapters, n)})
 		}
 	}
@@ -184,8 +178,8 @@ func validateInitAnswers(ans wizard.Answers) error {
 		return errors.New("--host-name is empty")
 	}
 	for _, n := range ans.Adapters {
-		if n != "hermes" && n != "opencode" {
-			return fmt.Errorf("--adapters: unknown agent %q (hermes, opencode)", n)
+		if !slices.Contains(adapters.Names(), n) {
+			return fmt.Errorf("--adapters: unknown agent %q (%s)", n, strings.Join(adapters.Names(), ", "))
 		}
 	}
 	s, _, _, err := settings.Lookup("adapters.hermes.sources")

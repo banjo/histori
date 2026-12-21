@@ -6,11 +6,12 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/banjo/histori/internal/adapters"
 	"github.com/banjo/histori/internal/tui"
 )
 
 // Harnesses are offered by the harness picker.
-var Harnesses = []string{"hermes", "opencode"}
+var Harnesses = adapters.Names()
 
 type pickKind int
 

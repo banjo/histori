@@ -8,15 +8,18 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/banjo/histori/internal/adapters"
 	"github.com/banjo/histori/internal/index"
 	"github.com/banjo/histori/internal/transcript"
 )
 
 // Usage strings of the flags several commands share; every command uses
 // these so the help reads the same everywhere.
+// usageHarness lists the harnesses for --harness.
+var usageHarness = "only this harness (" + strings.Join(adapters.Names(), ", ") + ")"
+
 const (
 	usageJSON     = "print JSON"
-	usageHarness  = "only this harness (hermes, opencode)"
 	usagePlatform = "only this platform (discord, telegram, slack, cli, cron, ...)"
 	usageHost     = "only this host (name or ID)"
 	usageSince    = "only activity since (e.g. 7d, 12h, 2026-12-01)"

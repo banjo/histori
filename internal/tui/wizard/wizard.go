@@ -9,13 +9,12 @@ import (
 
 	"charm.land/huh/v2"
 
+	"github.com/banjo/histori/internal/adapters"
 	"github.com/banjo/histori/internal/model"
 )
 
-// Detected is what init found on this machine.
-type Detected struct {
-	Hermes, Opencode bool
-}
+// Detected is what init found on this machine, by adapter name.
+type Detected map[string]bool
 
 // Answers are the config questions' answers.
 type Answers struct {
@@ -40,6 +39,10 @@ func BasicsForm(ans *Answers, det Detected) *huh.Form {
 		}
 		return "not found"
 	}
+	var opts []huh.Option[string]
+	for _, n := range adapters.Names() {
+		opts = append(opts, huh.NewOption(adapters.Label(n)+" ("+found(det[n])+")", n).Selected(slices.Contains(ans.Adapters, n)))
+	}
 	return huh.NewForm(huh.NewGroup(
 		huh.NewInput().Title("Name of this machine").Description("shown on its sessions on every machine").
 			Value(&ans.HostName).Validate(func(s string) error {
@@ -49,9 +52,7 @@ func BasicsForm(ans *Answers, det Detected) *huh.Form {
 			return nil
 		}),
 		huh.NewMultiSelect[string]().Title("Which agents should be indexed?").
-			Options(huh.NewOption("Hermes Agent ("+found(det.Hermes)+")", "hermes").Selected(slices.Contains(ans.Adapters, "hermes")),
-				huh.NewOption("opencode ("+found(det.Opencode)+")", "opencode").Selected(slices.Contains(ans.Adapters, "opencode"))).
-			Value(&ans.Adapters),
+			Options(opts...).Value(&ans.Adapters),
 	))
 }
 

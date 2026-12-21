@@ -15,8 +15,7 @@ import (
 	"golang.org/x/term"
 
 	"github.com/banjo/histori/internal/adapter"
-	"github.com/banjo/histori/internal/adapter/hermes"
-	"github.com/banjo/histori/internal/adapter/opencode"
+	"github.com/banjo/histori/internal/adapters"
 	"github.com/banjo/histori/internal/brand"
 	"github.com/banjo/histori/internal/config"
 	"github.com/banjo/histori/internal/index"
@@ -105,11 +104,11 @@ func (a *app) config() (*config.Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	adapters := []adapter.Adapter{hermes.New(), opencode.New()}
-	if err := cfg.Configure(adapters); err != nil {
+	ads := adapters.All()
+	if err := cfg.Configure(ads); err != nil {
 		return nil, err
 	}
-	a.cfg, a.adapters = cfg, adapters
+	a.cfg, a.adapters = cfg, ads
 	return cfg, nil
 }
 

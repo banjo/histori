@@ -38,6 +38,7 @@ func TestScripts(t *testing.T) {
 			e.Setenv("XDG_DATA_HOME", filepath.Join(home, ".local", "share"))
 			e.Setenv("HERMES_HOME", "")
 			e.Setenv("OPENCODE_DB", "")
+			e.Setenv("CLAUDE_CONFIG_DIR", "")
 			e.Setenv("TZ", "UTC")
 			e.Setenv("HISTORI_KEYRING", "file")
 			// Nothing in a script may reach GitHub: a closed port.

@@ -140,6 +140,7 @@ func newMachine(t *testing.T, name string) *machine {
 		"HISTORI_UPGRADE_URL": "http://127.0.0.1:1",
 		"HERMES_HOME":         filepath.Join(home, ".hermes"),
 		"OPENCODE_DB":         filepath.Join(home, "none.db"),
+		"CLAUDE_CONFIG_DIR":   filepath.Join(home, ".claude"),
 		"TZ":                  "UTC",
 	}}
 	cfgDir := filepath.Join(home, ".config", "histori")

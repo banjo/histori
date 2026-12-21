@@ -23,7 +23,7 @@ opencode
     adapters.opencode.enabled                                                  default
     adapters.opencode.db                                                       default
     adapters.opencode.reasoning                                                default
-Tool policies
+Claude Code
 
 config changed on disk; reload (R) and save again
 ────────────────────────────────────────────────────────────────────────────────────────────────────

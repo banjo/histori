@@ -26,6 +26,19 @@ stdout 'histori setup --code'
 stderr 'init --yes'
 ! stdout .
 
+# Claude Code is off unless init turns it on: by --adapters, or by
+# default when ~/.claude/projects exists (init is an explicit choice).
+exec histori config get adapters.claudecode.enabled
+stdout '^false$'
+exec histori init --yes --adapters opencode,claudecode --no-ingest
+exec histori config get adapters.claudecode.enabled
+stdout '^true$'
+rm home/.config/histori/config.toml
+mkdir home/.claude/projects
+exec histori init --yes --host-name h --no-ingest --no-service
+exec histori config get adapters.claudecode.enabled
+stdout '^true$'
+
 # Bad flags: exit 2 (testscript checks the failure, the Go test the code).
 ! exec histori init --yes --adapters bogus
 stderr 'unknown agent "bogus"'

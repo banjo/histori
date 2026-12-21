@@ -6,6 +6,7 @@ package adapters
 
 import (
 	"github.com/banjo/histori/internal/adapter"
+	"github.com/banjo/histori/internal/adapter/claudecode"
 	"github.com/banjo/histori/internal/adapter/hermes"
 	"github.com/banjo/histori/internal/adapter/opencode"
 )
@@ -21,6 +22,7 @@ type entry struct {
 var registry = []entry{
 	{"hermes", "Hermes Agent", func() adapter.Adapter { return hermes.New() }},
 	{"opencode", "opencode", func() adapter.Adapter { return opencode.New() }},
+	{"claudecode", "Claude Code", func() adapter.Adapter { return claudecode.New() }},
 }
 
 // All returns fresh adapters with default config, in display order.

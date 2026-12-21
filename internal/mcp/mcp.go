@@ -22,7 +22,7 @@ import (
 )
 
 // Instructions is sent to clients at initialize.
-const Instructions = brand.Name + " indexes the user's past AI agent sessions: opencode, and Hermes Agent " +
+const Instructions = brand.Name + " indexes the user's past AI agent sessions: opencode, Claude Code, and Hermes Agent " +
 	"chats from Discord, Telegram, Slack and the CLI, across their machines. Use threads_search to find a past " +
 	"conversation by topic, threads_list to browse recent ones (filter by platform, harness, host, the user's tags, e.g. a machine " +
 	"tag like \"jobb\", repo, branch, cwd, model, or origin: \"local\" for sessions created on this machine, \"remote\" for the " +
@@ -36,7 +36,7 @@ const MaxReadBytes = 200 << 10
 
 // Filter is the shared filter input.
 type Filter struct {
-	Harness  string   `json:"harness,omitempty" jsonschema:"only this harness: hermes or opencode"`
+	Harness  string   `json:"harness,omitempty" jsonschema:"only this harness: hermes, opencode or claudecode"`
 	Platform string   `json:"platform,omitempty" jsonschema:"only this platform: discord, telegram, slack, cli, oneshot, cron"`
 	Host     string   `json:"host,omitempty" jsonschema:"only this host (name or id)"`
 	Since    string   `json:"since,omitempty" jsonschema:"only activity since, e.g. 7d, 12h or 2026-12-01"`

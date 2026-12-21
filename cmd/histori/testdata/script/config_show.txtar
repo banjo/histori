@@ -6,6 +6,13 @@ stdout '^sources = \["discord", "telegram", "slack", "cli", "oneshot", "subagent
 stdout '^profiles = \[\]$'
 stdout '^\[adapters.opencode\]$'
 stdout '^db = "" # auto: '
+# Claude Code: off until turned on, temp dirs and the Hermes home out.
+stdout '^\[adapters.claudecode\]$'
+stdout -count=1 '^enabled = false$'
+stdout '^dir = "" # auto: .*home/.claude/projects$'
+stdout '^exclude_cwd = \["/tmp", "/private/tmp"\]$'
+stdout '^include_hermes = false$'
+stdout '^\[adapters.claudecode.tools.Bash\]$'
 # Effective tool policy: global default plus each adapter's built-in table.
 stdout '^\[tools.default\]$'
 stdout '^\[host\]$'

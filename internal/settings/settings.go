@@ -20,6 +20,7 @@ import (
 
 	"github.com/banjo/histori/internal/adapter"
 	"github.com/banjo/histori/internal/adapter/hermes"
+	"github.com/banjo/histori/internal/adapter/jsonl"
 	"github.com/banjo/histori/internal/adapters"
 	"github.com/banjo/histori/internal/brand"
 	"github.com/banjo/histori/internal/config"
@@ -70,13 +71,14 @@ const (
 	GroupSync     = "Sync"
 	GroupHermes   = "Hermes"
 	GroupOpencode = "opencode"
+	GroupClaude   = "Claude Code"
 	GroupTools    = "Tool policies"
 	GroupResume   = "Resume"
 	GroupService  = "Background service"
 )
 
 // Groups lists the groups in display order.
-var Groups = []string{GroupGeneral, GroupHost, GroupSync, GroupHermes, GroupOpencode, GroupTools, GroupResume, GroupService}
+var Groups = []string{GroupGeneral, GroupHost, GroupSync, GroupHermes, GroupOpencode, GroupClaude, GroupTools, GroupResume, GroupService}
 
 // Setting describes one settable key.
 type Setting struct {
@@ -146,6 +148,8 @@ func profiles(v any) error {
 	return (&hermes.Config{Profiles: v.([]string)}).Validate()
 }
 
+func excludeCwd(v any) error { return jsonl.ValidPatterns(v.([]string)) }
+
 func sources(v any) error {
 	return (&hermes.Config{Sources: v.([]string)}).Validate()
 }
@@ -169,6 +173,11 @@ var static = []Setting{
 	{Path: "adapters.opencode.enabled", Group: GroupOpencode, Type: Bool, Help: "ingest opencode sessions", Effect: EffectRestart},
 	{Path: "adapters.opencode.db", Group: GroupOpencode, Type: Path, Help: "opencode.db path (default: auto-detect)", Effect: EffectRestart},
 	{Path: "adapters.opencode.reasoning", Group: GroupOpencode, Type: Enum, Enum: reasoning, Help: "keep reasoning in full, as a marker, or drop it", Effect: EffectNextIngest},
+	{Path: "adapters.claudecode.enabled", Group: GroupClaude, Type: Bool, Help: "ingest Claude Code sessions (off until turned on)", Effect: EffectRestart},
+	{Path: "adapters.claudecode.dir", Group: GroupClaude, Type: Path, Help: "Claude Code projects dir (default $CLAUDE_CONFIG_DIR/projects or ~/.claude/projects)", Effect: EffectRestart},
+	{Path: "adapters.claudecode.exclude_cwd", Group: GroupClaude, Type: List, Help: "skip sessions run in or under these dirs (globs allowed, e.g. ~/code/bench-*)", Effect: EffectNextIngest, validate: excludeCwd},
+	{Path: "adapters.claudecode.include_hermes", Group: GroupClaude, Type: Bool, Help: "also ingest sessions run in the Hermes home (Hermes drives them; its own sessions are ingested from Hermes)", Effect: EffectNextIngest},
+	{Path: "adapters.claudecode.reasoning", Group: GroupClaude, Type: Enum, Enum: reasoning, Help: "keep reasoning in full, as a marker, or drop it", Effect: EffectNextIngest},
 	{Path: "tools.default.input", Group: GroupTools, Type: PolicyMode, Enum: policyModes, Help: "fallback storage mode for tool input", Effect: EffectNextIngest},
 	{Path: "tools.default.output", Group: GroupTools, Type: PolicyMode, Enum: policyModes, Help: "fallback storage mode for tool output", Effect: EffectNextIngest},
 	{Path: "tools.default.index_input", Group: GroupTools, Type: Bool, Help: "full-text index tool input by default", Effect: EffectNextIngest},

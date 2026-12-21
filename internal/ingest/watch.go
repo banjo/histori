@@ -22,6 +22,9 @@ type Watcher struct {
 	Nudge <-chan struct{}
 	// AfterRun is called after every ingest cycle (e.g. to push and pull).
 	AfterRun func(ctx context.Context, st Stats, err error)
+	// OnReady is called once the file watches are in place, before the
+	// first ingest.
+	OnReady func()
 }
 
 // Run blocks until ctx is done. It ingests once at start.
@@ -39,7 +42,6 @@ func (w *Watcher) Run(ctx context.Context) error {
 			w.AfterRun(ctx, st, err)
 		}
 	}
-	cycle()
 
 	var events <-chan fsnotify.Event
 	var errs <-chan error
@@ -72,6 +74,13 @@ func (w *Watcher) Run(ctx context.Context) error {
 			events, errs = fw.Events, fw.Errors
 		}
 	}
+
+	// Watch first, then ingest: a change made while the first ingest runs
+	// still produces an event.
+	if w.OnReady != nil {
+		w.OnReady()
+	}
+	cycle()
 
 	ticker := time.NewTicker(poll)
 	defer ticker.Stop()

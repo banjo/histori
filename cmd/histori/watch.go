@@ -47,7 +47,9 @@ func watchCmd(a *app) *cobra.Command {
 					return err
 				}
 			}
-			fmt.Fprintf(a.errOut, "watching (debounce %s, poll %s); Ctrl-C to stop\n", debounce, poll)
+			w.OnReady = func() {
+				fmt.Fprintf(a.errOut, "watching (debounce %s, poll %s); Ctrl-C to stop\n", debounce, poll)
+			}
 			return w.Run(ctx)
 		},
 	}

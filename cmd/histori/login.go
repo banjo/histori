@@ -107,10 +107,18 @@ func loginCmd(a *app) *cobra.Command {
 and a link; approve the sign-in in the browser with your passkey and this
 machine gets its own token, stored in the OS keyring (or a 0600 file in the
 config directory without one, or with ` + brand.Env("KEYRING") + `=file).
-Then run "` + brand.Name + ` setup" (first machine) or "` + brand.Name + ` setup --code" (others).`,
+Then run "` + brand.Name + ` setup" (first machine) or "` + brand.Name + ` setup --code" (others).
+
+Without a URL, it uses $` + brand.Env("SERVER_URL") + `, [server] url, or the hosted ` + brand.DefaultServer + `.`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			res, err := a.loginFlow(cmd.Context(), firstArg(args), device, noBrowser, plainLogin{cmd.ErrOrStderr()})
+			server := firstArg(args)
+			if server == "" {
+				if _, err := a.serverURL(""); err != nil {
+					server = brand.DefaultServer
+				}
+			}
+			res, err := a.loginFlow(cmd.Context(), server, device, noBrowser, plainLogin{cmd.ErrOrStderr()})
 			if err != nil {
 				return err
 			}

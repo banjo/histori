@@ -1,6 +1,6 @@
 # How the harnesses map to the histori model
 
-Hermes, opencode and Claude Code below; every adapter only reads its
+Hermes, opencode, Claude Code and pi below; every adapter only reads its
 source and never changes it.
 
 ## Hermes (`~/.hermes/state.db`, schema v35)
@@ -164,3 +164,58 @@ results update it in place. The watcher follows the root, new project
 directories, and the project directories active in the last 7 days (with
 their session and `subagents` directories, at most 256); the 60 s poll
 covers the rest.
+
+## pi (`~/.pi/agent/sessions/--<cwd>--/<timestamp>_<uuid>.jsonl`)
+
+Off until you turn it on (`histori init`, `--adapters pi`, or `histori
+config set adapters.pi.enabled true`, then `histori service restart`).
+Session dir: `[adapters.pi] dir`, else `$PI_CODING_AGENT_SESSION_DIR`, else
+`sessionDir` in `<agent dir>/settings.json` (an absolute or `~` path), else
+`<agent dir>/sessions`; the agent dir is `$PI_CODING_AGENT_DIR`, else
+`~/.pi/agent`. Files directly in the session dir (a custom dir is flat) and
+one level down (`--<cwd>--/`) are read, read-only and one at a time. Line 1
+is the header `{type: "session", version, id, timestamp, cwd,
+parentSession?}`; every other line is an entry with `id`, `parentId` and
+`timestamp`. Formats seen: pi 0.73 (version 3) and the 1.x additions
+(`system` role, `usage` and `context_edit` entries, `thinkingLevel` on
+assistant messages).
+
+| histori | pi |
+|---|---|
+| `Session.NativeID` | the uuid after the last `_` of the file name, else the header `id` |
+| `Session.UID` | `pi/<host-id>/default/<native id>` |
+| `Session.Platform` | `cli` |
+| `Session.Title` | the last `session_info.name` |
+| `Session.Cwd`, `StartedAt` | header `cwd`, `timestamp`; no end time |
+| `Session.Model` | the last assistant `model`, else the last `model_change.modelId` |
+| `Session.Parent` | header `parentSession` (the file a `/fork` came from) → `fork` of that file's session |
+| `Session.Meta` | `provider` (last), `tokens_in/out/cache_read/cache_write` and `cost_usd` (assistant `usage` plus `usage` entries, `cost.total`), `tool_calls`, `api_calls` (assistant messages), `pi.thinking_level` (last `thinking_level_change`, or the assistant's `thinkingLevel`), `pi.version` (header `version`) |
+| `Message.UID` | the entry `id` |
+| `user` | `user` messages (string or text blocks; images as `[image]`) |
+| `assistant` | `text` → Text, `thinking` → Reasoning (not `redacted` ones; `thinkingSignature` is never read), `toolCall` → ToolCalls (`id`, `name`, `arguments` JSON) |
+| `tool` | `toolResult` (ToolCallID, ToolName, text); `bashExecution` (the user's `!command`) as a tool message named `bash`: `$ <command>`, the output, and the exit code when not 0 |
+| `summary` | `compaction` and `branch_summary` entries (`summary`) |
+| `system` | `custom_message` entries with `display: true`; the branch marker below |
+
+**Never stored**: `system` role messages (the system prompt), `custom`
+messages and entries (extension data), `custom_message` with `display:
+false`, `label`, `context_edit`, `model_change`/`thinking_level_change`
+(only their values, above), thinking signatures and redacted thinking.
+
+**Branches.** pi keeps a session's `/tree` branches in one file and never
+stores which one is current. histori keeps every entry in file order. When
+an entry's `parentId` is not the previous entry's `id`, a branch starts
+there: the next message is preceded by a `system` message `branch:
+continues from an earlier point` (UID `branch:<entry id>`). So search finds
+abandoned branches too, and `show` and `histori resume` replay all of them
+in file order.
+
+**Scope.** `exclude_cwd` (default `["/tmp", "/private/tmp"]`, `~` and
+globs allowed) against the header `cwd`, as for Claude Code.
+
+**Change detection.** As for Claude Code: revision = size and mtime, the
+checkpoint holds the byte offset, the line digests, the previous entry's
+id and the session totals. pi appends one line per entry; when it rewrites
+a file (a migration to a newer format gives every entry a new id; a corrupt
+file is reset), line 1 or the checkpoint line no longer matches and the
+session is replaced. No entry spans two lines, so there is no rewind.

@@ -33,7 +33,7 @@ Gotchas:
 
 ## Which sessions are read
 
-`adapters.<hermes|opencode|claudecode>.enabled`; Hermes: `sources` (default discord,
+`adapters.<hermes|opencode|claudecode|pi>.enabled`; Hermes: `sources` (default discord,
 telegram, slack, cli, oneshot, subagent), `include_cron`, `profiles` (extra
 `~/.hermes/profiles/<name>/state.db`), `home`; opencode: `db` (`""` =
 auto-detect). Narrowing the scope removes those sessions from **this**
@@ -60,6 +60,15 @@ local). Keys:
   `claudecode.entrypoint` (that only says how Claude Code was started).
 - A subagent is its own session (`agent-<id>`), a child of the main one, and
   follows its scope.
+
+pi (`adapters.pi`) is off the same way (`adapters.pi.enabled true`, restart).
+`dir` `""` resolves as pi does: `$PI_CODING_AGENT_SESSION_DIR`, else
+`sessionDir` in `<agent dir>/settings.json`, else `<agent dir>/sessions`
+(agent dir: `$PI_CODING_AGENT_DIR`, else `~/.pi/agent`). `exclude_cwd` works
+as for Claude Code. Every `/tree` branch of a pi session is kept, in file
+order; a system message `branch: continues from an earlier point` marks
+where a branch starts, so a transcript or a `histori resume` holds the
+abandoned branches too. A `/fork` is a fork of its source session.
 
 ## Removing a session
 

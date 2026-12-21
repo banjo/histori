@@ -55,13 +55,20 @@ dir = ""                              # "" = $CLAUDE_CONFIG_DIR/projects, else ~
 exclude_cwd = ["/tmp", "/private/tmp", "~/code/bench-*"]  # skip sessions run in or under these (globs allowed); default ["/tmp", "/private/tmp"]
 include_hermes = false                # sessions run under $HERMES_HOME (~/.hermes) are Hermes's own: skipped
 reasoning = "full"
+
+[adapters.pi]
+enabled = false                       # off until histori init or `config set adapters.pi.enabled true`
+dir = ""                              # "" = $PI_CODING_AGENT_SESSION_DIR, else sessionDir in <agent dir>/settings.json, else <agent dir>/sessions
+exclude_cwd = ["/tmp", "/private/tmp"]  # as for Claude Code
+reasoning = "full"
 ```
 
-Claude Code is the one adapter that is off by default: turning it on
-in `histori init` (the agent picker, or `--adapters claudecode`) or with
-`histori config set adapters.claudecode.enabled true` (then `histori
-service restart`) is what makes histori read, index and sync those
-sessions. An upgrade never turns it on.
+Claude Code and pi are off by default: turning one on in `histori
+init` (the agent picker, or `--adapters claudecode,pi`) or with `histori
+config set adapters.<claudecode|pi>.enabled true` (then `histori service
+restart`) is what makes histori read, index and sync those sessions. An
+upgrade never turns them on. pi's agent dir is `$PI_CODING_AGENT_DIR`,
+else `~/.pi/agent`.
 
 Narrowing `sources`, turning off `include_cron` or adding an
 `exclude_cwd` entry removes the affected sessions from the local index on
@@ -83,7 +90,9 @@ arguments summarized; opencode, both v1 and v2 names: `shell`/`bash`,
 `WebFetch`/`WebSearch`/`Grep`/`Glob`/`LS` 8 KiB, `Edit`/`MultiEdit`/`NotebookEdit`
 input 16 KiB and output 2 KiB, `Write` summarized, `Skill`/`ToolSearch`
 output dropped, `TodoWrite`/`AskUserQuestion`/`ExitPlanMode` kept in full;
-MCP tools fall back to `[tools.default]`). Your `[adapters.<name>.tools.<glob>]` entries come
+pi: `bash`/`read` 16 KiB, `grep`/`find`/`ls` 8 KiB, `edit` input 16 KiB
+and output 2 KiB, `write` summarized; MCP and extension tools fall back to
+`[tools.default]`). Your `[adapters.<name>.tools.<glob>]` entries come
 first and merge field by field over a built-in entry of the same name;
 unset fields fall back to `[tools.default]`. Tools are keyed per adapter
 because harnesses name them differently (Hermes `terminal`, opencode
@@ -104,11 +113,12 @@ changed (and syncs it) and compacts the index. Details and measurements:
 `HISTORI_CONFIG`, `HISTORI_CONFIG_DIR`, `HISTORI_DATA`,
 `HISTORI_SERVER_URL`, `HISTORI_KEYRING=file` (skip the OS keyring),
 `HISTORI_TOKEN` (device token override), `HISTORI_PLAIN=1` (plain
-output), `NO_COLOR`, `HERMES_HOME`, `OPENCODE_DB`, `CLAUDE_CONFIG_DIR`. The full table:
+output), `NO_COLOR`, `HERMES_HOME`, `OPENCODE_DB`, `CLAUDE_CONFIG_DIR`,
+`PI_CODING_AGENT_DIR`, `PI_CODING_AGENT_SESSION_DIR`. The full table:
 [cli.md](cli.md#environment).
 
 The [background service](sync.md#background-service) does not inherit
-`HERMES_HOME`, `OPENCODE_DB`, `CLAUDE_CONFIG_DIR` or `XDG_*` from your
-shell; put source locations in the config file (`[adapters.hermes] home`,
-`[adapters.opencode] db`, `[adapters.claudecode] dir`) if the service
-should use them.
+`HERMES_HOME`, `OPENCODE_DB`, `CLAUDE_CONFIG_DIR`, `PI_CODING_AGENT_*` or
+`XDG_*` from your shell; put source locations in the config file
+(`[adapters.hermes] home`, `[adapters.opencode] db`, `[adapters.claudecode]
+dir`, `[adapters.pi] dir`) if the service should use them.

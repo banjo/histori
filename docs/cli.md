@@ -75,7 +75,7 @@ wrote them down.
 | `HISTORI_KEYRING=file` | keep secrets in a file instead of the OS keyring |
 | `HISTORI_TOKEN` | device token override |
 | `HISTORI_UPGRADE_URL` | base URL `upgrade` and the `status` release check use instead of github.com and api.github.com (a mirror with the same paths, or a test server) |
-| `HERMES_HOME`, `OPENCODE_DB`, `CLAUDE_CONFIG_DIR` | where the harness data lives (Claude Code: `$CLAUDE_CONFIG_DIR/projects`) |
+| `HERMES_HOME`, `OPENCODE_DB`, `CLAUDE_CONFIG_DIR`, `PI_CODING_AGENT_DIR`, `PI_CODING_AGENT_SESSION_DIR` | where the harness data lives (Claude Code: `$CLAUDE_CONFIG_DIR/projects`; pi: the session dir, else `$PI_CODING_AGENT_DIR/sessions`) |
 
 ## Using histori from an agent
 

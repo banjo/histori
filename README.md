@@ -36,7 +36,7 @@
 
 - [opencode](https://opencode.ai)
 - [Hermes Agent](https://github.com/NousResearch/hermes-agent), including the Discord, Telegram and Slack chats its gateway runs
-- [Claude Code](https://claude.com/claude-code): off until you turn it on in `histori init` or `histori settings`
+- [Claude Code](https://claude.com/claude-code) and [pi](https://github.com/badlogic/pi-mono): off until you turn them on in `histori init` or `histori settings`
 
 More harnesses will follow.
 
@@ -78,7 +78,7 @@ To sync, run `histori login <server>` and `histori setup` on each machine
 - [Storage](docs/storage.md): what the index keeps and how to tune it.
 - [Security](docs/security.md): the threat model, encryption, keys and redaction.
 - [Architecture](docs/architecture.md): packages and the sync protocol.
-- [Harness mapping](docs/hermes-mapping.md) (Hermes, opencode, Claude Code) and [opencode tool names](docs/opencode-tools.md).
+- [Harness mapping](docs/hermes-mapping.md) (Hermes, opencode, Claude Code, pi) and [opencode tool names](docs/opencode-tools.md).
 - [Releases](docs/release.md) and the [publishing checklist](docs/publishing.md).
 
 Report vulnerabilities privately: [SECURITY.md](SECURITY.md).

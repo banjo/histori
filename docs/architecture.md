@@ -12,8 +12,10 @@
 
 ## Packages
 
-- `internal/adapter/{hermes,opencode}`: read-only readers that report
-  changed sessions and deltas (append vs replace) from a checkpoint.
+- `internal/adapter/{hermes,opencode,claudecode,pi}`: read-only readers
+  that report changed sessions and deltas (append vs replace) from a
+  checkpoint. `internal/adapter/jsonl` is the shared JSONL file reader of
+  the last two; `internal/adapters` is the one list of shipped adapters.
 - `internal/redact`: secret masking and the clip helper.
 - `internal/policy`: per-adapter, per-tool storage policy (full, clip,
   drop, summary; reasoning; what is indexed).

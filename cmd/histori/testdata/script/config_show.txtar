@@ -8,11 +8,15 @@ stdout '^\[adapters.opencode\]$'
 stdout '^db = "" # auto: '
 # Claude Code: off until turned on, temp dirs and the Hermes home out.
 stdout '^\[adapters.claudecode\]$'
-stdout -count=1 '^enabled = false$'
+stdout -count=2 '^enabled = false$'
 stdout '^dir = "" # auto: .*home/.claude/projects$'
 stdout '^exclude_cwd = \["/tmp", "/private/tmp"\]$'
 stdout '^include_hermes = false$'
 stdout '^\[adapters.claudecode.tools.Bash\]$'
+# pi: off until turned on.
+stdout '^\[adapters.pi\]$'
+stdout '^dir = "" # auto: .*home/.pi/agent/sessions$'
+stdout '^\[adapters.pi.tools.bash\]$'
 # Effective tool policy: global default plus each adapter's built-in table.
 stdout '^\[tools.default\]$'
 stdout '^\[host\]$'

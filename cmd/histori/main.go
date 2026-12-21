@@ -1,4 +1,4 @@
-// Command histori indexes opencode, Claude Code and Hermes Agent sessions into a local
+// Command histori indexes opencode, Claude Code, pi and Hermes Agent sessions into a local
 // full-text index, serves it over MCP, and syncs it end-to-end encrypted.
 package main
 
@@ -96,7 +96,7 @@ func newRoot(a *app) *cobra.Command {
 	root := &cobra.Command{
 		Use:           brand.Name,
 		Short:         "Search and sync your AI agent session history",
-		Long:          brand.Name + " indexes opencode, Claude Code and Hermes Agent sessions (including Discord, Telegram\nand Slack gateway chats) into a local full-text index, serves it over MCP, and syncs it between\nyour machines end-to-end encrypted.",
+		Long:          brand.Name + " indexes opencode, Claude Code, pi and Hermes Agent sessions (including Discord,\nTelegram and Slack gateway chats) into a local full-text index, serves it over MCP, and syncs it between\nyour machines end-to-end encrypted.",
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}

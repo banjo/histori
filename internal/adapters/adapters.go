@@ -9,6 +9,7 @@ import (
 	"github.com/banjo/histori/internal/adapter/claudecode"
 	"github.com/banjo/histori/internal/adapter/hermes"
 	"github.com/banjo/histori/internal/adapter/opencode"
+	"github.com/banjo/histori/internal/adapter/pi"
 )
 
 // entry is one shipped adapter: its constructor and its display name.
@@ -23,6 +24,7 @@ var registry = []entry{
 	{"hermes", "Hermes Agent", func() adapter.Adapter { return hermes.New() }},
 	{"opencode", "opencode", func() adapter.Adapter { return opencode.New() }},
 	{"claudecode", "Claude Code", func() adapter.Adapter { return claudecode.New() }},
+	{"pi", "pi", func() adapter.Adapter { return pi.New() }},
 }
 
 // All returns fresh adapters with default config, in display order.

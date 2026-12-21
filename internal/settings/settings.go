@@ -72,13 +72,14 @@ const (
 	GroupHermes   = "Hermes"
 	GroupOpencode = "opencode"
 	GroupClaude   = "Claude Code"
+	GroupPi       = "pi"
 	GroupTools    = "Tool policies"
 	GroupResume   = "Resume"
 	GroupService  = "Background service"
 )
 
 // Groups lists the groups in display order.
-var Groups = []string{GroupGeneral, GroupHost, GroupSync, GroupHermes, GroupOpencode, GroupClaude, GroupTools, GroupResume, GroupService}
+var Groups = []string{GroupGeneral, GroupHost, GroupSync, GroupHermes, GroupOpencode, GroupClaude, GroupPi, GroupTools, GroupResume, GroupService}
 
 // Setting describes one settable key.
 type Setting struct {
@@ -178,6 +179,10 @@ var static = []Setting{
 	{Path: "adapters.claudecode.exclude_cwd", Group: GroupClaude, Type: List, Help: "skip sessions run in or under these dirs (globs allowed, e.g. ~/code/bench-*)", Effect: EffectNextIngest, validate: excludeCwd},
 	{Path: "adapters.claudecode.include_hermes", Group: GroupClaude, Type: Bool, Help: "also ingest sessions run in the Hermes home (Hermes drives them; its own sessions are ingested from Hermes)", Effect: EffectNextIngest},
 	{Path: "adapters.claudecode.reasoning", Group: GroupClaude, Type: Enum, Enum: reasoning, Help: "keep reasoning in full, as a marker, or drop it", Effect: EffectNextIngest},
+	{Path: "adapters.pi.enabled", Group: GroupPi, Type: Bool, Help: "ingest pi sessions (off until turned on)", Effect: EffectRestart},
+	{Path: "adapters.pi.dir", Group: GroupPi, Type: Path, Help: "pi session dir (default $PI_CODING_AGENT_SESSION_DIR, sessionDir in pi's settings.json, else ~/.pi/agent/sessions)", Effect: EffectRestart},
+	{Path: "adapters.pi.exclude_cwd", Group: GroupPi, Type: List, Help: "skip sessions run in or under these dirs (globs allowed)", Effect: EffectNextIngest, validate: excludeCwd},
+	{Path: "adapters.pi.reasoning", Group: GroupPi, Type: Enum, Enum: reasoning, Help: "keep reasoning in full, as a marker, or drop it", Effect: EffectNextIngest},
 	{Path: "tools.default.input", Group: GroupTools, Type: PolicyMode, Enum: policyModes, Help: "fallback storage mode for tool input", Effect: EffectNextIngest},
 	{Path: "tools.default.output", Group: GroupTools, Type: PolicyMode, Enum: policyModes, Help: "fallback storage mode for tool output", Effect: EffectNextIngest},
 	{Path: "tools.default.index_input", Group: GroupTools, Type: Bool, Help: "full-text index tool input by default", Effect: EffectNextIngest},

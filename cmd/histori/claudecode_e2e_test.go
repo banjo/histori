@@ -77,7 +77,7 @@ func TestClaudeCodeE2E(t *testing.T) {
 	if out := m.must("show", uid); !strings.Contains(out, "lorem ipsum question") || !strings.Contains(out, "final answer") {
 		t.Fatalf("show: %s", out)
 	}
-	if out := m.must("search", "dolor"); !strings.Contains(out, ccSID) && !strings.Contains(out, "Lorem title") {
+	if out := m.must("search", "dolor", "--json"); !strings.Contains(out, uid) {
 		t.Fatalf("search: %s", out)
 	}
 
@@ -91,7 +91,7 @@ func TestClaudeCodeE2E(t *testing.T) {
 	if out := m.must("ingest"); !strings.Contains(out, "1 sessions changed") {
 		t.Fatalf("ingest after append: %s", out)
 	}
-	if out := m.must("search", "zebrafish"); !strings.Contains(out, "Lorem title") {
+	if out := m.must("search", "zebrafish", "--json"); !strings.Contains(out, uid) {
 		t.Fatalf("appended prompt not searchable: %s", out)
 	}
 

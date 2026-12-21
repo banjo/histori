@@ -2,7 +2,9 @@ package ingest
 
 import (
 	"context"
+	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/fsnotify/fsnotify"
@@ -10,7 +12,9 @@ import (
 
 // Watcher re-runs the engine when a watched source file changes (fsnotify,
 // debounced) and on a fallback poll, because WAL checkpoints may not fire
-// events and a source file may be replaced.
+// events and a source file may be replaced. A watch path ending in a
+// separator is a directory: a change to any file directly in it counts,
+// and a directory created in it is watched the same way.
 type Watcher struct {
 	Engine   *Engine
 	Only     []string
@@ -45,9 +49,12 @@ func (w *Watcher) Run(ctx context.Context) error {
 
 	var events <-chan fsnotify.Event
 	var errs <-chan error
-	watched := map[string]bool{} // file paths we care about
+	var fw *fsnotify.Watcher
+	watched := map[string]bool{}  // file paths we care about
+	treeDirs := map[string]bool{} // directories any direct file of counts
 	if !w.DisableFS {
-		fw, err := fsnotify.NewWatcher()
+		var err error
+		fw, err = fsnotify.NewWatcher()
 		if err == nil {
 			defer fw.Close()
 			dirs := map[string]bool{}
@@ -61,6 +68,11 @@ func (w *Watcher) Run(ctx context.Context) error {
 				}
 				for _, s := range srcs {
 					for _, p := range a.WatchPaths(s) {
+						if strings.HasSuffix(p, string(os.PathSeparator)) {
+							d := filepath.Clean(p)
+							treeDirs[d], dirs[d] = true, true
+							continue
+						}
 						watched[filepath.Clean(p)] = true
 						dirs[filepath.Dir(p)] = true
 					}
@@ -95,7 +107,19 @@ func (w *Watcher) Run(ctx context.Context) error {
 				events = nil
 				continue
 			}
-			if watched[filepath.Clean(ev.Name)] && ev.Op&(fsnotify.Write|fsnotify.Create|fsnotify.Rename|fsnotify.Remove) != 0 {
+			if ev.Op&(fsnotify.Write|fsnotify.Create|fsnotify.Rename|fsnotify.Remove) == 0 {
+				continue
+			}
+			name := filepath.Clean(ev.Name)
+			inTree := treeDirs[filepath.Dir(name)]
+			if inTree && ev.Op&fsnotify.Create != 0 {
+				// A directory created inside a watched one (a new project
+				// or session dir) is followed from now on.
+				if fi, err := os.Stat(name); err == nil && fi.IsDir() && fw.Add(name) == nil {
+					treeDirs[name] = true
+				}
+			}
+			if watched[name] || inTree {
 				timer.Reset(debounce)
 			}
 		case <-errs:

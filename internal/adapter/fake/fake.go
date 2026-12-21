@@ -41,6 +41,8 @@ type Adapter struct {
 	sessions map[string]*session
 	order    []string
 	Reads    int
+	// Watch is what WatchPaths returns.
+	Watch []string
 }
 
 // New returns an empty fake adapter.
@@ -63,7 +65,7 @@ func (a *Adapter) Sources(_ context.Context, host adapter.Host) ([]adapter.Sourc
 }
 
 // WatchPaths implements adapter.Adapter.
-func (a *Adapter) WatchPaths(adapter.Source) []string { return nil }
+func (a *Adapter) WatchPaths(adapter.Source) []string { return a.Watch }
 
 // Put creates or replaces a session.
 func (a *Adapter) Put(s model.Session, msgs ...model.Message) {

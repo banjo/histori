@@ -78,6 +78,11 @@ type Adapter interface {
 	// defaults, for the loader to decode into.
 	Config() Config
 	Sources(ctx context.Context, host Host) ([]Source, error)
+	// WatchPaths are the paths whose changes trigger an ingest. A file
+	// path counts on its own (its directory is watched). A path ending in
+	// os.PathSeparator is a directory: any file directly in it counts, and
+	// a directory created in it later is followed too. Watches are not
+	// recursive otherwise; the engine's poll covers the rest.
 	WatchPaths(src Source) []string
 	// Changed compares the source against known revisions (by native ID) and
 	// returns sessions whose revision differs, plus known sessions that are

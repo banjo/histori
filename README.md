@@ -23,8 +23,12 @@
 
 - 🔎 Full-text search over every session from your AI agents.
 - 🔒 End-to-end encrypted sync between machines.
-- 🤖 An MCP server and agent skill, so agents can search it too.
+- 🏠 Self-hostable: run your own server with Docker and keep your data.
+- 🎛️ Push rules decide which sessions leave each machine.
+- 🤖 A CLI with `--json`, an agent skill and an MCP server, so agents can search it too.
 - ↩️ Resume a session in your agent, from any machine.
+- 📦 One binary that works offline: the index is a local SQLite file.
+- 🪶 Light in the background: about 0.4% CPU and 60 MB of memory when idle.
 - 👀 Read-only: it never writes to a harness database.
 - 🧹 Secrets are masked before anything is stored.
 

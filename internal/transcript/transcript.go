@@ -179,7 +179,11 @@ func fmtTime(t time.Time) string { return t.UTC().Format("2006-01-02 15:04") }
 // only when the session has something for it.
 func writeMeta(w io.Writer, s model.Session) {
 	m := s.Meta
-	if repo, branch := s.GitRepo, m[model.MetaGitBranch]; repo != "" || branch != "" {
+	repo := m[model.MetaRepo]
+	if repo == "" {
+		repo = s.GitRepo
+	}
+	if branch := m[model.MetaGitBranch]; repo != "" || branch != "" {
 		line := repo
 		if branch != "" {
 			line = strings.TrimSpace(line + " (" + branch + ")")
@@ -210,7 +214,7 @@ func writeMeta(w io.Writer, s model.Session) {
 	}
 	if c := m[model.MetaCostUSD]; c != "" {
 		cost := "$" + c
-		if m[model.MetaCostEstimated] != "" {
+		if m[model.MetaHermesCostStatus] != "actual" {
 			cost += " est."
 		}
 		usage = append(usage, cost)

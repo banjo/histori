@@ -19,6 +19,10 @@ import (
 // unknown fields, then re-emit the session on a tag edit; a map passes
 // through unchanged.
 const (
+	// MetaRepo is the repo ID (gitinfo.Info.ID): the same on every machine,
+	// where Session.GitRepo is a local path. Filled at ingest from git, not
+	// by the adapters.
+	MetaRepo             = "repo"
 	MetaGitBranch        = "git_branch"
 	MetaProvider         = "provider"
 	MetaAgent            = "agent"
@@ -27,18 +31,18 @@ const (
 	MetaTokensReasoning  = "tokens_reasoning"
 	MetaTokensCacheRead  = "tokens_cache_read"
 	MetaTokensCacheWrite = "tokens_cache_write"
-	MetaCostUSD          = "cost_usd"
-	MetaCostEstimated    = "cost_estimated"
-	MetaToolCalls        = "tool_calls"
-	MetaAPICalls         = "api_calls"
-	MetaArchived         = "archived"
-	MetaProject          = "project"
-	MetaVCS              = "vcs"
-	MetaLinesAdded       = "lines_added"
-	MetaLinesRemoved     = "lines_removed"
-	MetaFilesChanged     = "files_changed"
-	MetaUser             = "user"
-	MetaUserID           = "user_id"
+	// MetaCostUSD is the harness's price of the session: an estimate from
+	// its price table, except when hermes.cost_status says "actual".
+	MetaCostUSD      = "cost_usd"
+	MetaToolCalls    = "tool_calls"
+	MetaAPICalls     = "api_calls"
+	MetaArchived     = "archived"
+	MetaLinesAdded   = "lines_added"
+	MetaLinesRemoved = "lines_removed"
+	MetaFilesChanged = "files_changed"
+	MetaUser         = "user"
+	MetaUserID       = "user_id"
+	MetaVCS          = "vcs"
 
 	// Harness extras are MetaHermes or MetaOpencode plus a name.
 	MetaHermes   = "hermes."

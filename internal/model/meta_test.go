@@ -17,9 +17,9 @@ func TestSetMeta(t *testing.T) {
 	SetCost(m, "tiny", 1e-9)
 	SetCost(m, "whole", 2)
 	SetFlag(m, MetaArchived, false)
-	SetFlag(m, MetaCostEstimated, true)
+	SetFlag(m, MetaArchived, true)
 	want := map[string]string{MetaProvider: "anthropic", MetaToolCalls: "42", MetaCostUSD: "1.23",
-		"whole": "2", MetaCostEstimated: "1"}
+		"whole": "2", MetaArchived: "1"}
 	if !reflect.DeepEqual(m, want) {
 		t.Fatalf("got %v, want %v", m, want)
 	}

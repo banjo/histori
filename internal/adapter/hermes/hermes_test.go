@@ -333,7 +333,7 @@ func TestMetadataMapping(t *testing.T) {
 		"source": "telegram", "session_key": "agent:main:telegram:dm:333", "chat_id": "333", "chat_type": "dm",
 		model.MetaGitBranch: "feat/budget", model.MetaProvider: "openrouter",
 		model.MetaTokensIn: "1200", model.MetaTokensOut: "340", model.MetaTokensReasoning: "56",
-		model.MetaTokensCacheRead: "7800", model.MetaCostUSD: "0.0123", model.MetaCostEstimated: "1",
+		model.MetaTokensCacheRead: "7800", model.MetaCostUSD: "0.0123",
 		model.MetaToolCalls: "3", model.MetaAPICalls: "4", model.MetaArchived: "1",
 		model.MetaUser: "Test User", model.MetaUserID: "4242",
 		model.MetaHermesChatName: "Budget DM", model.MetaHermesChatTopic: "Q4 budget", model.MetaHermesScopeID: "scope-1",
@@ -374,7 +374,7 @@ func TestMetadataMapping(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := readAll(t, a, src, "20261218_100500_tele0001", "").Session.Meta
-	if m[model.MetaCostUSD] != "0.5" || m[model.MetaCostEstimated] != "" || m[model.MetaUserID] != "col-user" ||
+	if m[model.MetaCostUSD] != "0.5" || m[model.MetaUserID] != "col-user" ||
 		m[model.MetaUser] != "" || m[model.MetaHermesChatName] != "" || m[model.MetaArchived] != "" {
 		t.Errorf("after update: %v", m)
 	}

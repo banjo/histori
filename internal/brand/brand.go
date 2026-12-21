@@ -13,6 +13,9 @@ const (
 	RepoURL = "https://github.com/" + Repo
 	// ReleasesURL lists every published release.
 	ReleasesURL = RepoURL + "/releases"
+	// DefaultServer is the hosted instance `login` uses when no server is
+	// given or configured.
+	DefaultServer = "https://histori.banjoanton.com"
 	// EnvPrefix prefixes every environment variable (HISTORI_DATA, ...).
 	EnvPrefix = "HISTORI"
 	// ProtocolHeader carries the sync protocol version on every /v1 request.

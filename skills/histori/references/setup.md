@@ -24,8 +24,9 @@ Each step ends on an observable state; check it before the next.
    default; deploying one: `docs/deploy.md` in the repo, accounts via
    `histori serve user add <email>` on the server, which prints a passkey
    sign-up link). These steps need the person:
-   - `histori login <server-url>`: they approve in a browser with their
-     passkey. `--no-browser` only prints the link. Done when it prints
+   - `histori login [server-url]`: they approve in a browser with their
+     passkey. Without a URL it uses the configured server, else the hosted
+      `https://histori.banjoanton.com`. `--no-browser` only prints the link. Done when it prints
      `signed in to <server>`.
    - First machine on the account: `histori setup`, run by the user in their
      own terminal. It shows the 24 recovery words once and asks for two back;

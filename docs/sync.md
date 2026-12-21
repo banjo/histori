@@ -18,6 +18,9 @@ On a terminal, `setup` ends with "Keep this machine in sync in the
 background? [Y/n]" and installs the background service; otherwise it
 prints the command. `histori login` alone installs nothing.
 
+`histori login` without a URL uses `$HISTORI_SERVER_URL` or `[server] url`,
+and otherwise the hosted `https://histori.banjoanton.com`.
+
 `histori sync` does one round (ingest, push, pull) and exits.
 `histori devices` lists signed-in machines; `histori logout` revokes this
 one. A watching machine is nudged by the server (Server-Sent Events) and

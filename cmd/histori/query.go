@@ -26,10 +26,10 @@ const (
 	usageNotTag   = "skip sessions with this tag (repeatable)"
 	usageLocal    = "only sessions this machine keeps local ([sync] push rules)"
 	usageOrigin   = "only sessions created on this machine (local) or on others (remote)"
-	usageRepo     = "only sessions in this git repo (path or base name)"
+	usageRepo     = "only sessions in this git repo (ID like github.com/owner/name, name, path or base name)"
 	usageBranch   = "only sessions on this git branch"
 	usageCwd      = "only sessions whose working directory is this one or below it"
-	usageModel    = "only sessions whose model contains this (any case)"
+	usageModel    = "only sessions whose model contains this (ignores case, . and _)"
 )
 
 // originFlag is --origin: "local" or "remote", checked as the flag is
@@ -94,7 +94,7 @@ func (f *filterFlags) register(cmd *cobra.Command, defLimit int) {
 	f.registerPlace(cmd)
 	cmd.Flags().StringVar(&f.since, "since", "", usageSince)
 	cmd.Flags().IntVar(&f.limit, "limit", defLimit, usageLimit)
-	cmd.Flags().BoolVar(&f.all, "all", false, "include cron sessions")
+	cmd.Flags().BoolVar(&f.all, "all", false, "include cron and empty sessions")
 	cmd.Flags().BoolVar(&f.localOnly, "local-only", false, usageLocal)
 }
 

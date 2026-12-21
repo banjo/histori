@@ -125,7 +125,7 @@ func resumeCmd(a *app) *cobra.Command {
 	ff.registerTags(cmd)
 	ff.registerSource(cmd)
 	cmd.Flags().StringVar(&ff.since, "since", "", usageSince)
-	cmd.Flags().BoolVar(&ff.all, "all", false, "include cron sessions")
+	cmd.Flags().BoolVar(&ff.all, "all", false, "include cron and empty sessions")
 	f := cmd.Flags()
 	f.StringVar(&o.in, "in", "", "harness to continue in: opencode or hermes (default [resume] target, opencode)")
 	f.StringVar(&o.cwd, "cwd", "", "directory to start the harness in (must exist)")

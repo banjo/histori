@@ -1,6 +1,6 @@
-# The gate every push to main passes: gofmt, vet, race tests, a
-# cross-compile for the release targets (CGO off, pure Go), and a gitleaks
-# scan of the full history.
+# The gate every push to main passes: gofmt, vet, race tests (in parallel
+# shards, see scripts/test-shard.sh), a cross-compile for the release
+# targets (CGO off, pure Go), and a gitleaks scan of the full history.
 name: CI
 
 on:
@@ -17,9 +17,26 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  gate:
+  test:
+    name: test (${{ matrix.shard }}/5)
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - name: go test -race
+        run: scripts/test-shard.sh ${{ matrix.shard }} 5
+
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -32,12 +49,23 @@ jobs:
           if [ -n "$out" ]; then echo "::error::gofmt needed:"; echo "$out"; exit 1; fi
       - name: go vet
         run: go vet ./...
-      - name: go test
-        run: go test -race ./...
       - name: build linux/amd64
         run: CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o dist/histori-linux-amd64 ./cmd/histori
       - name: build darwin/arm64
         run: CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -o dist/histori-darwin-arm64 ./cmd/histori
+
+  gate:
+    # The required check: green when lint, builds and every test shard are.
+    needs: [lint, test]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: lint and test shards
+        if: needs.lint.result != 'success' || needs.test.result != 'success'
+        run: |
+          echo "::error::lint: ${{ needs.lint.result }}, test: ${{ needs.test.result }}"
+          exit 1
+      - run: echo ok
 
   commits:
     # Every commit subject is a conventional commit, so

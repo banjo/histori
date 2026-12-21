@@ -103,6 +103,9 @@ func table(st index.StorageStats, name string) int64 {
 // TestSyntheticPolicyReduces: on a small synthetic store the built-in
 // policy stores and indexes much less than storing every tool in full.
 func TestSyntheticPolicyReduces(t *testing.T) {
+	if raceEnabled {
+		t.Skip("storage measurement, no concurrency; ~20x slower under -race (CI runs it without)")
+	}
 	dir := t.TempDir()
 	home, n := synthHome(t, dir, hermestest.Synthetic{Sessions: 24, TurnsPerSession: 5, Seed: 7})
 	full := measure(t, filepath.Join(dir, "full"), home, noPolicy)

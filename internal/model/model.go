@@ -19,7 +19,9 @@ type Harness string
 const (
 	HarnessHermes   Harness = "hermes"
 	HarnessOpencode Harness = "opencode"
-	HarnessFake     Harness = "fake"
+	// HarnessClaudeCode is Claude Code (the claudecode adapter).
+	HarnessClaudeCode Harness = "claudecode"
+	HarnessFake       Harness = "fake"
 )
 
 // Role is a normalized message role.

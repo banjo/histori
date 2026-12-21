@@ -29,15 +29,20 @@ func Head(path string, limit int, fn func(line []byte) (done bool)) error {
 	}
 	defer f.Close()
 	r := bufio.NewReaderSize(io.LimitReader(f, int64(limit)), 64<<10)
+	long := false // inside a line longer than the buffer: skipped
 	for {
 		line, err := r.ReadSlice('\n')
-		if err != nil {
-			// The end of the limit or the file, an incomplete line, or
-			// a line longer than the buffer: stop here.
-			if err == io.EOF || err == bufio.ErrBufferFull {
-				return nil
-			}
+		switch {
+		case errors.Is(err, bufio.ErrBufferFull):
+			long = true
+			continue
+		case errors.Is(err, io.EOF):
+			return nil // the end of the limit or the file, or an incomplete line
+		case err != nil:
 			return err
+		case long:
+			long = false
+			continue
 		}
 		if fn(line[:len(line)-1]) {
 			return nil

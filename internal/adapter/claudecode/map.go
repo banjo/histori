@@ -16,12 +16,21 @@ import (
 // API request records, account rows, attachments and tool-result
 // payloads, is never decoded beyond its type.
 type row struct {
-	Type             string          `json:"type"`
-	Subtype          string          `json:"subtype"`
-	UUID             string          `json:"uuid"`
-	SessionID        string          `json:"sessionId"`
-	Timestamp        string          `json:"timestamp"`
-	Cwd              string          `json:"cwd"`
+	Type           string `json:"type"`
+	Subtype        string `json:"subtype"`
+	UUID           string `json:"uuid"`
+	SessionID      string `json:"sessionId"`
+	Timestamp      string `json:"timestamp"`
+	Cwd            string `json:"cwd"`
+	GitBranch      string `json:"gitBranch"`
+	Version        string `json:"version"`
+	Entrypoint     string `json:"entrypoint"`
+	PermissionMode string `json:"permissionMode"`
+	RequestID      string `json:"requestId"`
+	AgentID        string `json:"agentId"`
+	ForkedFrom     *struct {
+		SessionID string `json:"sessionId"`
+	} `json:"forkedFrom"`
 	IsMeta           bool            `json:"isMeta"`
 	IsCompactSummary bool            `json:"isCompactSummary"`
 	Origin           *rowOrigin      `json:"origin"`
@@ -46,6 +55,12 @@ type apiMessage struct {
 	ID      string          `json:"id"`
 	Model   string          `json:"model"`
 	Content json.RawMessage `json:"content"`
+	Usage   *struct {
+		InputTokens              int64 `json:"input_tokens"`
+		OutputTokens             int64 `json:"output_tokens"`
+		CacheReadInputTokens     int64 `json:"cache_read_input_tokens"`
+		CacheCreationInputTokens int64 `json:"cache_creation_input_tokens"`
+	} `json:"usage"`
 }
 
 type block struct {

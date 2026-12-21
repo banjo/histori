@@ -69,7 +69,7 @@ func (g *ingester) stored(uid string) ([]model.Message, model.Session) {
 // every line boundary and inside lines) stores the same messages, ords
 // and metadata as one full read, and the second read is an append.
 func TestIncrementalSplits(t *testing.T) {
-	for _, fixture := range []string{"basic.jsonl", "noise.jsonl"} {
+	for _, fixture := range []string{"basic.jsonl", "noise.jsonl", "compact.jsonl"} {
 		full, err := os.ReadFile(filepath.Join("testdata", fixture))
 		if err != nil {
 			t.Fatal(err)

@@ -430,10 +430,3 @@ func (a *Adapter) Read(_ context.Context, src adapter.Source, ref adapter.Sessio
 	return adapter.Delta{Session: a.session(src, t, &st), Replace: b.Replace, Messages: p.msgs,
 		Checkpoint: next.encode(), Revision: b.Revision}, nil
 }
-
-// session builds the session row from the state.
-func (a *Adapter) session(src adapter.Source, t transcript, st *state) model.Session {
-	s := model.Session{UID: src.UID(t.id), Harness: model.HarnessClaudeCode, HostID: src.Host.ID, HostName: src.Host.Name,
-		Profile: src.Profile, NativeID: t.id, Platform: "cli", Cwd: st.Cwd, StartedAt: st.Started, Meta: map[string]string{}}
-	return s
-}

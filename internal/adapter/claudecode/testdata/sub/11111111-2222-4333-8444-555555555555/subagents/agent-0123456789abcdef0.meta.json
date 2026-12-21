@@ -1,0 +1,1 @@
+{"agentType": "Explore", "description": "Find lorem files", "toolUseId": "toolu_x", "spawnDepth": 1, "model": "claude-haiku-5-5", "isBuiltIn": true, "finished": true}

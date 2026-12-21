@@ -9,7 +9,7 @@ import (
 // names; docs/storage.md documents them.
 //
 // Core keys are unprefixed and mean the same for every harness. Harness
-// extras carry the MetaHermes or MetaOpencode prefix. Values are strings:
+// extras carry their harness's prefix (MetaHermes, MetaOpencode, …). Values are strings:
 // counts are decimal, flags are "1", and a key is absent (never empty or
 // zero) when the source has no value, so a session without new data keeps
 // its MetaHash.
@@ -44,9 +44,10 @@ const (
 	MetaUserID       = "user_id"
 	MetaVCS          = "vcs"
 
-	// Harness extras are MetaHermes or MetaOpencode plus a name.
-	MetaHermes   = "hermes."
-	MetaOpencode = "opencode."
+	// Harness extras are the harness's prefix plus a name.
+	MetaHermes     = "hermes."
+	MetaOpencode   = "opencode."
+	MetaClaudeCode = "claudecode."
 
 	MetaHermesChatName    = MetaHermes + "chat_name"
 	MetaHermesChatTopic   = MetaHermes + "chat_topic"
@@ -62,6 +63,15 @@ const (
 	MetaOpencodeWorkspaceID  = MetaOpencode + "workspace_id"
 	MetaOpencodeModelVariant = MetaOpencode + "model_variant"
 	MetaOpencodeShared       = MetaOpencode + "shared"
+
+	// MetaClaudeCodeEntrypoint is how Claude Code was started (cli,
+	// sdk-cli, sdk-ts, …): metadata only, not a scope rule.
+	MetaClaudeCodeEntrypoint     = MetaClaudeCode + "entrypoint"
+	MetaClaudeCodeVersion        = MetaClaudeCode + "version"
+	MetaClaudeCodePermissionMode = MetaClaudeCode + "permission_mode"
+	MetaClaudeCodePRURL          = MetaClaudeCode + "pr_url"
+	MetaClaudeCodeCompactions    = MetaClaudeCode + "compactions"
+	MetaClaudeCodeAgentID        = MetaClaudeCode + "agent_id"
 )
 
 // SetMeta sets m[k] = v unless v is empty.

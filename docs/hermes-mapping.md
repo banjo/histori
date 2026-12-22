@@ -205,10 +205,17 @@ false`, `label`, `context_edit`, `model_change`/`thinking_level_change`
 **Branches.** pi keeps a session's `/tree` branches in one file and never
 stores which one is current. histori keeps every entry in file order. When
 an entry's `parentId` is not the previous entry's `id`, a branch starts
-there: the next message is preceded by a `system` message `branch:
-continues from an earlier point` (UID `branch:<entry id>`). So search finds
-abandoned branches too, and `show` and `histori resume` replay all of them
-in file order.
+there: the next message is preceded by a `system` message (UID
+`branch:<entry id>`) that names the message the branch continues after,
+the one the entry's parent maps to (or the nearest ancestor that maps to
+one): `branch: continues after the user message "<first 60 characters>"`,
+likewise `the assistant message`, `the assistant's tool call (<names>)`,
+`the <tool> result`, `the summary`; with no such ancestor, `branch:
+continues from the start of the session`. It quotes rather than numbers
+the message because histori's message ordinals are assigned by the index,
+not the adapter, and `show` prints none. So search finds abandoned
+branches too, and `show` and `histori resume` replay all of them in file
+order.
 
 **Scope.** `exclude_cwd` (default `["/tmp", "/private/tmp"]`, `~` and
 globs allowed) against the header `cwd`, as for Claude Code.

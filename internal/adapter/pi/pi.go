@@ -334,7 +334,7 @@ func (a *Adapter) Read(ctx context.Context, src adapter.Source, ref adapter.Sess
 	if b.Replace {
 		st = state{}
 	}
-	p := parser{sessionUID: src.UID(ref.NativeID), st: &st}
+	p := parser{sessionUID: src.UID(ref.NativeID), st: &st, prior: func() map[string]node { return priorNodes(path) }}
 	for k, l := range b.Lines {
 		if l.Data != nil {
 			p.line(k, l.Data)
@@ -346,4 +346,24 @@ func (a *Adapter) Read(ctx context.Context, src adapter.Source, ref adapter.Sess
 	}
 	return adapter.Delta{Session: a.session(src, ref.NativeID, &st), Replace: b.Replace, Messages: p.msgs,
 		Checkpoint: next.encode(), Revision: b.Revision}, nil
+}
+
+// priorNodes maps the whole file again, for the branch points an append
+// read does not hold (branches are rare, so this is too). On an error it
+// returns none: the marker then says the branch starts from the start.
+func priorNodes(path string) map[string]node {
+	b, err := jsonl.Read(path, jsonl.Cursor{}, 0)
+	if err != nil {
+		return map[string]node{}
+	}
+	p := parser{st: &state{}}
+	for k, l := range b.Lines {
+		if l.Data != nil {
+			p.line(k, l.Data)
+		}
+	}
+	if p.nodes == nil {
+		return map[string]node{}
+	}
+	return p.nodes
 }

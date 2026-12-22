@@ -98,7 +98,8 @@ func TestReadBasic(t *testing.T) {
 
 // TestBranches: every entry is kept in file order; a marker precedes the
 // first message of each branch, including one whose first entry is not
-// a message.
+// a message, and quotes the message the branch continues after (the
+// nearest ancestor that is one).
 func TestBranches(t *testing.T) {
 	a, src, _ := install(t, "tree.jsonl")
 	d := read(t, a, src, "")
@@ -111,14 +112,14 @@ func TestBranches(t *testing.T) {
 		"assistant:b0000003:first answer",
 		"user:b0000004:abandoned follow-up",
 		"assistant:b0000005:abandoned answer",
-		"system:branch:b0000006:" + BranchMarker,
+		"system:branch:b0000006:branch: continues after the assistant message \"first answer\"",
 		"summary:b0000006:lorem branch summary",
 		"user:b0000007:second try question",
 		"tool:b000000a:$ git status\nnothing to commit\n(exit code 1)",
 		"system:b000000b:visible extension note",
 		"assistant:b000000e:second answer",
 		"summary:b000000f:lorem compaction summary",
-		"system:branch:b0000010:" + BranchMarker,
+		"system:branch:b0000010:" + BranchFromStart,
 		"user:b0000011:third branch question",
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -278,12 +279,35 @@ func TestRewriteAndTreeAppend(t *testing.T) {
 	}
 	appendLine(msg("e0000002", "c0000008", "retry from earlier"))
 	d = g.run()
-	if d.Replace || len(d.Messages) != 2 || d.Messages[0].UID != "branch:e0000002" || d.Messages[0].Text != BranchMarker {
+	if d.Replace || len(d.Messages) != 2 || d.Messages[0].UID != "branch:e0000002" ||
+		d.Messages[0].Text != `branch: continues after the assistant message "dolor sit amet"` {
 		t.Fatalf("branch append: replace %v %+v", d.Replace, briefs(d.Messages))
 	}
 	ms, _ = g.stored()
 	if len(ms) != 13 || ms[11].UID != "branch:e0000002" || ms[12].Ord != 12 {
 		t.Fatalf("stored: %+v", briefs(ms))
+	}
+	// Branch points before this read: a tool call, a tool result, and a
+	// long user message (quoted short, on one line).
+	long := "lorem ipsum dolor sit amet,\nconsectetur adipiscing elit, sed do eiusmod tempor incididunt"
+	appendLine(msg("e0000003", "e0000002", long))
+	appendLine(msg("e0000004", "c0000006", "after the call"))
+	appendLine(msg("e0000005", "c0000007", "after the result"))
+	appendLine(msg("e0000006", "e0000003", "after the long one"))
+	d = g.run()
+	var got []string
+	for _, m := range d.Messages {
+		if m.Role == model.RoleSystem {
+			got = append(got, m.Text)
+		}
+	}
+	want := []string{
+		"branch: continues after the assistant's tool call (bash)",
+		`branch: continues after the bash result "total 0"`,
+		`branch: continues after the user message "lorem ipsum dolor sit amet, consectetur adipiscing elit, sed…"`,
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("markers\n got %q\nwant %q", got, want)
 	}
 }
 

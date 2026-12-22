@@ -112,10 +112,56 @@ func parseTime(s string) time.Time {
 	return t.UTC()
 }
 
-// BranchMarker is the text of the system message that precedes the first
-// message of a branch (an entry that does not continue the one before it
-// in the file).
-const BranchMarker = "branch: continues from an earlier point"
+// The system message that precedes the first message of a branch (an
+// entry that does not continue the one before it in the file) is
+// BranchMarker plus where the branch continues: after the message its
+// parent entry maps to (the nearest ancestor that maps to one), quoted,
+// or BranchFromStart when no ancestor does.
+const (
+	BranchMarker    = "branch: continues after "
+	BranchFromStart = "branch: continues from the start of the session"
+	quoteLen        = 60
+)
+
+// node is what a branch marker needs of an entry: its parent and, if it
+// maps to a message, how the marker names that message.
+type node struct {
+	parent string
+	desc   string
+}
+
+// describe names a message for a branch marker, plain text.
+func describe(m *model.Message) string {
+	q := func(s string) string {
+		s = strings.Join(strings.Fields(s), " ")
+		if r := []rune(s); len(r) > quoteLen {
+			s = strings.TrimSpace(string(r[:quoteLen])) + "…"
+		}
+		return `"` + s + `"`
+	}
+	switch m.Role {
+	case model.RoleUser:
+		return "the user message " + q(m.Text)
+	case model.RoleAssistant:
+		switch {
+		case m.Text != "":
+			return "the assistant message " + q(m.Text)
+		case len(m.ToolCalls) > 0:
+			names := make([]string, len(m.ToolCalls))
+			for i, c := range m.ToolCalls {
+				names[i] = c.Name
+			}
+			return "the assistant's tool call (" + strings.Join(names, ", ") + ")"
+		default:
+			return "the assistant reasoning " + q(m.Reasoning)
+		}
+	case model.RoleTool:
+		return "the " + m.ToolName + " result " + q(m.Text)
+	case model.RoleSummary:
+		return "the summary " + q(m.Text)
+	}
+	return "the message " + q(m.Text)
+}
 
 // group is an assistant message whose tool calls still wait for results.
 type group struct {
@@ -131,6 +177,34 @@ type parser struct {
 	st         *state
 	msgs       []model.Message
 	open       *group
+	// nodes are the entries read so far; prior returns those before the
+	// read (an append read resolves an older branch point there).
+	nodes map[string]node
+	prior func() map[string]node
+	prev  map[string]node
+}
+
+// branchText is the marker for a branch whose first entry has parent.
+func (p *parser) branchText(parent string) string {
+	for range 1 << 20 { // a bound, should ids ever form a cycle
+		if parent == "" {
+			break
+		}
+		n, ok := p.nodes[parent]
+		if !ok {
+			if p.prev == nil && p.prior != nil {
+				p.prev = p.prior()
+			}
+			if n, ok = p.prev[parent]; !ok {
+				break
+			}
+		}
+		if n.desc != "" {
+			return BranchMarker + n.desc
+		}
+		parent = n.parent
+	}
+	return BranchFromStart
 }
 
 // line maps one complete line (k is its index in the batch).
@@ -152,17 +226,25 @@ func (p *parser) line(k int, data []byte) {
 		parent = *e.ParentID
 	}
 	if p.st.Seen && parent != p.st.PrevID {
-		p.st.Branch = &pending{ID: e.ID, Time: e.Timestamp}
+		p.st.Branch = &pending{ID: e.ID, Time: e.Timestamp, Text: p.branchText(parent)}
 	}
 	p.st.Seen, p.st.PrevID = true, e.ID
 	p.st.observe(&e)
 	m, ok := p.mapEntry(&e)
+	if p.nodes == nil {
+		p.nodes = map[string]node{}
+	}
+	n := node{parent: parent}
+	if ok {
+		n.desc = describe(&m.Message)
+	}
+	p.nodes[e.ID] = n
 	if !ok {
 		return
 	}
 	if b := p.st.Branch; b != nil {
 		p.open = nil
-		p.add(model.Message{UID: "branch:" + b.ID, Role: model.RoleSystem, Text: BranchMarker, Time: parseTime(b.Time)})
+		p.add(model.Message{UID: "branch:" + b.ID, Role: model.RoleSystem, Text: b.Text, Time: parseTime(b.Time)})
 		p.st.Branch = nil
 	}
 	if m.Role == model.RoleTool && m.ToolCallID != "" && p.result(m.ToolCallID, m.status) {

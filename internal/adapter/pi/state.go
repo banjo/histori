@@ -37,6 +37,7 @@ type state struct {
 type pending struct {
 	ID   string `json:"id"`
 	Time string `json:"time"`
+	Text string `json:"text"`
 }
 
 func (s *state) header(e *entry) {

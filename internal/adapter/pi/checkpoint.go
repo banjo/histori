@@ -9,7 +9,7 @@ import (
 
 // checkpointVersion goes up when the checkpoint or the mapping changes in
 // a way an append cannot continue from.
-const checkpointVersion = 2
+const checkpointVersion = 3
 
 // checkpoint is where the next Read resumes and the state at that point.
 type checkpoint struct {

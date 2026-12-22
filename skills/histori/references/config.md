@@ -66,9 +66,12 @@ pi (`adapters.pi`) is off the same way (`adapters.pi.enabled true`, restart).
 `sessionDir` in `<agent dir>/settings.json`, else `<agent dir>/sessions`
 (agent dir: `$PI_CODING_AGENT_DIR`, else `~/.pi/agent`). `exclude_cwd` works
 as for Claude Code. Every `/tree` branch of a pi session is kept, in file
-order; a system message `branch: continues from an earlier point` marks
-where a branch starts, so a transcript or a `histori resume` holds the
-abandoned branches too. A `/fork` is a fork of its source session.
+order; a system message `branch: continues after the user message "..."`
+(or the assistant message, tool call, tool result or summary it hangs off,
+quoted to 60 characters) marks where a branch starts and which earlier
+message it continues from, so a transcript or a `histori resume` holds the
+abandoned branches too. To read one branch, follow the quote back to that
+message. A `/fork` is a fork of its source session.
 
 ## Removing a session
 

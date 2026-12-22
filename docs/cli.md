@@ -19,6 +19,12 @@ do with a plain command.
 
 `--json` output never has colors or extra lines. Errors go to stderr.
 
+When stdout and stderr are both terminals (and plain mode is off), an
+`ingest` (and `ingest --rebuild`) that runs longer than a second shows a
+progress bar per source on stderr (`hermes  ████░░░░  312/862 sessions`)
+and erases it before printing its usual summary. A pipe, plain mode, the
+background service and an agent never see it.
+
 Full-screen commands never fall back to a half-drawn UI. Without a
 terminal, `browse`, `settings` and `resume` without a session exit 2 with
 a hint, and `status --watch` is a usage error (exit 1).

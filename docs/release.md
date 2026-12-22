@@ -59,27 +59,6 @@ them to the top of the release body (`gh release view <tag> --json body
 -q .body`, prepend, `gh release edit <tag> --notes-file …`) and remove
 them here in the next commit.
 
-### New adapters: Claude Code and pi (off by default)
-
-- histori can now ingest [Claude Code](https://claude.com/claude-code)
-  transcripts (`~/.claude/projects`) and [pi](https://github.com/badlogic/pi-mono)
-  sessions (`~/.pi/agent/sessions`). Both adapters are **off by default**:
-  upgrading never ingests or pushes these sessions on its own.
-- Turn them on in `histori settings`, or with
-  `histori config set adapters.claudecode.enabled true` (or
-  `adapters.pi.enabled`), then `histori service restart`. A fresh
-  `histori init` lists them in the agent picker and pre-selects the ones
-  it finds; `--adapters` accepts `claudecode` and `pi`.
-- Once on, their sessions are pushed to the sync server like any other,
-  unless the machine has `[sync] push = false` or a `[[sync.rules]]`
-  entry withholds them. Sessions whose cwd is under `/tmp` are skipped
-  (`exclude_cwd`), and so are Claude Code sessions started inside
-  `~/.hermes` (`include_hermes = false`).
-- Older clients (v0.1.5 and earlier) show synced Claude Code and pi
-  sessions in `list`, `show`, `search` and `resume`, but cannot filter by
-  them in the browse harness picker or complete them for `--harness`. No
-  minimum version is needed.
-
 ## Cutting a release
 
 1. Make sure `main` is green in CI (gofmt, vet, race tests).

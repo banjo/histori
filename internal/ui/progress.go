@@ -102,9 +102,9 @@ func (p *Progress) Update(key, label string, done, total int) {
 }
 
 // Close erases the bars and restores the cursor; it is safe to call more
-// than once and when nothing was drawn.
+// than once, on nil, and when nothing was drawn.
 func (p *Progress) Close() {
-	if p.drawn == 0 {
+	if p == nil || p.drawn == 0 {
 		return
 	}
 	io.WriteString(p.w, p.home()+ansi.EraseScreenBelow+ansi.ShowCursor)

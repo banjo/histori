@@ -5,11 +5,43 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/charmbracelet/colorprofile"
 	"github.com/spf13/cobra"
 
 	"github.com/banjo/histori/internal/adapters"
 	"github.com/banjo/histori/internal/brand"
+	"github.com/banjo/histori/internal/ingest"
+	"github.com/banjo/histori/internal/model"
+	"github.com/banjo/histori/internal/ui"
 )
+
+// progressDelay is how long ingest runs before its progress bars appear;
+// tests change it.
+var progressDelay = ui.ProgressDelay
+
+// ingestProgress shows eng's progress as bars on stderr when a person
+// watches a terminal: stdout and stderr are terminals, TERM is not dumb
+// and plain mode is off. Otherwise (pipes, agents, the background service,
+// HISTORI_PLAIN) it returns nil and eng reports to nobody. Close the
+// result (nil is fine) before printing anything else.
+func (a *app) ingestProgress(eng *ingest.Engine) *ui.Progress {
+	if !a.mode.Styled || !a.mode.ErrStyled {
+		return nil
+	}
+	profile := a.mode.Profile
+	if !a.mode.Color {
+		profile = colorprofile.NoTTY
+	}
+	p := ui.NewProgress(a.errOut, profile, ui.ProgressOptions{Delay: progressDelay})
+	eng.OnProgress = func(e ingest.Progress) {
+		label := e.Adapter
+		if e.Profile != "" && e.Profile != model.DefaultProfile {
+			label += " " + e.Profile
+		}
+		p.Update(e.Source, label, e.Done, e.Total)
+	}
+	return p
+}
 
 func ingestCmd(a *app) *cobra.Command {
 	var only []string
@@ -48,7 +80,10 @@ messages, tags and checkpoints alone.`,
 					return err
 				}
 			}
+			bar := a.ingestProgress(eng)
+			defer bar.Close()
 			st, err := eng.Run(cmd.Context(), only)
+			bar.Close() // before anything else is printed
 			line := st.String()
 			if refreshMeta && st.Refreshed == 0 {
 				line += ", 0 metadata refreshed"

@@ -50,10 +50,11 @@ func TestIngestProgressTerminal(t *testing.T) {
 		t.Fatalf("no hermes bar: %q", got)
 	}
 
-	// --rebuild shows it too; stdout keeps its lines.
+	// --rebuild shows it too (redraws are throttled, so which counts appear
+	// depends on speed); stdout keeps its lines.
 	out, errOut, code = m.run("", "ingest", "--rebuild")
 	if code != 0 || strings.Contains(out, "\x1b") || !strings.HasPrefix(out, "0 sessions changed, 0 messages\n") ||
-		!strings.Contains(ansi.Strip(errOut), "11/11 sessions") {
+		!strings.Contains(ansi.Strip(errOut), "/11 sessions") {
 		t.Fatalf("rebuild: exit %d %q %q", code, out, errOut)
 	}
 }

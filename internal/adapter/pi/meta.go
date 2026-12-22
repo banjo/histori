@@ -71,9 +71,9 @@ func (a *Adapter) ReadMeta(ctx context.Context, src adapter.Source, ids []string
 		}
 		st := state{}
 		p := parser{sessionUID: src.UID(id), st: &st}
-		for _, l := range b.Lines {
+		for k, l := range b.Lines {
 			if l.Data != nil {
-				p.line(l.Data)
+				p.line(k, l.Data)
 			}
 		}
 		out[id] = a.session(src, id, &st)

@@ -193,7 +193,7 @@ assistant messages).
 | `Message.UID` | the entry `id` |
 | `user` | `user` messages (string or text blocks; images as `[image]`) |
 | `assistant` | `text` → Text, `thinking` → Reasoning (not `redacted` ones; `thinkingSignature` is never read), `toolCall` → ToolCalls (`id`, `name`, `arguments` JSON) |
-| `tool` | `toolResult` (ToolCallID, ToolName, text); `bashExecution` (the user's `!command`) as a tool message named `bash`: `$ <command>`, the output, and the exit code when not 0 |
+| `tool` | `toolResult` (ToolCallID, ToolName, text; `isError` marks the call's status `error`, else `completed`); `bashExecution` (the user's `!command`) as a tool message named `bash`: `$ <command>`, the output, and the exit code when not 0 |
 | `summary` | `compaction` and `branch_summary` entries (`summary`) |
 | `system` | `custom_message` entries with `display: true`; the branch marker below |
 
@@ -218,4 +218,9 @@ checkpoint holds the byte offset, the line digests, the previous entry's
 id and the session totals. pi appends one line per entry; when it rewrites
 a file (a migration to a newer format gives every entry a new id; a corrupt
 file is reset), line 1 or the checkpoint line no longer matches and the
-session is replaced. No entry spans two lines, so there is no rewind.
+session is replaced. No entry spans two lines, but a tool result sets its
+call's status on the assistant message: when a read ends while an
+assistant message still waits for a result, the checkpoint rewinds to that
+message, and the next read emits it again under the same UID (updated in
+place) with the status set. A call that never gets a result (the turn was
+interrupted) keeps no status once a later message follows.

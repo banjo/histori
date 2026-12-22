@@ -60,6 +60,7 @@ type message struct {
 	// toolResult
 	ToolCallID string `json:"toolCallId"`
 	ToolName   string `json:"toolName"`
+	IsError    bool   `json:"isError"`
 	// bashExecution (the user's !command)
 	Command   string `json:"command"`
 	Output    string `json:"output"`
@@ -116,18 +117,29 @@ func parseTime(s string) time.Time {
 // in the file).
 const BranchMarker = "branch: continues from an earlier point"
 
+// group is an assistant message whose tool calls still wait for results.
+type group struct {
+	idx   int            // in parser.msgs
+	calls map[string]int // tool call ID -> index in ToolCalls, until its result
+	line  int            // its line's index in the batch (the rewind point)
+	snap  state          // the state before that line
+}
+
 // parser maps session entries to messages, in file order.
 type parser struct {
 	sessionUID string
 	st         *state
 	msgs       []model.Message
+	open       *group
 }
 
-func (p *parser) line(data []byte) {
+// line maps one complete line (k is its index in the batch).
+func (p *parser) line(k int, data []byte) {
 	var e entry
 	if len(strings.TrimSpace(string(data))) == 0 || json.Unmarshal(data, &e) != nil {
 		return
 	}
+	snap := p.st.clone()
 	if e.Type == "session" {
 		p.st.header(&e)
 		return
@@ -144,13 +156,47 @@ func (p *parser) line(data []byte) {
 	}
 	p.st.Seen, p.st.PrevID = true, e.ID
 	p.st.observe(&e)
-	if m, ok := p.mapEntry(&e); ok {
-		if b := p.st.Branch; b != nil {
-			p.add(model.Message{UID: "branch:" + b.ID, Role: model.RoleSystem, Text: BranchMarker, Time: parseTime(b.Time)})
-			p.st.Branch = nil
-		}
-		p.add(m)
+	m, ok := p.mapEntry(&e)
+	if !ok {
+		return
 	}
+	if b := p.st.Branch; b != nil {
+		p.open = nil
+		p.add(model.Message{UID: "branch:" + b.ID, Role: model.RoleSystem, Text: BranchMarker, Time: parseTime(b.Time)})
+		p.st.Branch = nil
+	}
+	if m.Role == model.RoleTool && m.ToolCallID != "" && p.result(m.ToolCallID, m.status) {
+		p.add(m.Message)
+		return
+	}
+	p.open = nil
+	p.add(m.Message)
+	if len(m.ToolCalls) > 0 {
+		g := &group{idx: len(p.msgs) - 1, calls: map[string]int{}, line: k, snap: snap}
+		for i, c := range m.ToolCalls {
+			g.calls[c.ID] = i
+		}
+		p.open = g
+	}
+}
+
+// result sets the status of the open group's call id; false if the
+// result is not for one of its calls.
+func (p *parser) result(id, status string) bool {
+	g := p.open
+	if g == nil {
+		return false
+	}
+	i, ok := g.calls[id]
+	if !ok {
+		return false
+	}
+	p.msgs[g.idx].ToolCalls[i].Status = status
+	delete(g.calls, id)
+	if len(g.calls) == 0 {
+		p.open = nil
+	}
+	return true
 }
 
 func (p *parser) add(m model.Message) {
@@ -158,27 +204,41 @@ func (p *parser) add(m model.Message) {
 	p.msgs = append(p.msgs, m)
 }
 
+// mapped is a mapped entry; status is a tool result's call status.
+type mapped struct {
+	model.Message
+	status string
+}
+
 // mapEntry maps one entry; ok is false for entries that are not messages.
-func (p *parser) mapEntry(e *entry) (model.Message, bool) {
+func (p *parser) mapEntry(e *entry) (mapped, bool) {
 	ts := parseTime(e.Timestamp)
 	switch e.Type {
 	case "compaction", "branch_summary":
 		if s := strings.TrimSpace(e.Summary); s != "" {
-			return model.Message{UID: e.ID, Role: model.RoleSummary, Text: s, Time: ts}, true
+			return mapped{Message: model.Message{UID: e.ID, Role: model.RoleSummary, Text: s, Time: ts}}, true
 		}
 	case "custom_message":
 		if t := strings.TrimSpace(contentText(e.Content)); e.Display && t != "" {
-			return model.Message{UID: e.ID, Role: model.RoleSystem, Text: t, Time: ts}, true
+			return mapped{Message: model.Message{UID: e.ID, Role: model.RoleSystem, Text: t, Time: ts}}, true
 		}
 	case "message":
 		var m message
 		if json.Unmarshal(e.Message, &m) != nil {
-			return model.Message{}, false
+			return mapped{}, false
 		}
 		p.st.message(&m)
-		return p.mapMessage(e.ID, ts, &m)
+		out, ok := p.mapMessage(e.ID, ts, &m)
+		mm := mapped{Message: out}
+		if m.Role == "toolResult" {
+			mm.status = "completed"
+			if m.IsError {
+				mm.status = "error"
+			}
+		}
+		return mm, ok
 	}
-	return model.Message{}, false
+	return mapped{}, false
 }
 
 func (p *parser) mapMessage(id string, ts time.Time, m *message) (model.Message, bool) {

@@ -79,14 +79,14 @@ func TestReadBasic(t *testing.T) {
 	want := []brief{
 		{UID: "a0000003", Role: "user", Text: "lorem please read the file"},
 		{UID: "a0000004", Role: "assistant", Reasoning: "pondering lorem", Model: m,
-			Calls: []model.ToolCall{{ID: "call_1", Name: "read", Input: `{"path":"README.md"}`}}},
+			Calls: []model.ToolCall{{ID: "call_1", Name: "read", Input: `{"path":"README.md"}`, Status: "completed"}}},
 		{UID: "a0000005", Role: "tool", Text: "lorem ipsum file body", CallID: "call_1", ToolName: "read"},
-		{UID: "a0000006", Role: "assistant", Model: m, Calls: []model.ToolCall{{ID: "call_2", Name: "bash", Input: `{"command":"ls -la"}`}}},
+		{UID: "a0000006", Role: "assistant", Model: m, Calls: []model.ToolCall{{ID: "call_2", Name: "bash", Input: `{"command":"ls -la"}`, Status: "error"}}},
 		{UID: "a0000007", Role: "tool", Text: "total 0", CallID: "call_2", ToolName: "bash"},
 		{UID: "a0000008", Role: "assistant", Text: "dolor sit amet", Model: m},
 		{UID: "a0000009", Role: "user", Text: "now write a file"},
 		{UID: "a000000a", Role: "assistant", Reasoning: "planning the write", Model: m,
-			Calls: []model.ToolCall{{ID: "call_3", Name: "write", Input: `{"path":"out.txt","content":"consectetur"}`}}},
+			Calls: []model.ToolCall{{ID: "call_3", Name: "write", Input: `{"path":"out.txt","content":"consectetur"}`, Status: "completed"}}},
 		{UID: "a000000b", Role: "tool", Text: "Successfully wrote 11 bytes", CallID: "call_3", ToolName: "write"},
 		{UID: "a000000c", Role: "assistant", Text: "done, lorem", Model: m},
 	}
@@ -284,5 +284,94 @@ func TestRewriteAndTreeAppend(t *testing.T) {
 	ms, _ = g.stored()
 	if len(ms) != 13 || ms[11].UID != "branch:e0000002" || ms[12].Ord != 12 {
 		t.Fatalf("stored: %+v", briefs(ms))
+	}
+}
+
+// TestToolStatusLaterRead: a call whose result is not written yet has no
+// status; the read rewinds to its assistant message, so the read that
+// sees the result stores the status. A call with two results waits for
+// both; a later message closes a call that never got one.
+func TestToolStatusLaterRead(t *testing.T) {
+	a, src, path := install(t, "basic.jsonl")
+	full, _ := os.ReadFile(path)
+	lines := strings.SplitAfter(string(full), "\n")
+	// Up to the assistant message a0000006 (call_2), before its result.
+	writeFile(t, path, strings.Join(lines[:7], ""))
+	g := newIngester(t, a, src)
+	d := g.run()
+	last := d.Messages[len(d.Messages)-1]
+	if last.UID != "a0000006" || last.ToolCalls[0].Status != "" {
+		t.Fatalf("before the result: %+v", briefs(d.Messages))
+	}
+	writeFile(t, path, string(full))
+	d = g.run()
+	if d.Replace || d.Messages[0].UID != "a0000006" || d.Messages[0].ToolCalls[0].Status != "error" {
+		t.Fatalf("after the result: replace %v %+v", d.Replace, briefs(d.Messages))
+	}
+	ms, _ := g.stored()
+	var got []string
+	for _, m := range ms {
+		for _, c := range m.ToolCalls {
+			got = append(got, c.ID+"="+c.Status)
+		}
+	}
+	if want := []string{"call_1=completed", "call_2=error", "call_3=completed"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("stored statuses %q", got)
+	}
+	if len(ms) != 10 {
+		t.Fatalf("stored %d messages", len(ms))
+	}
+
+	// Two calls in one message: open until both results are in.
+	appendLines := func(es ...map[string]any) {
+		t.Helper()
+		f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range es {
+			j, _ := json.Marshal(e)
+			f.Write(append(j, '\n'))
+		}
+		f.Close()
+	}
+	ent := func(id, parent string, msg map[string]any) map[string]any {
+		return map[string]any{"type": "message", "id": id, "parentId": parent, "timestamp": "2026-12-21T20:00:00.000Z", "message": msg}
+	}
+	call := func(id string) map[string]any {
+		return map[string]any{"type": "toolCall", "id": id, "name": "bash", "arguments": map[string]any{"command": "true"}}
+	}
+	res := func(id string, isErr bool) map[string]any {
+		return map[string]any{"role": "toolResult", "toolCallId": id, "toolName": "bash",
+			"content": []map[string]any{{"type": "text", "text": "ok"}}, "isError": isErr}
+	}
+	appendLines(
+		ent("f0000001", "a000000c", map[string]any{"role": "assistant", "content": []map[string]any{call("call_4"), call("call_5")}}),
+		ent("f0000002", "f0000001", res("call_4", false)),
+	)
+	d = g.run()
+	if st := d.Messages[0].ToolCalls; d.Messages[0].UID != "f0000001" || st[0].Status != "completed" || st[1].Status != "" {
+		t.Fatalf("one of two results: %+v", briefs(d.Messages))
+	}
+	appendLines(ent("f0000003", "f0000002", res("call_5", true)))
+	d = g.run()
+	if st := d.Messages[0].ToolCalls; d.Messages[0].UID != "f0000001" || st[0].Status != "completed" || st[1].Status != "error" {
+		t.Fatalf("both results: %+v", briefs(d.Messages))
+	}
+	// Closed now: the next read starts after the last result.
+	appendLines(
+		ent("f0000004", "f0000003", map[string]any{"role": "assistant", "content": []map[string]any{call("call_6")}}),
+		ent("f0000005", "f0000004", map[string]any{"role": "user", "content": "interrupted"}),
+	)
+	d = g.run()
+	if len(d.Messages) != 2 || d.Messages[0].UID != "f0000004" || d.Messages[0].ToolCalls[0].Status != "" {
+		t.Fatalf("call without a result: %+v", briefs(d.Messages))
+	}
+	if d = g.run(); len(d.Messages) != 0 {
+		t.Fatalf("read after a closed call re-emits %+v", briefs(d.Messages))
+	}
+	ms, _ = g.stored()
+	if len(ms) != 15 {
+		t.Fatalf("stored %d messages", len(ms))
 	}
 }

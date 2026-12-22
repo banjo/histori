@@ -310,7 +310,13 @@ func (a *Adapter) pathOf(ctx context.Context, src adapter.Source, id string) (st
 // Read implements adapter.Adapter. With a checkpoint that still matches
 // the file it maps only the entries after it (an append delta); a file
 // pi rewrote (a migration to a newer format, a reset) is read whole (a
-// replace). Every entry is one message at most, so nothing is re-read.
+// replace). Every entry is one message at most.
+//
+// Tool results set their calls' statuses. So when a read ends while an
+// assistant message still waits for a result, the checkpoint resumes at
+// that message's line, with the state as it was there: the next read
+// emits the message again under the same UID (updated in place by the
+// index) and its results again (unchanged, so skipped).
 func (a *Adapter) Read(ctx context.Context, src adapter.Source, ref adapter.SessionRef, from adapter.Checkpoint) (adapter.Delta, error) {
 	path, err := a.pathOf(ctx, src, ref.NativeID)
 	if err != nil {
@@ -329,12 +335,15 @@ func (a *Adapter) Read(ctx context.Context, src adapter.Source, ref adapter.Sess
 		st = state{}
 	}
 	p := parser{sessionUID: src.UID(ref.NativeID), st: &st}
-	for _, l := range b.Lines {
+	for k, l := range b.Lines {
 		if l.Data != nil {
-			p.line(l.Data)
+			p.line(k, l.Data)
 		}
 	}
 	next := checkpoint{Cursor: b.Cursor, State: st}
+	if g := p.open; g != nil {
+		next = checkpoint{Cursor: b.CursorAt(g.line), State: g.snap}
+	}
 	return adapter.Delta{Session: a.session(src, ref.NativeID, &st), Replace: b.Replace, Messages: p.msgs,
 		Checkpoint: next.encode(), Revision: b.Revision}, nil
 }

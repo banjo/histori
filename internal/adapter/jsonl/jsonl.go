@@ -24,9 +24,12 @@ const DefaultMaxLine = 16 << 20
 // Open opens a session file read-only. Tests replace it to count opens.
 var Open = func(path string) (*os.File, error) { return os.Open(path) }
 
-// Revision is a file's change marker from stat alone: size and mtime.
-func Revision(fi fs.FileInfo) string {
-	return fmt.Sprintf("%d:%d", fi.Size(), fi.ModTime().UnixNano())
+// Revision is a file's change marker from stat alone, prefixed with the
+// caller's mapping version: "v<version>:<size>:<mtime>". The version makes
+// a mapping change visible to Changed, so a file that did not change since
+// the last ingest is read again after an upgrade that raised it.
+func Revision(fi fs.FileInfo, version int) string {
+	return fmt.Sprintf("v%d:%d:%d", version, fi.Size(), fi.ModTime().UnixNano())
 }
 
 // Cursor is where the next Read resumes: Off is the byte after the last
@@ -56,9 +59,9 @@ type Batch struct {
 	// caller must drop what it read before: a first read, or a file that
 	// shrank or was rewritten.
 	Replace bool
-	// Revision is the file's revision as stat'ed before reading. If the
-	// file grew during the read, the next Changed sees a newer one.
-	Revision string
+	// Stat is the file as stat'ed before reading (for Revision). If the
+	// file grew during the read, the next Changed sees a newer revision.
+	Stat fs.FileInfo
 	// Cursor resumes after the last complete line.
 	Cursor Cursor
 	from   Cursor
@@ -107,7 +110,7 @@ func Read(path string, from Cursor, maxLine int) (Batch, error) {
 		return Batch{}, err
 	}
 	size := fi.Size()
-	b := Batch{Revision: Revision(fi)}
+	b := Batch{Stat: fi}
 	if from.Off <= 0 || !valid(f, size, from) {
 		from = Cursor{}
 		b.Replace = true

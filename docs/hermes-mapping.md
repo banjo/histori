@@ -151,8 +151,12 @@ from this index on the next ingest; one whose file is gone (Claude Code
 deletes transcripts after `cleanupPeriodDays`, default 30) keeps its
 histori copy.
 
-**Change detection.** Revision = file size and mtime (stat only; a file
-is opened once per process for its cwd, then only when it changed). The
+**Change detection.** Revision = the adapter's checkpoint version, file
+size and mtime (stat only; a file is opened once per process for its cwd,
+then only when it changed). An upgrade that raises the checkpoint version
+(a mapping change) so makes every stored session read as changed: the
+older checkpoint is dropped and the file read again in full (replace),
+which rewrites and syncs only the sessions whose content changed. The
 checkpoint holds the byte offset after the last complete line, digests of
 line 1 and of the line before the offset, and the session totals at that
 point. A read continues after the offset (append); a trailing line without
@@ -220,8 +224,9 @@ order.
 **Scope.** `exclude_cwd` (default `["/tmp", "/private/tmp"]`, `~` and
 globs allowed) against the header `cwd`, as for Claude Code.
 
-**Change detection.** As for Claude Code: revision = size and mtime, the
-checkpoint holds the byte offset, the line digests, the previous entry's
+**Change detection.** As for Claude Code: revision = checkpoint version,
+size and mtime (a raised version reads every session again), the checkpoint
+holds the byte offset, the line digests, the previous entry's
 id and the session totals. pi appends one line per entry; when it rewrites
 a file (a migration to a newer format gives every entry a new id; a corrupt
 file is reset), line 1 or the checkpoint line no longer matches and the

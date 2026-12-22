@@ -79,8 +79,8 @@ func TestRead(t *testing.T) {
 			if texts(b2) != c.wantSecond || b2.Replace != c.wantReplace {
 				t.Fatalf("second read %q replace=%v, want %q replace=%v", texts(b2), b2.Replace, c.wantSecond, c.wantReplace)
 			}
-			if fi, _ := os.Stat(p); b2.Revision != Revision(fi) {
-				t.Errorf("revision %s, stat %s", b2.Revision, Revision(fi))
+			if fi, _ := os.Stat(p); Revision(b2.Stat, 1) != Revision(fi, 1) {
+				t.Errorf("revision %s, stat %s", Revision(b2.Stat, 1), Revision(fi, 1))
 			}
 		})
 	}
@@ -251,7 +251,7 @@ func BenchmarkRevisionWalk(b *testing.B) {
 				if err != nil {
 					b.Fatal(err)
 				}
-				_ = Revision(fi)
+				_ = Revision(fi, 1)
 				n++
 			}
 		}

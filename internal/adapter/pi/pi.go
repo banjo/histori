@@ -271,7 +271,7 @@ func (a *Adapter) Changed(_ context.Context, src adapter.Source, known map[strin
 			}
 			continue
 		}
-		if rev := jsonl.Revision(f.fi); known[id] != rev {
+		if rev := jsonl.Revision(f.fi, checkpointVersion); known[id] != rev {
 			out = append(out, adapter.SessionRef{NativeID: id, Revision: rev})
 		}
 	}
@@ -345,7 +345,7 @@ func (a *Adapter) Read(ctx context.Context, src adapter.Source, ref adapter.Sess
 		next = checkpoint{Cursor: b.CursorAt(g.line), State: g.snap}
 	}
 	return adapter.Delta{Session: a.session(src, ref.NativeID, &st), Replace: b.Replace, Messages: p.msgs,
-		Checkpoint: next.encode(), Revision: b.Revision}, nil
+		Checkpoint: next.encode(), Revision: jsonl.Revision(b.Stat, checkpointVersion)}, nil
 }
 
 // priorNodes maps the whole file again, for the branch points an append

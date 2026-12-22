@@ -340,7 +340,7 @@ func (a *Adapter) Changed(_ context.Context, src adapter.Source, known map[strin
 			}
 			continue
 		}
-		if rev := jsonl.Revision(t.fi); known[t.id] != rev {
+		if rev := jsonl.Revision(t.fi, checkpointVersion); known[t.id] != rev {
 			out = append(out, adapter.SessionRef{NativeID: t.id, Revision: rev})
 		}
 	}
@@ -428,5 +428,5 @@ func (a *Adapter) Read(_ context.Context, src adapter.Source, ref adapter.Sessio
 		next = checkpoint{Cursor: b.CursorAt(p.open.line), State: snap}
 	}
 	return adapter.Delta{Session: a.session(src, t, &st), Replace: b.Replace, Messages: p.msgs,
-		Checkpoint: next.encode(), Revision: b.Revision}, nil
+		Checkpoint: next.encode(), Revision: jsonl.Revision(b.Stat, checkpointVersion)}, nil
 }

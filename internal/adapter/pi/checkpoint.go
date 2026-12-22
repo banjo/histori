@@ -8,8 +8,11 @@ import (
 )
 
 // checkpointVersion goes up when the checkpoint or the mapping changes in
-// a way an append cannot continue from.
-const checkpointVersion = 3
+// a way an append cannot continue from. It is part of every revision too
+// (jsonl.Revision), so after an upgrade that raises it every stored
+// session reads as changed and is read again in full. A var so tests can
+// stage an upgrade.
+var checkpointVersion = 3
 
 // checkpoint is where the next Read resumes and the state at that point.
 type checkpoint struct {

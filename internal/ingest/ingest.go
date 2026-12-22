@@ -31,8 +31,28 @@ type Engine struct {
 	// HostTags are stamped on sessions new to the index ([host] tags).
 	HostTags []string
 	Log      *slog.Logger
+	// OnProgress, when set, hears how far each source's run has come: once
+	// with Done 0 after the source's changed sessions are known, once per
+	// changed session as it finishes, and once with Done == Total at the
+	// end. It runs on the engine's goroutine; nil reports nothing.
+	OnProgress func(Progress)
 
 	git *gitinfo.Cache
+}
+
+// Progress is one source's place in a run.
+type Progress struct {
+	Adapter string // adapter name, e.g. "hermes"
+	Source  string // source ID, e.g. "hermes:default"
+	Profile string // the source's profile ("" or model.DefaultProfile for the only one)
+	Done    int    // changed sessions handled so far
+	Total   int    // changed sessions the source reported
+}
+
+func (e *Engine) progress(a adapter.Adapter, src adapter.Source, done, total int) {
+	if e.OnProgress != nil {
+		e.OnProgress(Progress{Adapter: a.Name(), Source: src.ID, Profile: src.Profile, Done: done, Total: total})
+	}
 }
 
 // Stats summarizes one run.
@@ -102,7 +122,8 @@ func (e *Engine) RunSource(ctx context.Context, a adapter.Adapter, src adapter.S
 		return err
 	}
 	read := map[string]bool{} // read in full this run, with the current metadata mapping
-	for _, ref := range refs {
+	for i, ref := range refs {
+		e.progress(a, src, i, len(refs))
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -145,6 +166,7 @@ func (e *Engine) RunSource(ctx context.Context, a adapter.Adapter, src adapter.S
 			st.Messages += res.Messages
 		}
 	}
+	e.progress(a, src, len(refs), len(refs))
 	return e.backfill(ctx, a, src, read, st)
 }
 

@@ -66,8 +66,73 @@ details{margin-top:18px;color:var(--dim)}
 summary{cursor:pointer;font-size:14px}
 details label{margin-top:14px}
 .foot{margin:18px 0 0;font-size:13.5px;color:var(--dim)}
+.panel{position:relative}
+.shell>div{min-width:0}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;flex:none}
+.live{color:var(--ok)}
+.dimmed{opacity:.28}
+.tip{position:absolute;left:0;top:0;pointer-events:none;background:#1c2027;border:1px solid #2e3540;border-radius:8px;padding:7px 10px;font-size:12.5px;line-height:1.45;white-space:nowrap;z-index:5;opacity:0;transform:translateY(4px);transition:opacity 120ms ease-out,transform 120ms ease-out;box-shadow:0 8px 24px rgba(0,0,0,.4)}
+.tip[data-on]{opacity:1;transform:none}
+.tip b{font-weight:600}
+.tip .k{display:flex;align-items:center;gap:6px;color:var(--dim)}
+.tip .k em{font-style:normal;color:var(--ink);margin-left:auto;padding-left:14px;font-variant-numeric:tabular-nums}
+.tip .k.sum{border-top:1px solid #2e3540;margin-top:4px;padding-top:4px}
+.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.tile{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:14px 16px;animation:rise 260ms cubic-bezier(.23,1,.32,1) both}
+.tile:nth-child(2){animation-delay:40ms}.tile:nth-child(3){animation-delay:80ms}
+.tile .lbl{font:600 11.5px ui-monospace,monospace;text-transform:uppercase;letter-spacing:.12em;color:var(--dim)}
+.tile .big{font-size:30px;font-weight:650;letter-spacing:-.03em;margin:4px 0 2px;font-variant-numeric:tabular-nums}
+.tile .sub{font-size:13px;color:var(--dim)}
+.tile .up{color:var(--ok)}
+.meter{height:6px;border-radius:99px;background:var(--line);overflow:hidden;margin:12px 0 8px}
+.meter i{display:block;height:100%;background:var(--accent);transform-origin:left;animation:growx 500ms 120ms cubic-bezier(.23,1,.32,1) both}
+.stack{display:flex;height:14px;border-radius:99px;overflow:hidden;gap:2px;background:var(--bg)}
+.stack i{background:var(--c);transition:opacity 150ms ease-out;transform-origin:left;animation:growx 500ms cubic-bezier(.23,1,.32,1) both}
+.legend{display:grid;gap:2px;margin-top:10px}
+.legend button{display:grid;grid-template-columns:auto 1fr auto auto;align-items:center;gap:10px;background:none;border:0;color:var(--ink);padding:8px 10px;margin:0 -10px;border-radius:8px;text-align:left;font-size:14px;transition:background 150ms ease-out,opacity 150ms ease-out}
+@media (hover:hover){.legend button:hover{background:var(--bg)}}
+.legend button[aria-pressed=true]{background:var(--bg)}
+.legend small{color:var(--dim);font-size:13px}
+.legend .num{font-variant-numeric:tabular-nums;font-weight:550}
+.legend .pct{color:var(--dim);font-size:13px;width:42px;text-align:right;font-variant-numeric:tabular-nums}
+.heat-wrap{overflow-x:auto;padding-bottom:4px}
+.months{position:relative;height:14px;margin-bottom:6px;font-size:11.5px;color:var(--dim)}
+.months span{position:absolute}
+.heat{display:grid;grid-auto-flow:column;grid-template-rows:repeat(7,11px);gap:3px;width:max-content}
+.heat i{width:11px;height:11px;border-radius:2.5px;background:var(--line);transition:background 200ms ease-out}
+.heat i:hover{outline:1px solid var(--ink);outline-offset:1px}
+.heat-foot{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:10px;font-size:12.5px;color:var(--dim)}
+.scale{display:flex;gap:3px;align-items:center}
+.scale i{width:10px;height:10px;border-radius:2px}
+.tl-bar{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:0 0 10px;flex-wrap:wrap}
+.seg{display:inline-flex;background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:3px;position:relative}
+.seg button{position:relative;z-index:1;background:none;border:0;color:var(--dim);padding:4px 11px;font-size:13px;border-radius:6px;transition:color 150ms ease-out}
+.seg button[aria-pressed=true]{color:var(--ink)}
+.seg .hl{position:absolute;top:3px;bottom:3px;left:0;background:var(--panel);border:1px solid var(--line);border-radius:6px;transition:transform 220ms cubic-bezier(.23,1,.32,1),width 220ms cubic-bezier(.23,1,.32,1)}
+.chart{position:relative;height:200px;display:flex;align-items:flex-end;gap:2px;padding-top:8px;border-bottom:1px solid var(--line)}
+.col{flex:1;display:flex;flex-direction:column-reverse;height:100%;position:relative;cursor:crosshair}
+.col i{display:block;background:var(--c);transform-origin:bottom;transition:opacity 150ms ease-out;animation:grow 480ms cubic-bezier(.23,1,.32,1) both}
+.col i:last-child{border-radius:2px 2px 0 0}
+.col::after{content:"";position:absolute;inset:0;background:rgba(255,255,255,.04);opacity:0;transition:opacity 100ms}
+.col:hover::after{opacity:1}
+.gridl{position:absolute;inset:8px 0 0 0;pointer-events:none;z-index:1}
+.gridl div{position:absolute;left:0;right:0;border-top:1px dashed rgba(232,236,241,.14);font-size:11px;color:var(--dim)}
+.gridl span{position:absolute;left:0;top:-16px;background:var(--panel);padding:0 4px 0 0;font-variant-numeric:tabular-nums}
+.axis{display:flex;justify-content:space-between;font-size:11.5px;color:var(--dim);margin-top:6px}
+.dleft{display:flex;gap:12px;align-items:flex-start;min-width:0}
+.dleft .dot{margin-top:8px}
+.dright{display:flex;align-items:center;gap:18px}
+.dmeta{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:3px;font-size:13px;color:var(--dim)}
+.dmeta b{color:var(--ink);font-weight:550;font-variant-numeric:tabular-nums}
+.spark{display:flex;align-items:flex-end;gap:2px;height:28px;width:150px;flex:none}
+.spark i{flex:1;background:var(--c);opacity:.75;border-radius:1.5px;min-height:2px;transform-origin:bottom;animation:grow 420ms cubic-bezier(.23,1,.32,1) both}
+.spark i:hover{opacity:1}
 @keyframes rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
-@media (max-width:700px){.shell{grid-template-columns:1fr;gap:16px}.side{flex-direction:row;overflow-x:auto;position:static}.side button{white-space:nowrap}.side span{display:none}.panel{padding:18px}.hide-s{display:none}}
+@keyframes grow{from{transform:scaleY(0)}to{transform:none}}
+@keyframes growx{from{transform:scaleX(0)}to{transform:none}}
+@media (max-width:700px){.shell{grid-template-columns:1fr;gap:16px}.side{flex-direction:row;overflow-x:auto;position:static}.side button{white-space:nowrap}.side span{display:none}.panel{padding:18px}.hide-s{display:none}
+  .tiles{grid-template-columns:1fr 1fr}.tile:last-child{grid-column:1/-1}.tile .big{font-size:26px}
+  .chart{height:160px}.row.drow{flex-wrap:wrap}.dright{width:100%;justify-content:space-between}.spark{width:auto;flex:1}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -129,17 +194,54 @@ function credJSON(c) {
 const params = new URLSearchParams(location.search);
 const next = () => { const n = params.get("next"); return n && n.startsWith("/") && !n.startsWith("//") ? n : "/devices"; };
 
-// Signed-in area: one page, three panels (devices, connect, passkeys).
-const app = { me: null, devices: [], keys: [], tab: "devices", confirm: null, lookup: null, code: "" };
+// Signed-in area: one page, four panels (overview, devices, connect, passkeys).
+const app = { me: null, devices: [], keys: [], stats: null, tab: "overview", confirm: null, lookup: null, code: "", filter: null, range: "6 months" };
 const LOGIN_CMD = "{{NAME}} login " + location.origin;
 
 async function loadApp() {
   const me = await api("GET", "/v1/auth/me").catch(() => null);
   if (!me) { location.href = "/login?next=" + encodeURIComponent(location.pathname + location.search); return false; }
   app.me = me;
-  const [{ devices }, { passkeys }] = await Promise.all([api("GET", "/v1/devices"), api("GET", "/v1/auth/passkeys")]);
-  app.devices = devices; app.keys = passkeys;
+  const [{ passkeys }] = await Promise.all([api("GET", "/v1/auth/passkeys"), loadDevices()]);
+  app.keys = passkeys;
   return true;
+}
+
+async function loadDevices() {
+  const [{ devices }, stats] = await Promise.all([api("GET", "/v1/devices"), api("GET", "/v1/stats")]);
+  app.devices = devices; app.stats = prepStats(stats);
+}
+
+// Stats: only what the server can count. A chat is an opaque group id, a
+// machine is a host id, and days are UTC.
+const DAYS = 364, WEEKS = 26, CELLS = WEEKS * 7, DAY = 864e5;
+const PALETTE = ["#f5a524", "#5ec8d8", "#b392f0", "#7ee787", "#ff8fa3", "#8ab4ff"];
+const RANGES = { "30 days": { days: 30, bucket: 1 }, "6 months": { days: 182, bucket: 7 }, "1 year": { days: 364, bucket: 7 } };
+const n = (v) => v.toLocaleString("en-US").replace(/,/g, " ");
+const sum = (a) => a.reduce((s, v) => s + v, 0);
+const UTC = { timeZone: "UTC" };
+const fmtDay = (d) => d.toLocaleDateString("en-GB", { ...UTC, weekday: "short", day: "numeric", month: "short" });
+const fmtShort = (d) => d.toLocaleDateString("en-GB", { ...UTC, day: "numeric", month: "short" });
+const minsAgo = (t) => (Date.now() - Date.parse(t)) / 6e4;
+const ago = (t) => { const m = minsAgo(t); return m < 2 ? "just now" : m < 60 ? Math.round(m) + " min ago" : m < 1440 ? Math.round(m / 60) + " h ago" : Math.round(m / 1440) + " d ago"; };
+function size(b) {
+  const u = ["B", "KB", "MB", "GB", "TB"]; let i = 0;
+  while (b >= 1024 && i < u.length - 1) { b /= 1024; i++; }
+  return (i && b < 10 && b % 1 ? b.toFixed(1) : Math.round(b)) + " " + u[i];
+}
+
+function prepStats(st) {
+  const end = Date.parse(st.today + "T00:00:00Z");
+  st.dates = Array.from({ length: DAYS }, (_, i) => new Date(end - (DAYS - 1 - i) * DAY));
+  const keys = st.dates.map((d) => d.toISOString().slice(0, 10));
+  st.hosts.forEach((h, k) => {
+    h.color = PALETTE[k % PALETTE.length];
+    h.name = h.device || "machine " + h.host_id.slice(0, 8);
+    h.act = keys.map((d) => h.activity[d] || 0);
+  });
+  // The heatmap's first cell: a Sunday, so its last column ends on today's week.
+  st.first = DAYS - CELLS + (6 - st.dates[DAYS - 1].getUTCDay());
+  return st;
 }
 
 function approveBlock() {
@@ -153,16 +255,13 @@ function approveBlock() {
 
 function renderApp() {
   $("#who").innerHTML = `<span class="hide-s">${esc(app.me.user.email)}</span><button class="btn sm" data-act="signout">Sign out</button>`;
-  const tabs = [["devices", "Devices", app.devices.length], ["connect", "Connect a device", ""], ["keys", "Passkeys", app.keys.length]];
-  const nav = tabs.map(([k, l, n]) => `<button data-act="tab" data-arg="${k}" ${app.tab === k ? 'aria-current="page"' : ""}>${l}<span>${n}</span></button>`).join("");
+  const tabs = [["overview", "Overview", ""], ["devices", "Devices", app.devices.length], ["connect", "Connect a device", ""], ["keys", "Passkeys", app.keys.length]];
+  const nav = tabs.map(([k, l, c]) => `<button data-act="tab" data-arg="${k}" ${app.tab === k ? 'aria-current="page"' : ""}>${l}<span>${c}</span></button>`).join("");
   let panel;
-  if (app.tab === "devices") {
-    panel = `<h1>Devices</h1><p class="lead">Terminals signed in to your account.</p>` +
-      (app.devices.map((d) => `<div class="row"><div><span class="n">${esc(d.device)}</span>${d.description ? `<small>${esc(d.description)}</small>` : ""}<small>since ${esc(d.created_at.slice(0, 10))}</small></div>
-        <div class="acts">${app.confirm === String(d.id)
-          ? `<button class="btn sm" data-act="cancel">Cancel</button><button class="btn sm bad" data-act="revoke" data-arg="${esc(d.id)}">Revoke?</button>`
-          : `<button class="btn sm" data-act="describe" data-arg="${esc(d.id)}">${d.description ? "Edit note" : "Add note"}</button><button class="btn sm" data-act="revoke" data-arg="${esc(d.id)}">Revoke</button>`}</div></div>`).join("")
-        || `<div class="empty">None yet. Open the <em>Connect a device</em> tab.</div>`);
+  if (app.tab === "overview") panel = overviewPanel();
+  else if (app.tab === "devices") {
+    panel = `<h1>Devices</h1><p class="lead">Terminals signed in to your account, and what each has synced.</p>` +
+      (app.devices.map(deviceRow).join("") || `<div class="empty">None yet. Open the <em>Connect a device</em> tab.</div>`);
   } else if (app.tab === "connect") {
     panel = `<h1>Connect a device</h1><p class="lead">Run this in a terminal, then enter the code it shows.</p>
       <div class="cmdbox"><code class="mono">${esc(LOGIN_CMD)}</code><button class="btn sm" data-act="copy">Copy</button></div>
@@ -172,11 +271,145 @@ function renderApp() {
       app.keys.map((p) => `<div class="row"><span class="n">${esc(p.name)}</span></div>`).join("") +
       `<p style="margin:14px 0 0"><button class="btn" data-act="addkey">Add a passkey</button></p>`;
   }
-  main.innerHTML = `<div class="shell"><div class="side">${nav}</div><div><div class="panel" key="${app.tab}">${panel}</div>${msgEl()}</div></div>`;
+  main.innerHTML = `<div class="shell"><div class="side">${nav}</div><div><div class="panel" key="${app.tab}">${panel}<div class="tip" id="tip"></div></div>${msgEl()}</div></div>`;
+  if (app.tab === "overview" && app.stats.hosts.length) { paintHeat(); drawTimeline(); moveSeg(false); }
 }
+
+function deviceRow(d) {
+  const H = app.stats.hosts, k = H.findIndex((h) => h.device_id === d.id), h = H[k];
+  let meta = `<span>not synced yet</span>`, spark = "";
+  if (h) {
+    meta = `<span><b>${n(h.chats)}</b> chats</span><span class="${minsAgo(h.updated_at) < 10 ? "live" : ""}">synced ${ago(h.updated_at)}</span>`;
+    const mx = Math.max(1, ...H.flatMap((x) => x.act.slice(-30)));
+    spark = `<div class="spark" aria-label="Chats synced per day, last 30 days">${h.act.slice(-30).map((v, j) =>
+      `<i data-h="${k}" data-i="${DAYS - 30 + j}" style="--c:${h.color};height:${Math.max(7, (v / mx) * 100)}%;animation-delay:${j * 8}ms"></i>`).join("")}</div>`;
+  }
+  const acts = app.confirm === String(d.id)
+    ? `<button class="btn sm" data-act="cancel">Cancel</button><button class="btn sm bad" data-act="revoke" data-arg="${esc(d.id)}">Revoke?</button>`
+    : `<button class="btn sm" data-act="describe" data-arg="${esc(d.id)}">${d.description ? "Edit note" : "Add note"}</button><button class="btn sm" data-act="revoke" data-arg="${esc(d.id)}">Revoke</button>`;
+  return `<div class="row drow"><div class="dleft"><span class="dot" style="background:${h ? h.color : "var(--line)"}"></span><div style="min-width:0">
+    <span class="n">${esc(d.device)}</span>${d.description ? `<small>${esc(d.description)}</small>` : ""}
+    <div class="dmeta">${meta}<span class="hide-s">since ${esc(d.created_at.slice(0, 10))}</span></div></div></div>
+    <div class="dright">${spark}<div class="acts">${acts}</div></div></div>`;
+}
+
+function overviewPanel() {
+  const st = app.stats, H = st.hosts, tot = Math.max(1, st.chats);
+  const pct = st.max_bytes ? Math.min(100, (st.bytes / st.max_bytes) * 100) : 0;
+  const today = H.filter((h) => minsAgo(h.updated_at) < 1440).length;
+  const head = `<h1>Overview</h1><p class="lead">What your machines have synced.</p>
+    <div class="tiles">
+      <div class="tile"><div class="lbl">Chats</div><div class="big">${n(st.chats)}</div><div class="sub"><span class="up">${n(st.week)}</span> active this week</div></div>
+      <div class="tile"><div class="lbl">Machines</div><div class="big">${H.length}</div><div class="sub">${today} synced today</div></div>
+      <div class="tile"><div class="lbl">Storage</div><div class="meter"><i style="width:${pct.toFixed(1)}%"></i></div><div class="sub"><span class="mono">${size(st.bytes)}</span> of ${size(st.max_bytes)}</div></div>
+    </div>`;
+  if (!H.length) return head + `<p class="foot">Nothing synced yet. Sign in a machine from <em>Connect a device</em> and its chats show up here.</p>`;
+  const dim = (k) => (app.filter != null && app.filter !== k ? "dimmed" : "");
+  const stack = H.map((h, k) => `<i class="${dim(k)}" style="--c:${h.color};width:${(h.chats / tot) * 100}%;animation-delay:${k * 60}ms"></i>`).join("");
+  const legend = H.map((h, k) => `<button class="${dim(k)}" data-act="filter" data-arg="${k}" aria-pressed="${app.filter === k}"><span class="dot" style="background:${h.color}"></span>
+    <span>${esc(h.name)}${h.description ? `<small> · ${esc(h.description)}</small>` : ""}</span><span class="num">${n(h.chats)}</span><span class="pct">${Math.round((h.chats / tot) * 100)}%</span></button>`).join("");
+  let months = "", last = -1, lastW = -9;
+  for (let w = 0; w < WEEKS - 2; w++) {
+    const d = st.dates[Math.min(DAYS - 1, st.first + w * 7 + 6)];
+    if (d.getUTCMonth() === last) continue;
+    last = d.getUTCMonth();
+    if (w - lastW < 3) continue;
+    lastW = w; months += `<span style="left:${w * 14}px">${d.toLocaleDateString("en-GB", { ...UTC, month: "short" })}</span>`;
+  }
+  const seg = Object.keys(RANGES).map((r) => `<button data-act="range" data-arg="${r}" aria-pressed="${r === app.range}">${r}</button>`).join("");
+  return head + `<h2>By machine</h2><div class="stack">${stack}</div><div class="legend">${legend}</div>
+    <h2>Activity · <span id="heat-title" style="text-transform:none;letter-spacing:0">${app.filter == null ? "all machines" : esc(H[app.filter].name)}</span></h2>
+    <div class="heat-wrap"><div class="months">${months}</div><div class="heat">${Array.from({ length: CELLS }, (_, c) => `<i data-c="${c}"></i>`).join("")}</div></div>
+    <div class="heat-foot"><span>Chats synced per day, last 6 months</span><span class="scale">less <i></i><i></i><i></i><i></i><i></i> more</span></div>
+    <h2>Timeline</h2>
+    <div class="tl-bar"><div class="seg"><span class="hl"></span>${seg}</div></div>
+    <div class="chart"><div class="gridl"></div></div><div class="axis"></div>
+    <p class="foot">Click a machine to filter. The server counts encrypted records: how many chats and when, never what is in them. Days are in UTC; weekly bars add up the days.</p>`;
+}
+
+const heatVal = (i) => (i > DAYS - 1 ? null : app.filter == null ? sum(app.stats.hosts.map((h) => h.act[i])) : app.stats.hosts[app.filter].act[i]);
+
+function paintHeat() {
+  const st = app.stats, vs = Array.from({ length: CELLS }, (_, c) => heatVal(st.first + c));
+  const mx = Math.max(1, ...vs.filter((v) => v != null)) * 0.8;
+  const hex = app.filter == null ? PALETTE[0] : st.hosts[app.filter].color;
+  const shade = (v) => (!v ? "var(--line)" : hex + Math.round((0.18 + 0.82 * Math.min(1, v / mx)) * 255).toString(16).padStart(2, "0"));
+  main.querySelectorAll(".heat i").forEach((el, c) => (el.style.background = vs[c] == null ? "transparent" : shade(vs[c])));
+  main.querySelectorAll(".scale i").forEach((el, j) => (el.style.background = shade((j / 4) * mx)));
+}
+
+let cols = [];
+function drawTimeline() {
+  const H = app.stats.hosts, { days, bucket } = RANGES[app.range], nb = Math.ceil(days / bucket);
+  cols = Array.from({ length: nb }, (_, b) => { const lo = DAYS - days + b * bucket, hi = Math.min(DAYS, lo + bucket); return { lo, v: H.map((h) => sum(h.act.slice(lo, hi))) }; });
+  const mx = Math.max(1, ...cols.map((c) => sum(c.v))) * 1.08;
+  const step = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000].find((s) => mx / s <= 4) || 10000;
+  const chart = main.querySelector(".chart");
+  main.querySelector(".gridl").innerHTML = [1, 2, 3].map((j) => j * step).filter((v) => v < mx).map((v) => `<div style="bottom:${(v / mx) * 100}%"><span>${v}</span></div>`).join("");
+  chart.querySelectorAll(".col").forEach((c) => c.remove());
+  chart.insertAdjacentHTML("beforeend", cols.map((c, b) => `<div class="col" data-b="${b}">${c.v.map((v, k) =>
+    `<i class="${app.filter != null && app.filter !== k ? "dimmed" : ""}" style="--c:${H[k].color};height:${(v / mx) * 100}%;animation-delay:${b * (400 / nb)}ms"></i>`).join("")}</div>`).join(""));
+  const d = app.stats.dates;
+  main.querySelector(".axis").innerHTML = `<span>${fmtShort(d[DAYS - days])}</span><span>${fmtShort(d[DAYS - days + Math.floor(days / 2)])}</span><span>today</span>`;
+}
+
+function moveSeg(anim) {
+  const seg = main.querySelector(".seg"), hl = seg.querySelector(".hl"), b = seg.querySelector("[aria-pressed=true]");
+  if (!anim) hl.style.transition = "none";
+  hl.style.width = b.offsetWidth + "px"; hl.style.transform = `translateX(${b.offsetLeft - 3}px)`;
+  if (!anim) requestAnimationFrame(() => (hl.style.transition = ""));
+}
+
+// The device filter and the range update the overview in place, so the
+// panel does not replay its entrance.
+function setFilter(k) {
+  app.filter = app.filter === k ? null : k;
+  const dim = (el, j) => el.classList.toggle("dimmed", app.filter != null && j !== app.filter);
+  main.querySelectorAll(".legend button").forEach((b, j) => { b.setAttribute("aria-pressed", String(j === app.filter)); dim(b, j); });
+  main.querySelectorAll(".stack i").forEach(dim);
+  main.querySelectorAll(".col").forEach((c) => [...c.children].forEach(dim));
+  $("#heat-title").textContent = app.filter == null ? "all machines" : app.stats.hosts[app.filter].name;
+  paintHeat();
+}
+
+function setRange(r) {
+  app.range = r;
+  main.querySelectorAll(".seg button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.arg === r)));
+  moveSeg(true); drawTimeline();
+}
+
+function showTip(el) {
+  const tip = $("#tip"), st = app.stats;
+  if (!tip || !st) return;
+  const row = (h, v) => `<div class="k"><span class="dot" style="background:${h.color}"></span>${esc(h.name)}<em>${v}</em></div>`;
+  let html = "", anchor = el, y = null;
+  const cell = el.closest(".heat i"), col = el.closest(".col"), bar = el.closest(".spark i");
+  if (cell) {
+    const i = st.first + +cell.dataset.c;
+    if (i > DAYS - 1) return hideTip();
+    const hs = app.filter == null ? st.hosts : [st.hosts[app.filter]];
+    html = `<b>${fmtDay(st.dates[i])}</b>` + hs.map((h) => row(h, h.act[i])).join("");
+  } else if (col) {
+    const c = cols[+col.dataset.b], weekly = RANGES[app.range].bucket > 1;
+    html = `<b>${weekly ? "Week of " + fmtShort(st.dates[c.lo]) : fmtDay(st.dates[c.lo])}</b>` + st.hosts.map((h, k) => row(h, c.v[k])).join("") +
+      `<div class="k sum">Total<em>${sum(c.v)}</em></div>`;
+    anchor = col; y = main.querySelector(".chart").getBoundingClientRect().top + 30;
+  } else if (bar) {
+    const h = st.hosts[+bar.dataset.h], i = +bar.dataset.i;
+    html = `<b>${fmtDay(st.dates[i])}</b>` + row(h, h.act[i] + " synced");
+  } else return hideTip();
+  tip.innerHTML = html;
+  const host = tip.parentElement.getBoundingClientRect(), r = anchor.getBoundingClientRect();
+  const lx = Math.max(0, Math.min(r.left + r.width / 2 - host.left - tip.offsetWidth / 2, host.width - tip.offsetWidth));
+  tip.style.left = lx + "px"; tip.style.top = ((y ?? r.top) - host.top - tip.offsetHeight - 12) + "px";
+  tip.setAttribute("data-on", "");
+}
+const hideTip = () => { const t = $("#tip"); if (t) t.removeAttribute("data-on"); };
 
 async function onAct(a, arg) {
   try {
+    if (a === "filter") { setFilter(+arg); return; }
+    if (a === "range") { setRange(arg); return; }
     if (a === "tab") { app.tab = arg; app.confirm = null; say(""); }
     else if (a === "copy") {
       const b = main.querySelector('[data-act="copy"]');
@@ -185,13 +418,13 @@ async function onAct(a, arg) {
       return;
     }
     else if (a === "revoke") {
-      if (app.confirm === arg) { await api("DELETE", "/v1/devices/" + encodeURIComponent(arg)); app.devices = (await api("GET", "/v1/devices")).devices; app.confirm = null; say("Device revoked.", "ok"); }
+      if (app.confirm === arg) { await api("DELETE", "/v1/devices/" + encodeURIComponent(arg)); await loadDevices(); app.confirm = null; say("Device revoked.", "ok"); }
       else { app.confirm = arg; say(""); }
     }
     else if (a === "describe") {
       const d = app.devices.find((x) => String(x.id) === arg);
       const v = prompt("What is " + d.device + "? (up to 200 characters; empty clears it)", d.description || "");
-      if (v !== null) { await api("PATCH", "/v1/devices/" + encodeURIComponent(arg), { description: v }); app.devices = (await api("GET", "/v1/devices")).devices; say("Note saved.", "ok"); }
+      if (v !== null) { await api("PATCH", "/v1/devices/" + encodeURIComponent(arg), { description: v }); await loadDevices(); say("Note saved.", "ok"); }
     }
     else if (a === "cancel") app.confirm = null;
     else if (a === "addkey") {
@@ -209,7 +442,7 @@ async function onAct(a, arg) {
     else if (a === "approve" || a === "deny") {
       await api("POST", "/v1/auth/device/approve", { user_code: app.code, approve: a === "approve" });
       app.lookup = null; app.code = "";
-      if (a === "approve") { app.devices = (await api("GET", "/v1/devices")).devices; say("Approved. Return to your terminal.", "ok"); }
+      if (a === "approve") { await loadDevices(); say("Approved. Return to your terminal.", "ok"); }
       else say("Denied.", "err");
     }
     else if (a === "signout") { await api("POST", "/v1/auth/logout", {}).catch(() => {}); location.href = "/login"; return; }
@@ -220,6 +453,9 @@ async function onAct(a, arg) {
 function wireApp() {
   document.addEventListener("click", (e) => { const el = e.target.closest("[data-act]"); if (el && el.dataset.act !== "go") onAct(el.dataset.act, el.dataset.arg); });
   main.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.id === "code") onAct("lookup"); });
+  main.addEventListener("mouseover", (e) => showTip(e.target));
+  main.addEventListener("mouseleave", hideTip);
+  addEventListener("resize", () => { if (main.querySelector(".seg")) moveSeg(false); });
 }
 
 const views = {

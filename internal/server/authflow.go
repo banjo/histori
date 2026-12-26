@@ -229,6 +229,7 @@ func (s *Server) flowRoutes() {
 	s.route("POST /v1/auth/device/approve", routeOpts{auth: authSession, limited: true}, s.deviceApprove)
 	s.route("POST /v1/auth/token", routeOpts{}, s.token)
 	s.route("GET /v1/devices", routeOpts{auth: authAny}, s.devices)
+	s.route("GET /v1/stats", routeOpts{auth: authAny}, s.stats)
 	s.route("PATCH /v1/devices/current", routeOpts{auth: authAny}, s.describeCurrent)
 	s.route("PATCH /v1/devices/{id}", routeOpts{auth: authAny}, s.describeDevice)
 	s.route("DELETE /v1/devices/current", routeOpts{auth: authAny}, s.revokeCurrent)

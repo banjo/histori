@@ -75,8 +75,10 @@ type PushResult = protocol.PushResponse
 // Push stores records in one transaction. Known IDs are duplicates (their
 // seq is unchanged); a replace deletes earlier records of its group, a
 // forget deletes the whole group except itself, and records for a group
-// that has a tombstone are ignored as duplicates.
-func (s *Store) Push(ctx context.Context, userID int64, recs []protocol.Record, maxBytes int64) (PushResult, error) {
+// that has a tombstone are ignored as duplicates. Each accepted record
+// marks its group active on today's activity row; tokenID, when set, is
+// linked to the host it pushes as.
+func (s *Store) Push(ctx context.Context, userID, tokenID int64, recs []protocol.Record, maxBytes int64) (PushResult, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return PushResult{}, err
@@ -91,6 +93,15 @@ func (s *Store) Push(ctx context.Context, userID int64, recs []protocol.Record, 
 			Message: "the account key is not set up; run histori setup"}}
 	}
 	now := ms(s.now())
+	day := now / dayMS
+	if _, err := tx.ExecContext(ctx, `DELETE FROM activity WHERE user_id = ? AND day <= ?`, userID, day-StatsDays); err != nil {
+		return PushResult{}, err
+	}
+	if tokenID != 0 && len(recs) > 0 {
+		if _, err := tx.ExecContext(ctx, `UPDATE tokens SET host_id = ? WHERE id = ? AND user_id = ?`, recs[0].HostID, tokenID, userID); err != nil {
+			return PushResult{}, err
+		}
+	}
 	var res PushResult
 	for _, r := range recs {
 		if r.KeyVersion != acc.KeyVersion {
@@ -124,6 +135,14 @@ func (s *Store) Push(ctx context.Context, userID int64, recs []protocol.Record, 
 			return PushResult{}, err
 		}
 		acc.Bytes += size
+		if r.Op == "forget" {
+			if _, err := tx.ExecContext(ctx, `DELETE FROM activity WHERE user_id = ? AND grp = ?`, userID, r.Group); err != nil {
+				return PushResult{}, err
+			}
+		} else if _, err := tx.ExecContext(ctx, `INSERT INTO activity (user_id, day, host_id, grp) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+			userID, day, r.HostID, r.Group); err != nil {
+			return PushResult{}, err
+		}
 		if r.Op == "replace" || r.Op == "forget" {
 			var freed sql.NullInt64
 			if err := tx.QueryRowContext(ctx, `SELECT sum(length(ct) + length(nonce)) FROM records
@@ -242,7 +261,7 @@ func (s *Server) pushRecords(w http.ResponseWriter, r *http.Request, p Principal
 		return &apiErr{http.StatusRequestEntityTooLarge, protocol.Error{Code: protocol.CodeTooLarge,
 			Message: fmt.Sprintf("a push is limited to %d bytes of ciphertext", protocol.MaxPushBytes)}}
 	}
-	res, err := s.store.Push(r.Context(), p.UserID, req.Records, s.cfg.MaxBytes)
+	res, err := s.store.Push(r.Context(), p.UserID, p.TokenID, req.Records, s.cfg.MaxBytes)
 	if err != nil {
 		return err
 	}

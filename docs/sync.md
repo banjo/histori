@@ -27,6 +27,9 @@ this machine's with `histori config set host.description "work laptop"`
 (or in `histori settings`); the next sync sends it to the server. The web
 app shows it too and can edit it per device ("Add note"). The config value
 is only sent when it changes, so a later edit in the web app stays.
+The web app's Overview counts chats per machine, storage and daily
+activity (UTC) from what the server sees in clear; see
+[security](security.md#what-is-encrypted).
 `histori logout` revokes this machine. A watching machine is nudged by the server (Server-Sent Events) and
 pulls as soon as another machine pushes.
 

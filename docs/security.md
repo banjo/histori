@@ -100,6 +100,13 @@ and part under `K_id`), `group` (HMAC of the session UID under `K_grp`),
 `host_id` (a random UUID per machine), `host_seq`, `key_version`, `op`
 (`append|replace|forget`), sizes and times.
 
+For the web page's charts the server also keeps an activity log: which
+`group` each `host_id` pushed to on each UTC day. It outlives the records
+a `replace` collects, is pruned after 366 days, and a `forget` deletes the
+group's rows. A device token is linked to the `host_id` it pushes as, so
+the page can show a device name next to a host's counts. The log adds
+times the server already saw at push, nothing from inside a record.
+
 Payloads are built from the local index when they are pushed (the local
 outbox holds only record IDs and message ordinals, not a second
 plaintext copy), so they carry exactly what the index stores: redacted,
